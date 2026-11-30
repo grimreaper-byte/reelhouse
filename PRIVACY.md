@@ -1,6 +1,6 @@
 # Privacy policy: the Reelhouse app for Android
 
-Last updated: 22 November 2026
+Last updated: 27 November 2026
 
 Reelhouse is software you run yourself. The Reelhouse app for Android connects only to the Reelhouse server you pair
 it with or sign in to: your own, or one whose owner gave you an account. The people who make Reelhouse run no servers
@@ -21,8 +21,10 @@ Only to the Reelhouse server you connect it to:
   (Requests), downloads you start, and recordings you schedule;
 - a picture for your account, if you choose one;
 - if you use the app as a remote for your other devices, what you ask them to do (play this, pause, skip, stop, change
-  the sound, subtitles or volume), which the server passes on to them; on a TV box, the server is told the app is
-  open, and what it offers your phone (its sound tracks, subtitles and volume), so your phone can find and control it.
+  the sound, subtitles or volume), which the server passes on to them; on a TV box, or a tablet you let your phone
+  control, the server is told the app is open, whether the device is a Fire TV or a tablet (for its icon in the list
+  of devices), and what it offers your phone (its sound tracks, subtitles and volume), so your phone can find and
+  control it.
   A device you share with anyone at home is shown, with what's playing on it (to each of them only what their own
   account may see), to the others with an account on that server when they're on the same network;
 - for the app tunnel, when you pair at home, the public half of a key made on the phone (the private half never leaves

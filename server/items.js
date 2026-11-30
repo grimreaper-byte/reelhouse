@@ -186,17 +186,18 @@ export function setWatched(userId, item, watched) {
 }
 
 /**
- * Records playback progress; marks the item watched past 90%. Returns the new state. [madeAt]: when a report sent
- * late was made (ms); one older than the item's last change is ignored. A film's copy records it on the film.
+ * Records playback progress; marks the item watched past 90%, or from [watchedFrom] (seconds: an episode's end
+ * credits). Returns the new state. [madeAt]: when a report sent late was made (ms); one older than the item's last
+ * change is ignored. A film's copy records it on the film.
  */
-export function recordProgress(userId, item, position, duration, ended, madeAt = null) {
+export function recordProgress(userId, item, position, duration, ended, madeAt = null, { watchedFrom = null } = {}) {
   const d = duration || item.duration || 0;
   const t = Date.now();
   const stateId = stateItemId(item);
   const prev = get('SELECT * FROM user_state WHERE user_id = ? AND item_id = ?', userId, stateId);
   // A late report (made offline) doesn't undo anything that happened since, like finishing it on another device.
   if (madeAt != null && prev && prev.updated_at > madeAt) return { watched: !!prev.watched, position: prev.position || 0 };
-  if (ended || (d > 0 && position / d >= 0.9)) {
+  if (ended || (d > 0 && position / d >= 0.9) || (watchedFrom != null && watchedFrom > 0 && position >= watchedFrom - 1)) {
     // Count a view once per playthrough: only when there was progress to clear or it wasn't watched yet.
     if (!prev || prev.position > 0 || !prev.watched) {
       run(

@@ -263,3 +263,27 @@ msgstr ""
 msgctxt "#30145"
 msgid "Other people with an account on this Reelhouse can play things in Kodi from their phones too, and see what's playing, when they're on the same network. It plays as this Kodi's account, and only what both of you may watch."
 msgstr ""
+
+msgctxt "#30146"
+msgid "Skip intro"
+msgstr ""
+
+msgctxt "#30147"
+msgid "Skip credits"
+msgstr ""
+
+msgctxt "#30148"
+msgid "Up next"
+msgstr ""
+
+msgctxt "#30149"
+msgid "Play now (%d)"
+msgstr ""
+
+msgctxt "#30150"
+msgid "Watch credits"
+msgstr ""
+
+msgctxt "#30151"
+msgid "Skipped intro"
+msgstr ""

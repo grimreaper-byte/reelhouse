@@ -25,7 +25,7 @@ def plugin_url(**params):
     return PLUGIN + '?' + urlencode(dict((k, v) for k, v in params.items() if v not in (None, '')))
 
 
-def play(item_id, start=0, queue=(), title=None):
+def play(item_id, start=0, queue=(), title=None, fresh=True):
     """Plays a film or episode from `start` seconds, then the episodes in `queue` after it: [(id, what Kodi's player
     is told of it)], as episode_queue() makes them, so Kodi's "Next" line says which comes next. The one starting
     is told as it starts (plugin.play), as a fresh start: its subtitles start off (the service, subtitles.py)."""
@@ -37,7 +37,7 @@ def play(item_id, start=0, queue=(), title=None):
         if n:
             utils.set_video_info(li, info)
         playlist.add(plugin_url(mode='play', id=int(iid), start=int(start) if n == 0 and start else None,
-                                fresh=1 if n == 0 else None, screens=1), li)
+                                fresh=1 if n == 0 and fresh else None, screens=1), li)
     utils.ask_full_screen()
     xbmc.Player().play(playlist)
 

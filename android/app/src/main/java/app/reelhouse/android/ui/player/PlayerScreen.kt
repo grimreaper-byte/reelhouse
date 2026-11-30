@@ -10,6 +10,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,8 +35,10 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -53,9 +56,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -102,10 +107,24 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
     val remote = LocalRemoteDevice.current
     var view by remember { mutableStateOf<PlayerView?>(null) }
 
+    // The Skip intro / Skip credits button (Up next takes its place at the credits when there's a next episode). On a
+    // TV the video's own view keeps the focus, so while the button shows, OK there skips (the arrows still wind on
+    // and back, Back puts the button away).
+    val skipping = ui.segment != null && ui.upNext == null
+    val skipShows by rememberUpdatedState(skipping)
+
     ImmersiveLandscape()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
     LaunchedEffect(ui.finished) { if (ui.finished) onBack() }
-    BackHandler { if (remote && controls && ui.error == null) view?.hideController() else onBack() }
+    BackHandler {
+        when {
+            remote && controls && ui.error == null -> view?.hideController()
+            // Up next from the credits, or the Skip button on a TV: put away, rather than leaving.
+            ui.upNextFromCredits -> vm.watchCredits()
+            remote && skipping -> vm.dismissSegment()
+            else -> onBack()
+        }
+    }
     if (remote) {
         LaunchedEffect(view, menu, syncing, ui.askResume, ui.upNext) {
             if (menu == null && !syncing && ui.askResume == null && ui.upNext == null) view?.requestFocus()
@@ -132,6 +151,8 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                         },
                     )
                     if (remote) isFocusable = true
+                    // OK with the controls hidden: the Skip button's, while it shows.
+                    if (this is RemotePlayerView) onOk = { skipShows && vm.skipSegment() }
                     view = this
                 }
             },
@@ -192,7 +213,23 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                 }
             }
         }
-        ui.upNext?.let { next -> UpNext(next, ui.countdown, onPlay = vm::playNext, onCancel = vm::cancelUpNext, modifier = Modifier.align(Alignment.BottomEnd)) }
+        ui.segment?.takeIf { skipping }?.let { seg ->
+            SkipButton(
+                label = segmentLabel(seg.type, hasNext = false),
+                onClick = { vm.skipSegment() },
+                remote = remote,
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .safeDrawingPadding()
+                    .padding(end = 24.dp, bottom = if (controls) 112.dp else 40.dp),
+            )
+        }
+        ui.upNext?.let { next ->
+            UpNext(
+                next, ui.countdown, fromCredits = ui.upNextFromCredits, onPlay = vm::playNext,
+                onCancel = if (ui.upNextFromCredits) vm::watchCredits else vm::cancelUpNext,
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
         if (syncing) {
             SyncPanel(
                 ui.syncMs,
@@ -289,8 +326,31 @@ private fun TopBar(ui: PlayerViewModel.Ui, qualityLabel: String?, onBack: () -> 
     }
 }
 
+/**
+ * Skip intro / Skip credits, over the picture at the bottom right. On a TV ([remote]) it's never focused (the video's
+ * view keeps the focus and OK there presses it), so it's drawn as if it were.
+ */
 @Composable
-private fun UpNext(next: Item, seconds: Int, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
+private fun SkipButton(label: String, onClick: () -> Unit, remote: Boolean, modifier: Modifier) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.focusProperties { canFocus = !remote },
+        colors = if (remote) {
+            ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = Color.Black)
+        } else {
+            ButtonDefaults.outlinedButtonColors(containerColor = Color.Black.copy(alpha = 0.6f), contentColor = Color.White)
+        },
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.8f)),
+    ) {
+        Text(label)
+        Spacer(Modifier.width(6.dp))
+        Icon(Icons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** The next episode with its countdown; from the end credits ([fromCredits]) the other button is "Watch credits". */
+@Composable
+private fun UpNext(next: Item, seconds: Int, fromCredits: Boolean, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
     Surface(color = Palette.Elevated.copy(alpha = 0.95f), shape = RoundedCornerShape(10.dp), modifier = modifier.safeDrawingPadding().padding(24.dp).widthIn(max = 360.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text("Up next", style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
@@ -302,7 +362,7 @@ private fun UpNext(next: Item, seconds: Int, onPlay: () -> Unit, onCancel: () ->
                     Spacer(Modifier.width(6.dp))
                     Text("Play now ($seconds)")
                 }
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onCancel) { Text(if (fromCredits) "Watch credits" else "Cancel") }
             }
         }
     }
@@ -312,11 +372,14 @@ private const val REMOTE_CONTROLS_MS = 6000
 private const val REMOTE_SKIP_MS = 10_000L
 
 /**
- * The player with a remote, while its controls are hidden: left and right skip, OK pauses or plays, and up and down bring
- * the controls up. Showing, the arrows move between their buttons as usual.
+ * The player with a remote, while its controls are hidden: left and right skip, OK pauses or plays (or presses the Skip
+ * button while it shows: [onOk] says it did), and up and down bring the controls up. Showing, the arrows move between
+ * their buttons as usual.
  */
 @OptIn(UnstableApi::class)
 private class RemotePlayerView(context: Context) : PlayerView(context) {
+    var onOk: (() -> Boolean)? = null
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val player = player
         val handled = when (event.keyCode) {
@@ -329,6 +392,7 @@ private class RemotePlayerView(context: Context) : PlayerView(context) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> player.seekTo((player.currentPosition - REMOTE_SKIP_MS).coerceAtLeast(0))
                 KeyEvent.KEYCODE_DPAD_RIGHT -> player.seekTo(player.currentPosition + REMOTE_SKIP_MS)
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (event.repeatCount == 0) {
+                    if (onOk?.invoke() == true) return true
                     if (player.isPlaying) player.pause() else player.play()
                 }
             }

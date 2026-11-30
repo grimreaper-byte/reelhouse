@@ -2,6 +2,7 @@ package app.reelhouse.android.ui.player
 
 import app.reelhouse.android.data.remote.RemoteCommand
 import app.reelhouse.android.data.remote.RemoteControls
+import app.reelhouse.android.data.remote.RemoteSegment
 import app.reelhouse.android.data.remote.RemoteTrack
 import app.reelhouse.android.data.remote.RemoteVolume
 import android.content.Context
@@ -33,6 +34,7 @@ import app.reelhouse.android.data.downloads.PendingReport
 import java.io.File
 import app.reelhouse.android.data.joinUrl
 import app.reelhouse.android.data.model.Item
+import app.reelhouse.android.data.model.MarkerDefaults
 import app.reelhouse.android.data.playback.AvSync
 import app.reelhouse.android.data.playback.Chapter
 import app.reelhouse.android.data.playback.DeviceCaps
@@ -78,8 +80,12 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         val syncMs: Int = 0,
         /** How late this phone shows the picture, as measured and made up for (ms), see [PictureTiming]. */
         val pictureDelayMs: Int = 0,
-        /** Where a chapter button just went ("Chapter 3 of 5 · Part Two"), for a moment. */
+        /** Where a chapter button just went ("Chapter 3 of 5 · Part Two"), or "Skipped intro", for a moment. */
         val chapterNote: String? = null,
+        /** The intro or end credits playing now that a button shows for (Skip intro, Skip credits, Up next). */
+        val segment: Segment? = null,
+        /** Up next came at the end credits: "Watch credits" puts it away, and it counts only while playing. */
+        val upNextFromCredits: Boolean = false,
     )
 
     /** Read by the player's own thread for every position; set from the screen. */
@@ -139,6 +145,10 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
 
     /** A sound track picked in the player (its menu, or a phone) for this item: kept over the server's choice. */
     private var audioPicked = false
+
+    /** The episode's intro and end credits ([usableMarkers]), and the kinds the viewer dismissed for it. */
+    private var markers: List<Segment> = emptyList()
+    private val dismissed = mutableSetOf<String>()
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
@@ -204,6 +214,13 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
                 if (player.isPlaying) report(PlayState.Playing)
             }
         }
+        // Skip intro and Up next at the end credits: which button shows for where it's got to.
+        viewModelScope.launch {
+            while (true) {
+                delay(SEGMENT_CHECK_MS)
+                checkSegment()
+            }
+        }
         // The phone's picture delay as it's measured: shown in the sync panel, logged when it changes, and kept for
         // the next video.
         viewModelScope.launch {
@@ -244,6 +261,9 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         forced = false
         retries = 0
         endedReported = false
+        markers = emptyList()
+        dismissed.clear()
+        countdownJob?.cancel()
         _ui.value = Ui(loading = true, syncMs = syncMs, pictureDelayMs = pictureDelayMs())
         local = c.downloads.store.completed(id)
         val details = try {
@@ -364,6 +384,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             }
         }
         info = res
+        markers = usableMarkers(res.markers, res.duration)
         Log.i(TAG, "playing item $itemId ${res.mode} at ${res.quality}${if (res.reasons.isEmpty()) "" else " (${res.reasons.joinToString()})"} from ${at.toInt()} s")
         forcedPending = true
         followLanguages()
@@ -499,28 +520,143 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             _ui.update { it.copy(finished = true) }
             return
         }
-        countdownJob?.cancel()
+        // Up next from the end credits carries on counting; otherwise it starts now.
+        if (countdownJob?.isActive != true) startUpNext(next, fromCredits = false)
+    }
+
+    /**
+     * The next episode, with a countdown to playing it. From the end credits ([fromCredits]) it counts only while
+     * playing (or once the file has ended), and "Watch credits" puts it away ([watchCredits]).
+     */
+    private fun startUpNext(next: Item, fromCredits: Boolean) {
+        if (countdownJob?.isActive == true) return
         countdownJob = viewModelScope.launch {
-            for (s in UP_NEXT_SECONDS downTo 1) {
-                _ui.update { it.copy(upNext = next, countdown = s) }
+            var left = UP_NEXT_SECONDS
+            _ui.update { it.copy(upNext = next, countdown = left, upNextFromCredits = fromCredits) }
+            while (true) {
                 delay(1000)
+                if (fromCredits && !player.isPlaying && player.playbackState != Player.STATE_ENDED) continue
+                left--
+                if (left <= 0) break
+                _ui.update { it.copy(countdown = left) }
             }
             playNext()
         }
     }
 
+    private fun stopUpNext() {
+        countdownJob?.cancel()
+        _ui.update { it.copy(upNext = null, upNextFromCredits = false) }
+    }
+
     fun playNext() {
         val next = _ui.value.upNext ?: info?.next ?: return
         countdownJob?.cancel()
-        _ui.update { it.copy(upNext = null) }
+        _ui.update { it.copy(upNext = null, upNextFromCredits = false) }
         startJob?.cancel()
         // Episodes that follow on start from the beginning, whatever position they were left at.
         startJob = viewModelScope.launch { open(next.id, 0.0) }
     }
 
+    /** Up next at the very end put away: the player leaves. */
     fun cancelUpNext() {
         countdownJob?.cancel()
         _ui.update { it.copy(upNext = null, finished = true) }
+    }
+
+    /** Up next from the credits put away: the credits play, and the episode ends as usual. */
+    fun watchCredits() {
+        dismissed += "credits"
+        stopUpNext()
+        showSegment(null)
+    }
+
+    // ---------- Skip intro, and Up next at the end credits ----------
+
+    /** What players do at an intro and the credits: as the server says (Settings → Intros & credits). */
+    private fun markerModes(): MarkerDefaults = c.connection.serverDefaults.value?.markers ?: MarkerDefaults()
+
+    /** Seconds to add to the player's position for the film's (a converted stream with a copied picture). */
+    private fun timeShift(): Double = info?.takeIf { it.converted }?.timelineStart ?: 0.0
+
+    private fun filmPosition(): Double = position() + timeShift()
+
+    private fun seekFilm(t: Double) = player.seekTo(((t - timeShift()).coerceAtLeast(0.0) * 1000).toLong())
+
+    /** Twice a second: the button (or Up next) for the intro or credits playing now, as the server says. */
+    private fun checkSegment() {
+        val list = markers
+        if (list.isEmpty() || info == null || _ui.value.loading || player.playbackState == Player.STATE_IDLE) {
+            if (list.isEmpty() && _ui.value.segment != null) showSegment(null)
+            return
+        }
+        val t = filmPosition()
+        undismiss(list, t, dismissed)
+        val modes = markerModes()
+        val seg = segmentAt(list, t, modes, dismissed)
+        if (seg?.type == "intro" && modes.intro == "auto") {
+            dismissed += "intro" // skipped once; going back before it brings it back
+            seekFilm(seg.end)
+            note("Skipped intro")
+            showSegment(null)
+            return
+        }
+        // Up next from the credits stays to the end of the file, unless the viewer goes back before the credits.
+        val current = _ui.value.segment
+        if (seg == null && _ui.value.upNextFromCredits && current?.type == "credits" && t >= current.start - 0.5) return
+        showSegment(seg)
+    }
+
+    private fun showSegment(seg: Segment?) {
+        if (seg == _ui.value.segment) return
+        if (_ui.value.upNextFromCredits && seg?.type != "credits") stopUpNext()
+        _ui.update { it.copy(segment = seg) }
+        val next = info?.next
+        if (seg?.type == "credits" && next != null) startUpNext(next, fromCredits = true)
+        offerControls()
+    }
+
+    /**
+     * The Skip button (or OK on it, or a phone): past the intro; at the credits, the next episode, or the end of this
+     * one (it counts as watched). [type]: the kind the phone saw, which must still be showing. False when nothing is.
+     */
+    fun skipSegment(type: String? = _ui.value.segment?.type): Boolean {
+        val seg = _ui.value.segment ?: return false
+        if (type != seg.type) return false
+        when {
+            seg.type == "intro" -> {
+                seekFilm(seg.end)
+                showSegment(null)
+                report(if (player.playWhenReady) PlayState.Playing else PlayState.Paused)
+            }
+            info?.next != null -> playNext()
+            else -> {
+                player.pause()
+                if (!endedReported) {
+                    endedReported = true
+                    report(PlayState.Ended)
+                }
+                _ui.update { it.copy(segment = null, finished = true) }
+            }
+        }
+        return true
+    }
+
+    /** Back on a TV while the Skip button shows: put away for this intro or these credits. */
+    fun dismissSegment() {
+        val seg = _ui.value.segment ?: return
+        if (seg.type == "credits" && _ui.value.upNextFromCredits) return watchCredits()
+        dismissed += seg.type
+        showSegment(null)
+    }
+
+    /** Left and right on a TV while the Skip button has the focus: the player still winds on and back. */
+    fun seekBy(seconds: Int) {
+        player.seekTo((player.currentPosition + seconds * 1000L).coerceAtLeast(0))
+    }
+
+    fun togglePlay() {
+        if (player.isPlaying) player.pause() else player.play()
     }
 
     // ---------- menus ----------
@@ -745,6 +881,16 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
 
     private var chapterNoteJob: Job? = null
 
+    /** A few words at the top for a moment (a chapter's name, "Skipped intro"). */
+    private fun note(text: String) {
+        _ui.update { it.copy(chapterNote = text) }
+        chapterNoteJob?.cancel()
+        chapterNoteJob = viewModelScope.launch {
+            delay(CHAPTER_NOTE_MS)
+            _ui.update { it.copy(chapterNote = null) }
+        }
+    }
+
     /** To the next chapter, or back to the start of this one (the one before, just after a start), as on the web. */
     fun skipChapter(forward: Boolean) {
         val list = chapters
@@ -752,13 +898,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         val at = position()
         val target = if (forward) nextChapter(list, at) else previousChapter(list, at)
         if (target != null) player.seekTo((target.start * 1000).toLong())
-        val note = target?.let { chapterLabel(list, it.index) } ?: "This is the last chapter"
-        _ui.update { it.copy(chapterNote = note) }
-        chapterNoteJob?.cancel()
-        chapterNoteJob = viewModelScope.launch {
-            delay(CHAPTER_NOTE_MS)
-            _ui.update { it.copy(chapterNote = null) }
-        }
+        note(target?.let { chapterLabel(list, it.index) } ?: "This is the last chapter")
     }
 
     private fun duration(): Double? = info?.duration ?: player.duration.takeIf { it > 0 }?.let { it / 1000.0 }
@@ -818,6 +958,13 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             }
             "volume" -> volume.setLevel(cmd.level ?: return "No volume")
             "mute" -> volume.setMuted(cmd.muted == true)
+            // The Skip button here (Skip intro; at the credits, the next episode or the end of this one).
+            "skip-segment" -> {
+                val seg = _ui.value.segment ?: return "There's nothing to skip right now"
+                if (cmd.segment != null && cmd.segment != seg.type) return "That has already ended"
+                skipSegment(seg.type)
+                if (seg.type == "credits") return null // on to the next episode, or leaving: reported there
+            }
             else -> return "This device doesn't know that one yet"
         }
         report(if (player.playWhenReady) PlayState.Playing else PlayState.Paused)
@@ -842,6 +989,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             volume = volume.level(),
             muted = volume.muted,
             canPause = true,
+            segment = _ui.value.segment?.let { RemoteSegment(it.type, next = it.type == "credits" && info?.next != null) },
         )
     }
 
@@ -878,6 +1026,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         const val PICTURE_CHECK_MS = 500L
         const val PICTURE_TIMING_EVERY_MS = 2_000L
         const val UP_NEXT_SECONDS = 10
+        const val SEGMENT_CHECK_MS = 500L
         const val CHAPTER_NOTE_MS = 2_000L
         const val MODE_DOWNLOAD = "download"
 

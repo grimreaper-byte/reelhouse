@@ -10,6 +10,7 @@ export const dirs = {
   data: DATA_DIR,
   images: path.join(DATA_DIR, 'cache', 'images'),
   subtitles: path.join(DATA_DIR, 'cache', 'subtitles'),
+  fingerprints: path.join(DATA_DIR, 'cache', 'fingerprints'),
   transcode: path.join(DATA_DIR, 'transcode'),
   tls: path.join(DATA_DIR, 'tls'),
   wireguard: path.join(DATA_DIR, 'wireguard'),

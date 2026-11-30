@@ -84,6 +84,8 @@ data class RemoteControls(
     val volume: Int? = null,
     val muted: Boolean = false,
     val canPause: Boolean = true,
+    /** The intro or end credits it shows a button for now (server 0.27.0), or null. */
+    val segment: RemoteSegment? = null,
 ) {
     /** Worth the Audio & subtitles sheet: more than one sound track, or any subtitles. */
     val hasTracks: Boolean get() = audio.size > 1 || subtitles.isNotEmpty()
@@ -148,7 +150,13 @@ data class RemoteCommand(
     /** The volume (0–100), or muted. */
     val level: Int? = null,
     val muted: Boolean? = null,
+    /** skip-segment: the button the phone pressed (intro | credits), which must still be showing. */
+    val segment: String? = null,
 )
+
+/** A device's Skip button: [type] intro | credits; [next]: at the credits, Up next is showing (the next episode). */
+@Serializable
+data class RemoteSegment(val type: String, val next: Boolean = false)
 
 /** A volume button press on the phone while its remote screen is open: 5 up or down, within 0–100. */
 fun stepVolume(level: Int, up: Boolean): Int = (level + if (up) 5 else -5).coerceIn(0, 100)
@@ -332,6 +340,9 @@ class RemoteControl(
     fun subtitle(id: String?) = send(command("subtitle") { put("track", id) })
     fun volume(level: Int) = send(command("volume") { put("level", level.coerceIn(0, 100)) })
     fun mute(muted: Boolean) = send(command("mute") { put("muted", muted) })
+
+    /** The device's Skip button: past the intro, or at the credits on to the next episode (or the end of this one). */
+    fun skipSegment(type: String) = send(command("skip-segment") { put("segment", type) })
 
     /** A phone volume button pressed on the remote screen: the device's volume 5 up or down. */
     fun nudgeVolume(up: Boolean) {

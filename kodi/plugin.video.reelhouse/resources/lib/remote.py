@@ -97,14 +97,15 @@ def settle(player=None, item_id=None, playing=None):
     return False
 
 
-def play(item_id, start, player=None):
+def play(item_id, start, player=None, fresh=True):
     """As the Reelhouse screens play it: full screen, the episodes after it queued for Kodi's Next. Waits for what
-    Kodi is opening first, then for this one to start, so the next command can't open another on top of it."""
+    Kodi is opening first, then for this one to start, so the next command can't open another on top of it. Not
+    [fresh]: going on from the episode before (Up next), whose subtitles carry on."""
     api = connection.api()
     details = api.get('/api/items/{}'.format(int(item_id)), timeout=10)
     item = details.get('item') or {}
     settle()
-    app.play(int(item_id), start, app.episode_queue(api, item), title=item.get('title'))
+    app.play(int(item_id), start, app.episode_queue(api, item), title=item.get('title'), fresh=fresh)
     return settle(player, int(item_id)) if player is not None else True
 
 
@@ -168,6 +169,10 @@ def run(player, command):
         player.report('paused' if paused else 'playing')
     elif kind == 'stop':
         player.stop()
+    elif kind == 'skip-segment':
+        # The Skip button showing here (Skip intro; at the credits the next episode, or the end of this one).
+        if not player.skip.skip(command.get('segment')):
+            return 'There’s nothing to skip right now.'
     elif kind == 'audio':
         if utils.rpc('Player.SetAudioStream', playerid=VIDEO_PLAYER, stream=int(command['track'])) is None:
             return 'Kodi couldn’t change the sound track.'
@@ -231,6 +236,7 @@ def controls_now(player):
         'volume': int(sound['volume']) if isinstance(sound.get('volume'), (int, float)) else None,
         'muted': bool(sound.get('muted')),
         'canPause': can_pause,
+        'segment': player.skip.for_phone() if player.current else None,
     }
 
 

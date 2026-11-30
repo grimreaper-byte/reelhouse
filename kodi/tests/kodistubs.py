@@ -65,6 +65,9 @@ def install():
         def playselected(self, index):
             PLAYED.append(index)
 
+        def playnext(self):
+            PLAYED.append('playnext')
+
         def pause(self):
             PLAYED.append('pause')
 

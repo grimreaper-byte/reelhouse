@@ -13,7 +13,7 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 
-from . import connection, utils
+from . import connection, skip, utils
 from .api import Api, ApiError, PLAYS_EVERYTHING
 from .syncdb import SyncDb
 from .ui import model
@@ -193,9 +193,12 @@ def play(handle, params):
         start = max(0.0, float(params.get('start') or 0))
     except ValueError:
         start = 0.0
+    # An episode's intro and end credits, and the episode after it, for Skip intro and Up next (skip.py).
+    following = info.get('next') if isinstance(info.get('next'), dict) else None
     xbmcgui.Window(utils.HOME).setProperty(utils.PLAYING_PROPERTY, json.dumps({
         'id': item_id, 'playId': info.get('playId'), 'duration': info.get('duration'), 'start': start,
-        'fresh': bool(params.get('fresh')),
+        'fresh': bool(params.get('fresh')), 'markers': info.get('markers') or [],
+        'next': {'id': following['id'], 'label': skip.next_label(following)} if following and following.get('id') else None,
     }))
     xbmcplugin.setResolvedUrl(handle, True, item)
 

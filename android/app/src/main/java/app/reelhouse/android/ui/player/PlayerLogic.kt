@@ -5,8 +5,10 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.TrackSelectionParameters
 import app.reelhouse.android.data.model.Item
+import app.reelhouse.android.data.model.MarkerDefaults
 import app.reelhouse.android.data.playback.AudioTrack
 import app.reelhouse.android.data.playback.Chapter
+import app.reelhouse.android.data.playback.Marker
 import app.reelhouse.android.data.playback.PlaybackInfo
 import app.reelhouse.android.data.playback.Quality
 import app.reelhouse.android.data.playback.SubtitleTrack
@@ -161,6 +163,45 @@ fun chapterTitle(chapter: Chapter): String? = chapter.title?.trim()?.takeIf { it
 /** "Chapter 3 of 12 · The Heist" (the title only when it says something). */
 fun chapterLabel(chapters: List<Chapter>, index: Int): String =
     "Chapter ${index + 1} of ${chapters.size}" + (chapterTitle(chapters[index])?.let { " · $it" } ?: "")
+
+// ---------- Skip intro and Up next at the end credits (as the web player, web/js/markers.js) ----------
+
+/** An intro or end credits worth a button, in seconds of the film. */
+data class Segment(val type: String, val start: Double, val end: Double)
+
+private const val SEGMENT_MIN_SECONDS = 10.0
+
+/** The markers worth a button: an intro or credits of 10 s or more, inside the file, in order. */
+fun usableMarkers(list: List<Marker>?, duration: Double?): List<Segment> {
+    val d = duration?.takeIf { it > 0 } ?: Double.POSITIVE_INFINITY
+    return list.orEmpty()
+        .filter { (it.type == "intro" || it.type == "credits") && it.start.isFinite() && it.end.isFinite() }
+        .map { Segment(it.type, it.start.coerceAtLeast(0.0), minOf(it.end, d)) }
+        .filter { it.end - it.start >= SEGMENT_MIN_SECONDS && it.start < d }
+        .sortedBy { it.start }
+}
+
+/**
+ * The marker to show a button for at [position] (seconds of the film), or null: from half a second before it starts
+ * until a second before it ends, unless its kind is off ([modes]) or the viewer dismissed it ([dismissed]).
+ */
+fun segmentAt(markers: List<Segment>, position: Double, modes: MarkerDefaults, dismissed: Set<String>): Segment? =
+    markers.firstOrNull { m ->
+        val mode = if (m.type == "intro") modes.intro else modes.credits
+        mode != "off" && m.type !in dismissed && position >= m.start - 0.5 && position < m.end - 1
+    }
+
+/** Going back to before a dismissed marker (more than 2 s before its start) brings its button back. */
+fun undismiss(markers: List<Segment>, position: Double, dismissed: MutableSet<String>) {
+    for (m in markers) if (m.type in dismissed && position < m.start - 2) dismissed.remove(m.type)
+}
+
+/** The button's words: Skip intro, or at the credits Play next episode (Up next showing) or Skip credits. */
+fun segmentLabel(type: String, hasNext: Boolean): String = when {
+    type == "intro" -> "Skip intro"
+    hasNext -> "Play next episode"
+    else -> "Skip credits"
+}
 
 /** The qualities to offer: those the server lists for the file (the original and presets below it), else all. */
 fun offeredQualities(all: List<Quality>, forFile: List<String>): List<Quality> =

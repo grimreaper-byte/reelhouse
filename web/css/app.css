@@ -172,6 +172,11 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
 .field > label, .field-label { font-size: 13px; font-weight: 600; color: var(--text-dim); }
 .field .hint, .hint { font-size: 13px; color: var(--text-faint); }
+.field-row { display: flex; gap: 16px; flex-wrap: wrap; }
+.field-row > .field { flex: 0 1 160px; margin-bottom: 8px; }
+.field-gap { margin-top: 14px; }
+.marker-counts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 4px 0 10px; }
+.marker-counts strong { font-variant-numeric: tabular-nums; }
 .input, .select, textarea.input {
   height: 38px; width: 100%;
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -693,6 +698,17 @@ pre.code { background: var(--bg); border: 1px solid var(--border); border-radius
 .seek-tip { position: absolute; bottom: 24px; transform: translateX(-50%); background: rgba(0,0,0,0.85); padding: 3px 8px; border-radius: 4px; font-size: 13px; font-variant-numeric: tabular-nums; pointer-events: none; display: none; white-space: nowrap; }
 .seek:hover .seek-tip, .seek.dragging .seek-tip { display: block; }
 .chapter-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(0,0,0,0.6); }
+/* An episode's intro and end credits on the seek bar, and the Skip intro / Skip credits button (markers.js). */
+.marker-range { position: absolute; top: 0; bottom: 0; background: rgba(255,255,255,0.28); border-radius: 2px; }
+.skip-segment {
+  position: absolute; right: 24px; bottom: calc(var(--bar-h, 88px) + 22px); z-index: 4;
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px;
+  background: rgba(20,22,25,0.82); color: #fff; border: 1px solid rgba(255,255,255,0.7); border-radius: 8px;
+  font: inherit; font-size: 16px; font-weight: 650; cursor: pointer; transition: bottom 0.25s, background 0.15s;
+}
+.skip-segment:hover, .skip-segment:focus-visible { background: #fff; color: #111; outline: none; }
+.player.idle .skip-segment { bottom: 48px; }
+.player.idle .skip-segment:not(:hover) { cursor: none; }
 /* Control bar: [what's playing] [transport, play dead centre] [tools]. The two transport sides are the
    same fixed width (room for three buttons), so play stays centred whichever buttons are shown. */
 .controls {
@@ -841,6 +857,7 @@ pre.code { background: var(--bg); border: 1px solid var(--border); border-radius
   .pbtn.play-main { width: 50px; height: 50px; }
   .player-panel, .player-panel.wide { right: 8px; left: 8px; width: auto; max-width: none; }
   .up-next { right: 8px; left: 8px; width: auto; }
+  .skip-segment { right: 12px; }
   .letter-bar { display: none; }
   .toolbar h1 { font-size: 22px; }
 }

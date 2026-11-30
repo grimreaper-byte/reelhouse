@@ -31,6 +31,10 @@ Status: milestones 1–5 are done. You can:
   played from the file as it is, and subtitles off, forced only, in a preferred language when the sound is in another,
   or always; forced ones only where their flag can be believed, as the main README says; with Off, Android's caption
   setting doesn't turn them on either), and the next episode keeps the ones you chose, Off included (since 0.13.2);
+- Skip intro while an episode's intro plays, and Up next (with **Watch credits**) as soon as its end credits start, or
+  **Skip credits** after a show's last episode, as the server's **Settings → Intros & credits** says (since 0.17.0,
+  with Reelhouse 0.27.0; on a TV box, OK presses the button while it shows, the arrows still wind on and back, and
+  Back puts it away);
 - download movies, episodes and whole seasons to watch offline, when Reelhouse allows downloads;
 - install it from your Reelhouse, and update it from there too;
 - watch Live TV and listen to Radio from Tvheadend, when Reelhouse has it and your account may (since 0.2.0): the
@@ -127,6 +131,9 @@ Since 0.16.2 (with Reelhouse 0.26.2): each device in **Play on** has an icon for
 Cube or a TV with Fire TV built in) shows a stick beside its remote, and a tablet shows a tablet; other TV boxes and
 Kodi show a TV, and browsers a computer. On a tablet the list starts with **This tablet**.
 
+Since 0.17.0 (with Reelhouse 0.27.0): while the device shows a Skip intro or Skip credits button, or Up next at the
+credits, the remote screen shows it too (**Skip intro**, **Play next episode**, **Skip credits**).
+
 On a TV box the app takes a phone's commands while it's open (**Settings → Phone remote**, on by default there). On a
 tablet that switch is off until you turn it on. **Let others at home use it**, under it, lets other accounts' phones
 on the same network use the device too (off until you turn it on). A phone is the remote, so it has neither switch
@@ -136,8 +143,8 @@ address, red offline); touch it, or see Settings, for the words.
 
 ## On a Fire TV or Android TV box
 
-The app runs on a box with Android 7.1 or newer (a Fire TV Stick 4K on Fire OS 6 is the one it's been tried on). It knows
-it's on one by the device being a TV or having no touch screen, and then:
+The app runs on a box with Android 7.1 or newer (it's been tried on a Fire TV Stick 4K and a Fire TV of the 3rd
+generation, both on Fire OS 6). It knows it's on one by the device being a TV or having no touch screen, and then:
 
 - **Getting around:** the arrows move an accent ring, OK presses, Back goes back. Left from a page opens the sidebar,
   Right or Back returns to the page. Each screen starts on its main thing (a film's Play, a guide's programme on now),
@@ -145,13 +152,15 @@ it's on one by the device being a TV or having no touch screen, and then:
 - **Text boxes** don't bring up the keyboard as you pass over them: press OK on one to type, and Back to finish. In a
   search box, Right goes to its ✕, which empties it (since 0.13.1).
 - **The player:** Left and Right skip 10 seconds, OK pauses, Up or Down brings up the controls, Back hides them first.
+  Unplugging the TV (its HDMI cable) pauses what's playing, and it stays paused when the TV is back.
 - **Live TV:** Up and Down change channel, with a banner saying what's on; OK, Left or Right bring up the buttons; the
   Play/Pause key pauses.
 - **Not there, as there's no use for them:** Scan the QR code without a camera, pull to refresh.
 
 **On the home screen:** Android TV and Google TV show the app's wide banner. Fire OS doesn't, for an app that isn't from
 Amazon's Appstore: it puts the app's square icon between grey bars, so on a TV that icon has the logo and the name. Fire
-OS also keeps its own copy of the picture, even through uninstalling: restart the Fire TV if an old one stays. An app
+OS also keeps its own copy of the picture, even through uninstalling: restart the Fire TV if an old one stays. After
+an update the icon can be missing for a while: it comes back after scrolling through the apps, or a restart. An app
 isn't always in the row at the top: find it under **Your Apps & Channels**, and press the menu key on it to move it.
 
 **To install it:** on a Fire TV, turn on **Settings → My Fire TV → Developer options → Apps from Unknown Sources**

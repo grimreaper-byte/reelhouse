@@ -9,11 +9,13 @@ import { playerOpened, playerClosed, controlsChanged } from '../remote-target.js
 import { toggleFullscreen, playerLeft } from '../fullscreen.js';
 import { loadHls } from '../hls-loader.js';
 import { usableChapters, chapterIndex, nextChapter, previousChapter, chapterTitle, chapterLabel } from '../chapters.js';
+import { usableMarkers, markerModes, segmentAt, undismiss } from '../markers.js';
 
 const REPORT_EVERY_MS = 10000;
 const HIDE_CONTROLS_MS = 3000;
 const SYNC_STEP_MS = 50;
 const SYNC_APPLY_DELAY_MS = 900; // let the user finish nudging before restarting a conversion
+const UP_NEXT_SECONDS = 10;
 const ITEM_PREFS_KEY = 'reelhouse.itemPrefs';
 const ITEM_PREFS_MAX = 300;
 // The subtitles showing when the player moves on to the next or previous episode, for that one to start with:
@@ -110,6 +112,11 @@ class Player {
     this.panel = null;
     this.startSeq = 0;
     this.resumeAt = null; // position a (re)start will resume at, while the new stream loads
+    // Skip intro and Up next at the credits (markers.js): the episode's markers, the one a button shows for now, and
+    // the kinds the viewer dismissed (Watch credits; an intro skipped by itself).
+    this.markers = [];
+    this.segment = null;
+    this.dismissed = new Set();
     // How the first start went, for the phone remote: 'playing', 'blocked' (the browser wants a press of Play) or
     // 'failed'.
     this.started = new Promise((resolve) => {
@@ -186,12 +193,14 @@ class Player {
     this.seekThumb = h('div.seek-thumb');
     this.seekTip = h('div.seek-tip');
     this.chapterMarks = h('div');
-    this.seekTrack = h('div.seek-track', this.seekBuffer, this.chapterMarks, this.seekFill, this.seekThumb);
+    this.markerMarks = h('div');
+    this.seekTrack = h('div.seek-track', this.seekBuffer, this.markerMarks, this.chapterMarks, this.seekFill, this.seekThumb);
     this.seekEl = h('div.seek', { role: 'slider', 'aria-label': 'Seek', tabindex: '0' }, this.seekTrack, this.seekTip);
 
     this.panelEl = h('div.player-panel', { hidden: true });
     this.msgEl = h('div.player-msg', { hidden: true });
     this.upNextEl = h('div.up-next', { hidden: true });
+    this.skipBtn = h('button.skip-segment', { hidden: true, onClick: () => this.skipSegment() });
 
     this.root = h('div.player',
       this.video,
@@ -228,6 +237,7 @@ class Player {
         ),
       ),
       this.panelEl,
+      this.skipBtn,
       this.upNextEl,
       this.msgEl,
     );
@@ -326,7 +336,9 @@ class Player {
       this.seekTip.style.left = `${x}px`;
       const at = ratio * this.duration();
       const chapter = this.chapters?.[chapterIndex(this.chapters, at)];
-      this.seekTip.textContent = chapter && chapterTitle(chapter) ? `${formatTime(at)} · ${chapterTitle(chapter)}` : formatTime(at);
+      const marker = this.markers.find((m) => at >= m.start && at < m.end);
+      const name = marker ? (marker.type === 'intro' ? 'Intro' : 'Credits') : chapter && chapterTitle(chapter);
+      this.seekTip.textContent = name ? `${formatTime(at)} · ${name}` : formatTime(at);
       if (this.dragging) this.renderProgress(ratio * this.duration());
     });
     on(this.seekEl, 'pointerdown', (e) => {
@@ -409,6 +421,8 @@ class Player {
     const shown = (el) => [...el.children].filter((b) => !b.hidden).length;
     this.controlsEl.classList.toggle('four', Math.max(shown(this.beforeEl), shown(this.afterEl)) > 3);
     this.renderChapters();
+    this.markers = usableMarkers(info.markers, info.duration);
+    this.renderMarkers();
     this.updateMediaSession();
     if (!this.subsInitialized) {
       this.subsInitialized = true;
@@ -682,6 +696,7 @@ class Player {
     this.updateTime();
     this.updateBuffer();
     this.checkPicture();
+    this.updateSegment();
   }
 
   checkPicture() {
@@ -753,6 +768,18 @@ class Player {
     if (!d || !chapters.length) return;
     for (const c of chapters.slice(1)) {
       this.chapterMarks.append(h('div.chapter-mark', { style: { left: `${(c.start / d) * 100}%` }, title: c.title || '' }));
+    }
+  }
+
+  /** The intro and end credits as lighter bands on the seek bar. */
+  renderMarkers() {
+    clear(this.markerMarks);
+    const d = this.info?.duration;
+    if (!d) return;
+    for (const m of this.markers) {
+      this.markerMarks.append(h('div.marker-range', {
+        style: { left: `${(m.start / d) * 100}%`, width: `${((m.end - m.start) / d) * 100}%` },
+      }));
     }
   }
 
@@ -829,6 +856,7 @@ class Player {
     else if (k === 'x') { handled(); this.stop(); }
     else if (k === 'm') { handled(); this.toggleMute(); }
     else if (k === 'c') { handled(); this.cycleSubtitles(); }
+    else if (k === 's' && this.segment) { handled(); this.skipSegment(); }
     else if (k === 'g' || k === 'h') { handled(); this.nudgeSubtitles(k === 'h' ? SYNC_STEP_MS : -SYNC_STEP_MS); }
     else if (k === 'n' && this.info?.next) { handled(); this.playNext(); }
     else if (k === 'p' && this.info?.prev) { handled(); this.playPrev(); }
@@ -936,6 +964,7 @@ class Player {
       volume: VOLUME_SETTABLE ? Math.round(this.video.volume * 100) : null,
       muted: this.video.muted,
       canPause: true,
+      segment: this.segment ? { type: this.segment.type, next: this.segment.type === 'credits' && !!this.info?.next } : null,
     };
   }
 
@@ -1221,7 +1250,18 @@ class Player {
       }, 1500);
       return;
     }
-    let remaining = 10;
+    // Up next from the end credits carries on counting; otherwise it starts now.
+    if (!this.countdownTimer) this.showUpNext();
+  }
+
+  /**
+   * The next episode, with a countdown to playing it. From the end credits ([fromCredits]) it counts only while the
+   * video plays, and "Watch credits" lets them play (and the episode end) instead.
+   */
+  showUpNext({ fromCredits = false } = {}) {
+    const next = this.info?.next;
+    if (!next || this.countdownTimer) return;
+    let remaining = UP_NEXT_SECONDS;
     const countdown = h('span', String(remaining));
     setChildren(this.upNextEl,
       next.images.thumb ? h('img', { src: imgUrl(next.images.thumb, 340), alt: '' }) : null,
@@ -1230,20 +1270,100 @@ class Player {
         h('div.un-title', `${episodeLabel(next)} — ${next.title}`),
         h('div.btn-row',
           h('button.btn.btn-primary', { onClick: () => this.playNext() }, icon('play', 18), h('span', 'Play now (', countdown, ')')),
-          h('button.btn', { onClick: () => { clearInterval(this.countdownTimer); this.upNextEl.hidden = true; } }, 'Cancel'),
+          fromCredits
+            ? h('button.btn', { onClick: () => this.watchCredits() }, 'Watch credits')
+            : h('button.btn', { onClick: () => this.hideUpNext() }, 'Cancel'),
         ),
       ),
     );
     this.upNextEl.hidden = false;
+    this.upNextFromCredits = fromCredits;
     this.poke();
     this.countdownTimer = setInterval(() => {
+      if (fromCredits && this.video.paused && !this.video.ended) return;
       remaining--;
       countdown.textContent = String(remaining);
       if (remaining <= 0) {
-        clearInterval(this.countdownTimer);
+        this.hideUpNext();
         this.playNext();
       }
     }, 1000);
+  }
+
+  hideUpNext() {
+    clearInterval(this.countdownTimer);
+    this.countdownTimer = null;
+    this.upNextEl.hidden = true;
+    this.upNextFromCredits = false;
+  }
+
+  /** Up next from the credits put away: the credits play, and the episode ends as usual. */
+  watchCredits() {
+    this.dismissed.add('credits');
+    this.hideUpNext();
+    this.showSegment(null);
+  }
+
+  // ---------- Skip intro, and Up next at the end credits (markers.js) ----------
+
+  /** On every time update: the button (or Up next) for the intro or credits playing now, as the server says. */
+  updateSegment() {
+    if (!this.markers.length || this.resumeAt != null || this.video.seeking) return;
+    const t = this.currentTime();
+    undismiss(this.markers, t, this.dismissed);
+    const modes = markerModes(state.me?.defaults?.markers);
+    const seg = segmentAt(this.markers, t, modes, this.dismissed);
+    if (seg?.type === 'intro' && modes.intro === 'auto') {
+      this.dismissed.add('intro'); // skipped once; going back before it brings it back
+      this.seekTo(seg.end);
+      this.osd('Skipped intro');
+      this.showSegment(null);
+      return;
+    }
+    // Up next from the credits stays to the end of the file, unless the viewer goes back before the credits.
+    if (!seg && this.upNextFromCredits && this.segment?.type === 'credits' && t >= this.segment.start - 0.5) return;
+    this.showSegment(seg);
+  }
+
+  showSegment(seg) {
+    if (seg === this.segment) return;
+    this.segment = seg;
+    if (this.upNextFromCredits && seg?.type !== 'credits') this.hideUpNext();
+    if (!seg) {
+      this.skipBtn.hidden = true;
+    } else if (seg.type === 'credits' && this.info?.next) {
+      this.skipBtn.hidden = true;
+      this.showUpNext({ fromCredits: true });
+    } else {
+      const label = seg.type === 'intro' ? 'Skip intro' : 'Skip credits';
+      this.skipBtn.replaceChildren(h('span', label), icon('skipNext', 20));
+      this.skipBtn.setAttribute('aria-label', label);
+      this.skipBtn.title = `${label} (S)`;
+      this.skipBtn.hidden = false;
+    }
+    controlsChanged();
+  }
+
+  /**
+   * The button pressed (or S, or the phone): past the intro; at the credits, the next episode, or the end of this one
+   * (it counts as watched). [type]: the kind the phone saw, which must still be showing. False when nothing is.
+   */
+  skipSegment(type = this.segment?.type) {
+    const seg = this.segment;
+    if (!seg || seg.type !== type) return false;
+    if (seg.type === 'intro') {
+      this.seekTo(seg.end);
+      this.showSegment(null);
+    } else if (this.info?.next) {
+      this.hideUpNext();
+      this.playNext();
+    } else {
+      this.video.pause();
+      this.report('ended');
+      this.stoppedReported = true;
+      this.exit();
+    }
+    return true;
   }
 
   updateMediaSession() {

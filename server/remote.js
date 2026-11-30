@@ -30,8 +30,10 @@ export const TARGET_KINDS = new Set(['web', 'kodi', 'tv', 'phone']);
 /** What the app says a device is, for its icon in the phone's list (app 0.16.2+): a tablet, or a Fire TV. */
 export const TARGET_FORMS = new Set(['tablet', 'firetv']);
 export const COMMANDS = new Set([
-  'play', 'pause', 'resume', 'seek', 'skip', 'stop', 'next', 'previous', 'audio', 'subtitle', 'volume', 'mute',
+  'play', 'pause', 'resume', 'seek', 'skip', 'stop', 'next', 'previous', 'audio', 'subtitle', 'volume', 'mute', 'skip-segment',
 ]);
+/** What a target may be showing a button for: an episode's intro, or its end credits (server/markers/). */
+const SEGMENT_TYPES = new Set(['intro', 'credits']);
 const COMMANDS_PER_SECOND = 20; // more than any thumb, fewer than a stuck button
 const ANSWER_WITHIN_MS = 30 * 1000;
 const PROBLEM_LENGTH = 200;
@@ -294,6 +296,7 @@ export function cleanControls(body = {}) {
   if (!audio.length && !subtitles.length && !hasVolume && body.canPause == null) return null;
   const audioId = text(body.audioId, TRACK_ID_LENGTH);
   const subtitleId = text(body.subtitleId, TRACK_ID_LENGTH);
+  const segment = body.segment && SEGMENT_TYPES.has(body.segment.type) ? { type: body.segment.type, next: !!body.segment.next } : null;
   return {
     audio,
     audioId: audio.some((t) => t.id === audioId) ? audioId : null,
@@ -302,6 +305,8 @@ export function cleanControls(body = {}) {
     volume: hasVolume ? Math.round(Math.min(100, Math.max(0, volume))) : null,
     muted: !!body.muted,
     canPause: body.canPause !== false,
+    // The intro or end credits it's showing a button for now ({ type, next: Up next is showing }), or null.
+    segment,
   };
 }
 
@@ -449,6 +454,12 @@ export async function sendCommand(req, targetId, body = {}) {
     command.level = Math.round(level);
   } else if (type === 'mute') {
     command.muted = !!body.muted;
+  } else if (type === 'skip-segment') {
+    // The button the target shows (Skip intro, Up next's Play now, Skip credits): only while it shows it.
+    const segment = target.controls?.segment;
+    if (!segment) throw new RemoteError(409, `There's nothing to skip on ${target.name} right now.`);
+    if (body.segment != null && String(body.segment) !== segment.type) throw new RemoteError(409, 'That has already ended.');
+    command.segment = segment.type;
   }
   const device = (req.device || browserName(req.headers?.['user-agent'])).slice(0, 80);
   command.from = owner ? `${req.user.username}'s ${device}`.slice(0, 80) : device;

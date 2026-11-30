@@ -11,6 +11,7 @@ import { androidTab } from './settings/android.js';
 import { kodiTab } from './settings/kodi.js';
 import { liveTvTab } from './settings/livetv.js';
 import { languagesTab } from './settings/languages.js';
+import { markersTab } from './settings/markers.js';
 import { activityTab } from './settings/activity.js';
 
 const TABS = [
@@ -22,6 +23,7 @@ const TABS = [
   { id: 'kodi', label: 'Kodi add-on', admin: true, view: kodiTab },
   { id: 'livetv', label: 'Live TV', admin: true, view: liveTvTab },
   { id: 'languages', label: 'Languages', admin: true, view: languagesTab },
+  { id: 'markers', label: 'Intros & credits', admin: true, view: markersTab },
   { id: 'transcoder', label: 'Transcoder', admin: true, view: transcoderTab },
   { id: 'metadata', label: 'Metadata', admin: true, view: metadataTab },
   { id: 'activity', label: 'Activity & logs', admin: true, view: activityTab },

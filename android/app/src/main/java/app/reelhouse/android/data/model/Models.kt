@@ -74,7 +74,13 @@ data class Defaults(
     /** Settings → Languages (servers from 0.26.0): the sound track and subtitles films and episodes start with. */
     val audio: AudioDefaults = AudioDefaults(),
     val subtitles: SubtitleDefaults = SubtitleDefaults(),
+    /** Settings → Intros & credits (servers from 0.27.0): what to do at an episode's intro and end credits. */
+    val markers: MarkerDefaults = MarkerDefaults(),
 )
+
+/** At an intro: button (Skip intro) | auto (skipped by itself) | off; when the credits start: upnext | off. */
+@Serializable
+data class MarkerDefaults(val intro: String = "button", val credits: String = "upnext")
 
 /** The preferred audio language (null: the file's default track), with every code a file may use for it. */
 @Serializable

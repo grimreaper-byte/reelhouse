@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { requireAdmin } from '../auth.js';
-import { APP_DEFAULT_KEYS, MASK, SUBTITLE_MODES, appDefaults, getSetting, publicSettings, stripMasked, updateSettings } from '../settings.js';
+import {
+  APP_DEFAULT_KEYS, CREDITS_MODES, INTRO_MODES, MASK, SUBTITLE_MODES, appDefaults, getSetting, publicSettings, stripMasked, updateSettings,
+} from '../settings.js';
+import { analyseNow, fingerprintsAvailable, markerStatus, stopAnalysis } from '../markers/index.js';
+import { parseTime } from '../markers/scheduler.js';
 import { LANGUAGES } from '../media/languages.js';
 import { defaultsChanged, liveTvChanged } from '../events.js';
 import { announceRequests } from '../requests.js';
@@ -44,7 +48,10 @@ router.use(requireAdmin);
 router.get('/settings', (req, res) => {
   res.json({
     settings: publicSettings(),
-    options: { encoders: HW_ENCODERS, qualities: QUALITIES, ddnsProviders: DDNS_PROVIDERS, languages: LANGUAGES, subtitleModes: SUBTITLE_MODES },
+    options: {
+      encoders: HW_ENCODERS, qualities: QUALITIES, ddnsProviders: DDNS_PROVIDERS, languages: LANGUAGES, subtitleModes: SUBTITLE_MODES,
+      introModes: INTRO_MODES, creditsModes: CREDITS_MODES,
+    },
   });
 });
 
@@ -77,6 +84,21 @@ function validate(update) {
     }
   }
   if ('subtitleMode' in u && !SUBTITLE_MODES.includes(u.subtitleMode)) throw new Error('Unknown subtitle choice');
+  if ('introMode' in u && !INTRO_MODES.includes(u.introMode)) throw new Error('Unknown choice for intros');
+  if ('creditsMode' in u && !CREDITS_MODES.includes(u.creditsMode)) throw new Error('Unknown choice for end credits');
+  if ('markerAnalysis' in u) {
+    const m = u.markerAnalysis;
+    if (m == null || typeof m !== 'object' || Array.isArray(m)) throw new Error('Unknown listening settings');
+    u.markerAnalysis = {};
+    if ('enabled' in m) u.markerAnalysis.enabled = !!m.enabled;
+    if ('newEpisodes' in m) u.markerAnalysis.newEpisodes = !!m.newEpisodes;
+    for (const key of ['from', 'to']) {
+      if (key in m) {
+        if (parseTime(m[key]) == null) throw new Error('Times are written like 02:00');
+        u.markerAnalysis[key] = m[key];
+      }
+    }
+  }
   if ('requestsEnabled' in u) u.requestsEnabled = !!u.requestsEnabled;
   if ('requestsLimit' in u) u.requestsLimit = int(u.requestsLimit || 0, 0, 1000, 'Requests per person');
   if ('x264Preset' in u && !['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].includes(u.x264Preset)) {
@@ -171,6 +193,26 @@ router.put('/settings', (req, res) => {
   // Pages and apps show or hide Requests (turned on or off, or a TMDB key added or taken away).
   if ('requestsEnabled' in changed || 'tmdbApiKey' in changed) announceRequests();
   res.json({ settings: publicSettings(), changed: Object.keys(changed) });
+});
+
+// ---------- intros & credits (server/markers/) ----------
+
+router.get('/admin/markers', (req, res) => {
+  res.json(markerStatus());
+});
+
+// Listen now, whatever the window, until every episode is done (or Stop).
+router.post('/admin/markers/run', (req, res) => {
+  if (!fingerprintsAvailable()) {
+    return res.status(409).json({ error: 'This ffmpeg can\'t make sound fingerprints (it has no chromaprint): only chapter names are used' });
+  }
+  void analyseNow();
+  res.json(markerStatus());
+});
+
+router.post('/admin/markers/stop', (req, res) => {
+  void stopAnalysis();
+  res.json(markerStatus());
 });
 
 // ---------- status ----------

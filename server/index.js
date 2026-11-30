@@ -21,6 +21,7 @@ import { lanAddresses } from './remote/net.js';
 import { logger } from './lib/log.js';
 import { COMMIT, VERSION } from './version.js';
 import { regroupAllVersions } from './versions.js';
+import { pokeMarkers, startMarkerAnalysis, stopMarkerAnalysis } from './markers/index.js';
 
 const log = logger('main');
 
@@ -56,6 +57,9 @@ detectCapabilities().then((caps) => {
   for (const f of caps.gpu?.findings || []) {
     if (f.level === 'warn') log.warn(`GPU: ${f.text}. ${f.hint || ''}`.trim());
   }
+  // Skip intro: listening to episodes in the window set in Settings (needs ffmpeg's chromaprint).
+  if (!caps.muxers?.chromaprint) log.info('This ffmpeg has no chromaprint: intros and credits come only from chapter names');
+  startMarkerAnalysis();
 });
 
 // Library scanning: once at startup, then on an interval and when files change.
@@ -63,6 +67,7 @@ detectCapabilities().then((caps) => {
 onScanComplete(async (libraryId, progress) => {
   await refreshLibrary(libraryId, progress);
   fulfilRequests();
+  pokeMarkers(); // new episodes are listened to for intros in the next window
 });
 setTimeout(() => queueAllScans(), 3000);
 watchLibraries(getSetting('watchFolders'));
@@ -108,6 +113,7 @@ async function shutdown(signal) {
   log.info(`Shutting down (${signal})`);
   stopAllSessions();
   stopAllLiveSessions();
+  await Promise.race([stopMarkerAnalysis(), new Promise((r) => setTimeout(r, 3000))]);
   stopAppTunnel();
   await Promise.race([removeUpnp(), new Promise((r) => setTimeout(r, 3000))]);
   await stopListeners();

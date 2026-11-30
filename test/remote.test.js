@@ -382,7 +382,7 @@ test('a device says what it offers; the phone hears it, picks from it, and nothi
   assert.equal(target.controls, null, 'nothing reported yet');
   const offer = {
     audio: [{ id: 'a1', label: 'English · AC3 · 5.1' }, { id: 'a2', label: 'French' }], audioId: 'a1',
-    subtitles: [{ id: 's3', label: 'English' }], subtitleId: null, volume: 80, muted: false, canPause: true,
+    subtitles: [{ id: 's3', label: 'English' }], subtitleId: null, volume: 80, muted: false, canPause: true, segment: null,
   };
   assert.equal((await call('POST', '/api/remote/status', { token: tv, body: offer })).status, 200);
   const heard = await phoneStream.next('remote-state');
@@ -415,6 +415,32 @@ test('a device says what it offers; the phone hears it, picks from it, and nothi
   assert.equal((await command(phone, target.id, { type: 'volume', level: 20 })).status, 409, 'its volume can’t be changed from here');
   await call('POST', '/api/remote/status', { token: tv, body: {} });
   assert.equal((await phoneStream.next('remote-state')).controls, null);
+});
+
+test('Skip intro from the phone: only while the device shows the button, and for the one it shows (0.27.0)', async () => {
+  const phone = await signIn('dave', 'Pixel');
+  const tv = await signIn('dave', 'Fire TV');
+  const tvStream = await listen(tv, 'target=tv');
+  const phoneStream = await listen(phone, 'controller=1');
+  const [target] = await targets(phone);
+  const base = { audio: [], subtitles: [], volume: 50, muted: false, canPause: true };
+  await call('POST', '/api/remote/status', { token: tv, body: { ...base, segment: null } });
+  await phoneStream.next('remote-state');
+  const none = await command(phone, target.id, { type: 'skip-segment' });
+  assert.equal(none.status, 409);
+  assert.match(none.data.error, /nothing to skip/);
+
+  await call('POST', '/api/remote/status', { token: tv, body: { ...base, segment: { type: 'intro', next: 'yes', extra: 1 } } });
+  const heard = await phoneStream.next('remote-state');
+  assert.deepEqual(heard.controls.segment, { type: 'intro', next: true }, 'kept as a type and a flag');
+  const r = await command(phone, target.id, { type: 'skip-segment', segment: 'intro' });
+  assert.equal(r.status, 202);
+  const got = await tvStream.next('remote');
+  assert.deepEqual([got.type, got.segment], ['skip-segment', 'intro']);
+  assert.equal((await command(phone, target.id, { type: 'skip-segment', segment: 'credits' })).status, 409, 'the intro is showing, not the credits');
+
+  await call('POST', '/api/remote/status', { token: tv, body: { ...base, segment: { type: 'adverts' } } });
+  assert.equal((await phoneStream.next('remote-state')).controls.segment, null, 'unknown kinds are left out');
 });
 
 test('a browser’s tabs each say what they offer for themselves', async () => {

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -89,6 +90,7 @@ import app.reelhouse.android.data.model.Channel
 import app.reelhouse.android.data.remote.RemoteControls
 import app.reelhouse.android.ui.common.formatPosition
 import app.reelhouse.android.ui.components.RemoteImage
+import app.reelhouse.android.ui.player.segmentLabel
 import app.reelhouse.android.ui.components.statusRowBar
 import app.reelhouse.android.ui.livetv.ChannelLogo
 import app.reelhouse.android.ui.theme.Palette
@@ -262,6 +264,14 @@ fun RemoteControlScreen(onBack: () -> Unit) {
                     }
                 }
                 controls?.let { VolumeRow(it, onLevel = c.remote::volume, onMute = c.remote::mute) }
+                // The device's Skip button, while it shows one (Skip intro; at the credits the next episode, or the end).
+                controls?.segment?.let { seg ->
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = { c.remote.skipSegment(seg.type) }, modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(segmentLabel(seg.type, seg.next), modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
                 Spacer(Modifier.height(24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (controls?.hasTracks == true) {

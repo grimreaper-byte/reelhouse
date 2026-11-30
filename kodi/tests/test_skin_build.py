@@ -47,7 +47,7 @@ class SkinTests(unittest.TestCase):
     def test_every_screen_keeps_a_video_behind_it_playing(self):
         # Kodi's player stalls with nothing to draw its pictures: each screen has a video control, under its background.
         for name in os.listdir(LAYOUTS):
-            if name in ('reelhouse-options.xml', 'reelhouse-live-osd.xml'):
+            if name in ('reelhouse-options.xml', 'reelhouse-live-osd.xml', 'reelhouse-skip.xml'):
                 continue  # dialogs: the screen (or the picture) under them goes on drawing
             controls = list(layout(name).find('controls'))
             self.assertEqual(controls[0].get('type'), 'videowindow', name)
@@ -113,6 +113,15 @@ class SkinTests(unittest.TestCase):
         with open(os.path.join(LAYOUTS, live_osd.LAYOUT), encoding='utf-8') as f:
             text = f.read()
         for prop in (live_osd.SHOWING, live_osd.SHOWING_INFO, live_osd.CAN_RECORD, live_osd.RECORDING):
+            self.assertIn('Window(Home).Property({})'.format(prop), text)
+
+    def test_skip_intro_finds_its_controls(self):
+        from resources.lib import skip
+        ids = set(int(c.get('id')) for c in layout(skip.LAYOUT).iter('control') if c.get('id', '').isdigit())
+        self.assertEqual([n for n in ('SKIP_BUTTON', 'PLAY_NOW', 'WATCH_CREDITS') if getattr(skip, n) not in ids], [])
+        with open(os.path.join(LAYOUTS, skip.LAYOUT), encoding='utf-8') as f:
+            text = f.read()
+        for prop in (skip.SHOWING, skip.LABEL, skip.NEXT_TITLE, skip.COUNTDOWN):
             self.assertIn('Window(Home).Property({})'.format(prop), text)
 
     def test_the_menu_holds_enough_choices(self):

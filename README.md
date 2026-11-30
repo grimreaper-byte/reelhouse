@@ -45,6 +45,9 @@ Everything runs on your own computer: no cloud accounts, no subscriptions, no pa
   recordings scheduled from the guide, one at a time or a whole series, for the accounts you allow, each person seeing
   their own on a Manage Recordings page, and, if you like, the channels they've watched in Continue Watching
 - **[Requests](#requests)**: anyone can ask for a movie that isn't on the server, and see what everyone has asked for
+- **[Skip intro](#skip-intro-and-credits)** in every player, and **Up next** as soon as an episode's end credits
+  start: Reelhouse finds them by listening for the music a show's episodes share, at a time of night you choose, or
+  from files whose chapters name them
 
 ## Installing
 
@@ -419,6 +422,38 @@ sits beside it: some releases flag their only, full track as forced, which would
 Going on to the next or previous episode keeps the subtitles that were showing, and subtitles turned off stay off,
 forced ones too, whatever the setting. Live TV channels play as they come and start without subtitles.
 
+### Skip intro and credits
+
+Since 0.27.0 (with app 0.17.0 and Kodi add-on 0.17.0), episodes get a **Skip intro** button for as long as their intro
+plays, and when their end credits start, the **Up next** card with its 10-second countdown to the next episode
+(**Watch credits** puts it away and lets them play). After a show's last episode there's a **Skip credits** button
+instead, which ends it. Watching up to the end credits counts as having watched the episode. It's the same in the web
+app (where `S` presses the button and the seek bar shows the intro and credits as lighter bands), the Android app (on
+a TV, OK presses it while it shows) and Kodi, and the phone remote shows the button of the device it controls. Films
+have none.
+
+**How they're found:** a show's episodes share their intro and credits music, so Reelhouse listens to the start (the
+first quarter, at most 10 minutes) and the end (the last few minutes) of each episode once, with ffmpeg's Chromaprint,
+and compares them with a few others of the show: the same season first, so a new season's first episode finds its
+intro through the last season's. What most of them share is the intro (a "Previously on" that only one other episode
+shares isn't); a stretch of 15 seconds to 2½ minutes. Episodes whose credits play over different music each time get
+no credits marker, and keep Up next at the very end. Files whose chapters are called Intro, Opening, OP, End Credits,
+Ending or ED get theirs from the chapters at once, and those win. Recorded TV is listened to as well, though adverts
+and padding can hide its credits.
+
+**Settings → Intros & credits** (admins): what players do at an intro (*show a Skip intro button*, the default; *skip
+it by itself*; or nothing) and when the credits start (*Up next*, the default, or nothing: Up next then shows when the
+episode ends), and **when Reelhouse listens**: between two times you choose, 02:00 to 06:00 unless you change it
+("from" later than "to" runs overnight; the same time twice, all day). It works through new episodes one at a time, a
+few seconds each, at low priority, waits while anyone is watching, something is converted or a library is scanned, and
+stops at the end of the time, carrying on next time. **Also listen to new episodes as soon as they're added** (on
+unless you switch it off) does new episodes, and files replaced, as soon as a library scan finds them, whatever the
+time: only those, a second or two each, so they have Skip intro straight away; the rest wait for the time set.
+**Analyse now** starts at once (the first run goes through the whole library) and **Stop** stops. The page shows the
+server's own clock: in Docker, set `TZ` to your time zone (e.g. `Europe/London`), or the times are UTC. An ffmpeg
+built without Chromaprint (some "essentials" builds) can't listen: then only chapter names are used, and the page says
+so. The Docker image's ffmpeg has it.
+
 **What's being watched:** admins see a TV in the top bar (next to the account button) with the number of streams
 playing right now on its screen, from browsers, the Android app and Kodi alike. It updates by itself, and clicking it
 opens **Settings → Activity & logs**, which lists each stream in the order it started, with its cover (an episode's is
@@ -450,7 +485,7 @@ screen. iPhones and iPads only allow volume from the side buttons, so there the 
 
 Keyboard: `Space`/`K` play/pause · `X` stop · `←`/`→` 10s/30s · `↑`/`↓` volume · `F` fullscreen · `M` mute ·
 `C` subtitles · `G`/`H` subtitles 50 ms earlier/later · `P`/`N` previous/next episode · `Page Up`/`Page Down`
-previous/next chapter · `Esc` back.
+previous/next chapter · `S` Skip intro (or Skip credits) while it shows · `Esc` back.
 
 Season pages can show episodes as a detailed list or as a grid of episode stills; use the toggle next to the season
 tabs.
@@ -629,6 +664,10 @@ button; Settings still says it in words.)
 <p align="center">
   <img src="docs/screenshots/android-play-on.jpg" alt="The app's Play on list on a phone: this phone, then a Fire TV playing a film, a browser, a tablet, Kodi and a TV, each with an icon for what it is" width="300">
 </p>
+
+Since 0.27.0 (with app 0.17.0 and Kodi add-on 0.17.0), while the device shows a [Skip intro or Skip credits
+button](#skip-intro-and-credits), or Up next at an episode's end credits, the remote screen shows it too: **Skip
+intro**, **Play next episode** or **Skip credits**, pressed there as if on the device.
 
 Since 0.26.0 (with app 0.16.0 and Kodi add-on 0.16.0):
 

@@ -162,6 +162,9 @@ export function endStream(playId, reason, update = {}) {
   notify(stream);
 }
 
+/** Whether anything is playing from Reelhouse now (not downloads played on a phone): Skip intro's listening waits. */
+export const anyonePlaying = () => [...streams.values()].some((s) => s.state === 'playing' && s.mode !== 'download');
+
 /** Ends streams whose player has gone quiet. */
 export function sweepStreams(now = Date.now()) {
   for (const s of [...streams.values()]) {

@@ -39,6 +39,13 @@ const DEFAULTS = {
   subtitleMode: 'forced', // off (forced ones too) | forced (only a file's forced ones) | foreign | always
   subtitleLanguage: '', // for foreign and always; '' is the metadata language's
 
+  // Intros & credits (server/markers/): what players do at an episode's intro and end credits, and when Reelhouse
+  // listens to episodes to find them (in the server's own time; from later than to runs overnight, equal all day;
+  // newEpisodes: new ones also as soon as a scan finds them).
+  introMode: 'button', // button (Skip intro) | auto (skipped by itself) | off
+  creditsMode: 'upnext', // upnext (Up next when the credits start; Skip credits after a show's last episode) | off
+  markerAnalysis: { enabled: true, from: '02:00', to: '06:00', newEpisodes: true },
+
   // Requests (server/requests.js): anyone can ask for a film that isn't on the server; finding films needs tmdbApiKey.
   requestsEnabled: true,
   requestsLimit: 0, // the most requests one person (not an admin) can have waiting at once; 0: no limit
@@ -199,14 +206,20 @@ export function serverId() {
 
 /** The subtitle modes of Settings → Languages, in the order it lists them. */
 export const SUBTITLE_MODES = ['off', 'forced', 'foreign', 'always'];
+/** What players do at an intro, and when the end credits start (Settings → Intros & credits). */
+export const INTRO_MODES = ['button', 'auto', 'off'];
+export const CREDITS_MODES = ['upnext', 'off'];
 
 /** The preferred subtitle language's id: the one set, else the metadata language's. */
 export const subtitleLanguage = () => getSetting('subtitleLanguage') || languageOfRegion(getSetting('metadataLanguage'));
 
 // What apps follow from the server's settings: their quality away from home, whether they may download, and the
 // sound track and subtitles to start with (each language with all the codes files use for it, so players only
-// look a track's up). The metadata language is the subtitle language when none is set.
-export const APP_DEFAULT_KEYS = ['remoteQuality', 'allowDownloads', 'audioLanguage', 'subtitleMode', 'subtitleLanguage', 'metadataLanguage'];
+// look a track's up), and what to do at an episode's intro and end credits. The metadata language is the subtitle
+// language when none is set.
+export const APP_DEFAULT_KEYS = [
+  'remoteQuality', 'allowDownloads', 'audioLanguage', 'subtitleMode', 'subtitleLanguage', 'metadataLanguage', 'introMode', 'creditsMode',
+];
 export function appDefaults() {
   const audio = getSetting('audioLanguage') || null;
   const subtitles = subtitleLanguage();
@@ -215,6 +228,7 @@ export function appDefaults() {
     allowDownloads: !!getSetting('allowDownloads'),
     audio: { language: audio, codes: audio ? codesFor(audio) : [] },
     subtitles: { mode: getSetting('subtitleMode'), language: subtitles, codes: codesFor(subtitles) },
+    markers: { intro: getSetting('introMode'), credits: getSetting('creditsMode') },
   };
 }
 

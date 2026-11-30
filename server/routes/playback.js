@@ -14,6 +14,7 @@ import { believedForced } from '../media/forced.js';
 import { codesFor, inLanguage } from '../media/languages.js';
 import { mkvEncodedFor } from '../media/ffmpeg.js';
 import { matroskaKeyframes } from '../media/matroska.js';
+import { creditsStart, markersFor } from '../markers/store.js';
 import { stateChanged } from '../events.js';
 import {
   clientName, listStreams, logStreamLimit, reportStream, startStream, streamLimitMessage, streamLimitReached,
@@ -224,6 +225,9 @@ router.post('/playback/:id', requireUser, async (req, res) => {
     })),
     subtitleTracks: subtitleTracks(row, media, token),
     chapters: media.chapters || [],
+    // An episode's intro and end credits ({ type, start, end, source }, seconds of the film like chapters), for Skip
+    // intro and Up next at the credits.
+    markers: markersFor(row, media),
     video: media.video ? { codec: media.video.codec, width: media.video.width, height: media.video.height, hdr: media.video.hdr } : null,
     next,
     prev,
@@ -326,7 +330,9 @@ router.post('/progress', requireUser, (req, res) => {
   // A report sent late (made offline, e.g. watching a download) says how old it is, in milliseconds: an age rather
   // than a time, so the phone's clock doesn't matter.
   const madeAt = Number.isFinite(age) && age >= 0 ? Date.now() - age : null;
-  const result = recordProgress(req.user.id, row, pos, Number(duration) || row.duration, state === 'ended', madeAt);
+  // An episode watched up to its end credits has been watched.
+  const watchedFrom = row.type === 'episode' ? creditsStart(row) : null;
+  const result = recordProgress(req.user.id, row, pos, Number(duration) || row.duration, state === 'ended', madeAt, { watchedFrom });
   // Other devices (e.g. Kodi) pick up resume points and watched marks; not on every playing heartbeat.
   if (state !== 'playing') stateChanged(req.user.id, playableIdsUnder(row));
   if (playId) getSession(playId)?.touch();

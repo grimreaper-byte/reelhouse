@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { getSetting } from '../settings.js';
 import { logger } from '../lib/log.js';
@@ -11,15 +12,29 @@ const log = logger('ffmpeg');
 export const ffmpegBin = () => getSetting('ffmpegPath') || 'ffmpeg';
 export const ffprobeBin = () => getSetting('ffprobePath') || 'ffprobe';
 
-/** Runs a binary to completion. Resolves { code, stdout, stderr } (stdout as Buffer when binary=true). */
-export function runProcess(bin, args, { timeoutMs = 120000, binary = false, maxBuffer = 64 * 1024 * 1024 } = {}) {
+/**
+ * Runs a binary to completion. Resolves { code, stdout, stderr } (stdout as Buffer when binary=true). [signal]: an
+ * AbortSignal that stops it (rejecting with an AbortError); [lowPriority]: below other work on the machine.
+ */
+export function runProcess(bin, args, { timeoutMs = 120000, binary = false, maxBuffer = 64 * 1024 * 1024, signal = null, lowPriority = false } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
     let proc;
     try {
       proc = spawn(bin, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err) {
       reject(err);
       return;
+    }
+    if (lowPriority && proc.pid) {
+      try {
+        os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+      } catch {
+        // not allowed here: it runs at the usual priority
+      }
     }
     const out = [];
     let outLen = 0;
@@ -28,6 +43,13 @@ export function runProcess(bin, args, { timeoutMs = 120000, binary = false, maxB
       proc.kill('SIGKILL');
       reject(new Error(`${path.basename(bin)} timed out after ${timeoutMs / 1000}s`));
     }, timeoutMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      proc.kill('SIGKILL');
+      reject(abortError());
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    proc.on('close', () => signal?.removeEventListener('abort', onAbort));
     proc.stdout.on('data', (d) => {
       outLen += d.length;
       if (outLen <= maxBuffer) out.push(d);
@@ -46,6 +68,8 @@ export function runProcess(bin, args, { timeoutMs = 120000, binary = false, maxB
     });
   });
 }
+
+export const abortError = () => Object.assign(new Error('Stopped'), { name: 'AbortError' });
 
 // ---------- probing ----------
 
@@ -166,6 +190,23 @@ export async function probe(file) {
 }
 
 /**
+ * A sound fingerprint of part of a file (server/markers/): ffmpeg's chromaprint muxer, raw, one 32-bit item every
+ * 0.124 s. [streamIndex]: the sound track's index in the file; [start], [length]: the part, in seconds; only that part
+ * is read. Low priority, one thread, stopped by [signal].
+ */
+export async function audioFingerprint(file, { streamIndex, start = 0, length, signal = null, timeoutMs = 5 * 60 * 1000 }) {
+  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-threads', '1'];
+  if (start > 0) args.push('-ss', start.toFixed(3));
+  args.push('-t', length.toFixed(3), '-i', file, '-map', `0:${streamIndex}`, '-vn', '-sn', '-dn', '-ac', '1', '-ar', '11025',
+    '-f', 'chromaprint', '-fp_format', 'raw', '-');
+  const { code, stdout, stderr } = await runProcess(ffmpegBin(), args, { timeoutMs, binary: true, signal, lowPriority: true });
+  if (code !== 0) throw new Error(`ffmpeg failed: ${stderr.trim().split('\n').pop() || `exit ${code}`}`);
+  const items = new Uint32Array(stdout.buffer.slice(stdout.byteOffset, stdout.byteOffset + stdout.length - (stdout.length % 4)));
+  if (items.length < 100) throw new Error('Too little sound to fingerprint');
+  return items;
+}
+
+/**
  * Matroska streams with a content encoding (see matroska.js): [] when there are none, null when the
  * file couldn't be checked. `streams` is [[index, codecType], ...].
  */
@@ -192,7 +233,7 @@ let caps = null;
 
 export async function detectCapabilities(force = false) {
   if (caps && !force) return caps;
-  const result = { ffmpeg: null, ffprobe: null, filters: {}, encoders: {}, encoderErrors: {}, gpu: null, error: null };
+  const result = { ffmpeg: null, ffprobe: null, filters: {}, muxers: {}, encoders: {}, encoderErrors: {}, gpu: null, error: null };
   try {
     const v = await runProcess(ffmpegBin(), ['-hide_banner', '-version'], { timeoutMs: 15000 });
     result.ffmpeg = v.stdout.split('\n')[0].trim();
@@ -202,6 +243,9 @@ export async function detectCapabilities(force = false) {
     for (const name of ['zscale', 'tonemap', 'tonemap_opencl', 'overlay', 'subtitles']) {
       result.filters[name] = new RegExp(`\\s${name}\\s`).test(f.stdout);
     }
+    // Sound fingerprints, for finding intros and end credits (server/markers/): not in every build of ffmpeg.
+    const m = await runProcess(ffmpegBin(), ['-hide_banner', '-muxers'], { timeoutMs: 15000 });
+    result.muxers.chromaprint = /\schromaprint\s/.test(m.stdout);
     for (const enc of HW_ENCODERS) {
       const { ok, error } = await testEncoder(enc.id);
       result.encoders[enc.id] = ok;

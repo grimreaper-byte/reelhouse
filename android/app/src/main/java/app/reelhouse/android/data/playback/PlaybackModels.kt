@@ -61,6 +61,10 @@ data class PlaybackInfo(
     val video: PlaybackVideo? = null,
     /** The file's chapters, in seconds (empty when it has none, or from older servers). */
     val chapters: List<Chapter> = emptyList(),
+    /** An episode's intro and end credits, in seconds of the film (server 0.27.0; empty before, and for films). */
+    val markers: List<Marker> = emptyList(),
+    /** Where a converted stream's time 0 is in the film (seconds): a copied picture starts with its first keyframe. */
+    val timelineStart: Double = 0.0,
     val next: Item? = null,
     val prev: Item? = null,
 ) {
@@ -69,6 +73,10 @@ data class PlaybackInfo(
 
 @Serializable
 data class Chapter(val start: Double, val end: Double? = null, val title: String? = null)
+
+/** An intro or end credits ([type]: intro | credits), for Skip intro and Up next at the credits. */
+@Serializable
+data class Marker(val type: String, val start: Double, val end: Double, val source: String? = null)
 
 @Serializable
 data class Quality(val id: String, val label: String, val height: Int? = null, val bitrate: Int? = null)

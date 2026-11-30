@@ -11,7 +11,7 @@ import traceback
 import xbmc
 import xbmcgui
 
-from . import connection, live_osd, remote, subtitles, utils
+from . import connection, live_osd, remote, skip, subtitles, utils
 from .api import Api, ApiError
 from .kodidb import KodiDbError
 from .sync import SyncAborted, Syncer
@@ -46,10 +46,11 @@ def stream_id(playing):
 
 
 class Player(xbmc.Player):
-    def __init__(self, service, controls=None):
+    def __init__(self, service, controls=None, skips=None):
         xbmc.Player.__init__(self)
         self.service = service
         self.controls = controls or live_osd.LiveControls()  # Reelhouse's own player controls for a live channel
+        self.skip = skips or skip.SkipControls()  # Skip intro, and Up next at an episode's end credits
         self.current = None
         self.live = None        # a live TV session playing: {'playId', 'channel'}
         self.position = 0.0
@@ -58,6 +59,7 @@ class Player(xbmc.Player):
 
     def leave(self):
         """What was playing is over: Reelhouse hears it now, rather than wondering where its player went."""
+        self.skip.stop()
         self.report('stopped')
         self.current = None
         self.report_live('stopped')  # frees the tuner straight away
@@ -90,9 +92,11 @@ class Player(xbmc.Player):
                 self.position = self._time()
             self.report('playing')
             self.start_subtitles(info)
+            self.skip.start(info, self)
         else:
             self.current = None
             self.subtitles_seen = None
+            self.skip.stop()
             self.start_live(playing)
         remote.report_controls(self)  # what the phone may change: this one's sound and subtitles, the volume
 
@@ -172,6 +176,7 @@ class Player(xbmc.Player):
         self.subtitles_seen = None  # what starts next is a fresh start
 
     def onPlayBackEnded(self):
+        self.skip.stop()
         if self.current:
             self.position = self.current.get('duration') or self.position
         self.report('ended')
@@ -180,6 +185,7 @@ class Player(xbmc.Player):
         remote.report_controls(self)
 
     def onPlayBackError(self):
+        self.skip.stop()
         self.current = None
         self.subtitles_seen = None
         self.report_live('stopped')
@@ -210,8 +216,19 @@ class Player(xbmc.Player):
         except RuntimeError:
             return
         self.subtitles_seen = (subtitles.shown(subtitles.state()), time.time())
-        if time.time() - self.last_report >= REPORT_EVERY and not xbmc.getCondVisibility('Player.Paused'):
+        paused = xbmc.getCondVisibility('Player.Paused')
+        if time.time() - self.last_report >= REPORT_EVERY and not paused:
             self.report('playing')
+        self.skip.tick(self.position, paused)
+
+    def finish_here(self):
+        """Skip credits after a show's last episode: it has been watched (to its end), and the player stops."""
+        if self.current:
+            self.position = self.current.get('duration') or self.position
+            self.report('ended')
+            self.current = None
+        remote.report_controls(self)
+        self.stop()
 
     def report(self, state):
         current = self.current
@@ -551,6 +568,7 @@ class Service(xbmc.Monitor):
                     if event == 'hello':
                         # The sound track and subtitles to start with (Settings → Languages; newer servers).
                         subtitles.set_defaults((data or {}).get('defaults'))
+                        skip.set_defaults((data or {}).get('defaults'))  # Settings → Intros & credits
                         self.outbox.put(None)  # sends what couldn't be sent while Reelhouse was out of reach
                         # Back after a gap: new media and watched marks from other devices may have been missed.
                         # (A sync only fetches details for what changed, so this is cheap.)
@@ -568,6 +586,7 @@ class Service(xbmc.Monitor):
                         self.changed()  # e.g. channels in Continue Watching turned on or off
                     elif event == 'defaults':
                         subtitles.set_defaults(data)  # an admin changed Settings → Languages
+                        skip.set_defaults(data)  # or Settings → Intros & credits
                     elif event == 'remote':
                         remote.handle(self.player, data)  # the phone remote: one at a time, in order
                     elif event == 'remote-hello':

@@ -24,6 +24,11 @@ A Kodi add-on that brings Reelhouse to Kodi in two ways:
   one; subtitles off, only a file's forced ones for the audio playing (the default, since 0.14.2; only where the
   file's forced flag can be believed, as the main README says), in a preferred language when the sound is in another,
   or always. Kodi going on to the next or previous episode keeps the ones that were showing, or keeps them off.
+- **Skip intro and Up next** (since 0.17.0, with server 0.27.0): while an episode's intro plays, a **Skip intro**
+  button over the picture (OK skips, the arrows still wind on and back, Back puts it away); when its end credits
+  start, **Up next** with a countdown, **Play now** and **Watch credits**; after a show's last episode, **Skip
+  credits**. As Reelhouse's **Settings → Intros & credits** says (it can skip intros by itself instead, or show
+  nothing). Kodi's own controls open over it as usual.
 - **Per-user:** Kodi signs in as one Reelhouse user, sees only the libraries that user may see, and keeps that
   user's watch history.
 

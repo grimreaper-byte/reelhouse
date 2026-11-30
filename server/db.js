@@ -266,6 +266,37 @@ const MIGRATIONS = [
   ALTER TABLE users ADD COLUMN max_age INTEGER;
   ALTER TABLE users ADD COLUMN allow_unrated INTEGER NOT NULL DEFAULT 0;
   `,
+  // v22: Skip intro and Up next at the credits (server/markers/). Each episode's sound fingerprints (the files are in
+  // cache/fingerprints; the row says which state of the file and which version they're from, or why they couldn't be
+  // made), the intros and credits found by comparing them, and which fingerprints each show's were worked out from.
+  // Nothing here changes items.updated_at, which pictures and Kodi's sync go by.
+  `
+  CREATE TABLE fingerprints (
+    item_id    INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    file_size  INTEGER,
+    file_mtime INTEGER,
+    version    INTEGER NOT NULL,
+    head_start REAL,                  -- where each fingerprint starts in the episode (seconds)
+    tail_start REAL,
+    made_at    INTEGER NOT NULL,
+    error      TEXT,                  -- why it couldn't be made (NULL: made)
+    attempts   INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE markers (
+    item_id   INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    type      TEXT NOT NULL CHECK (type IN ('intro', 'credits')),
+    start_sec REAL NOT NULL,
+    end_sec   REAL NOT NULL,
+    source    TEXT NOT NULL DEFAULT 'audio',
+    PRIMARY KEY (item_id, type)
+  );
+  CREATE TABLE marker_shows (
+    show_id     INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    signature   TEXT NOT NULL,        -- the fingerprints they came from (server/markers/store.js)
+    version     INTEGER NOT NULL,
+    computed_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(file = path.join(DATA_DIR, 'reelhouse.db')) {

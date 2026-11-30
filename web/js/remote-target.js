@@ -186,6 +186,10 @@ export async function remoteCommand(cmd) {
     } else if (cmd.type === 'mute') {
       v.muted = !!cmd.muted;
       if (!v.muted && v.volume === 0) v.volume = 0.5;
+    } else if (cmd.type === 'skip-segment') {
+      // Skip intro, or at the credits the next episode (or the end of this one): what the button here does.
+      if (!p.skipSegment?.(cmd.segment)) return answer(false, 'There’s nothing to skip right now.');
+      if (p.destroyed || p !== player) return answer(true); // gone on to the next episode, or left
     } else {
       return answer(false, 'The browser doesn’t know that one yet.');
     }

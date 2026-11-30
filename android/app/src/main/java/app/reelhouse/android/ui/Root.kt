@@ -84,8 +84,11 @@ import kotlinx.serialization.Serializable
 /** A cast member's page; [fromItem] is the movie or show they were picked from. */
 @Serializable data class PersonKey(val name: String, val fromItem: Long? = null) : NavKey
 
-/** [startAt] in seconds; -1 resumes where the item was left. */
-@Serializable data class PlayerKey(val itemId: Long, val startAt: Double = -1.0) : NavKey
+/**
+ * [startAt] in seconds; -1 resumes where the item was left. [request]: a phone's play command (its id), so playing the
+ * same thing again from a phone is a new player, not the one still open (which may have gone on to the next episode).
+ */
+@Serializable data class PlayerKey(val itemId: Long, val startAt: Double = -1.0, val request: String? = null) : NavKey
 
 /** The phone remote: what plays on another device, and its buttons. */
 @Serializable data object RemoteControlKey : NavKey
@@ -153,7 +156,7 @@ private fun SignedIn() {
             when {
                 cmd.type == "play" && cmd.itemId != null -> {
                     if (top is PlayerKey || top is LiveKey) backStack.removeAt(backStack.lastIndex)
-                    backStack.add(PlayerKey(cmd.itemId, cmd.start ?: 0.0))
+                    backStack.add(PlayerKey(cmd.itemId, cmd.start ?: 0.0, request = cmd.id))
                     cmd.from?.let { Toast.makeText(context, "Playing from $it", Toast.LENGTH_SHORT).show() }
                     c.remoteReceiver.done(cmd)
                 }
