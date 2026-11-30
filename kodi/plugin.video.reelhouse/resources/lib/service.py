@@ -176,7 +176,7 @@ class Player(xbmc.Player):
         self.subtitles_seen = None  # what starts next is a fresh start
 
     def onPlayBackEnded(self):
-        self.skip.stop()
+        self.skip.ended()  # Up next counting from the credits plays the next episode now
         if self.current:
             self.position = self.current.get('duration') or self.position
         self.report('ended')

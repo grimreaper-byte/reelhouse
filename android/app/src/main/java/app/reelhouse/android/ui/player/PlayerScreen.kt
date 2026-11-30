@@ -78,6 +78,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TimeBar
 import app.reelhouse.android.container
 import app.reelhouse.android.data.model.Item
 import app.reelhouse.android.data.playback.AvSync
@@ -112,6 +113,9 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
     // and back, Back puts the button away).
     val skipping = ui.segment != null && ui.upNext == null
     val skipShows by rememberUpdatedState(skipping)
+    // Up next has the focus on a TV (its Play now): the player's controls mustn't take it (audit of 30 November: at the
+    // end of a file, Media3 brings its controls up by itself and they took the focus, so OK played the episode again).
+    val upNextShows by rememberUpdatedState(ui.upNext != null)
 
     ImmersiveLandscape()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
@@ -144,13 +148,22 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                     setControllerVisibilityListener(
                         PlayerView.ControllerVisibilityListener { v ->
                             controls = v == View.VISIBLE
-                            if (remote) {
-                                // Onto its play button; once they've gone, back here for the next key to bring them again.
+                            // Onto its play button; once they've gone, back here for the next key to bring them again.
+                            // Not while Up next has the focus.
+                            if (remote && !upNextShows) {
                                 if (v == View.VISIBLE) findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus() else requestFocus()
                             }
                         },
                     )
                     if (remote) isFocusable = true
+                    // Dragging the seek bar: Up next's countdown waits (it played the next episode from under the finger).
+                    (findViewById<View>(androidx.media3.ui.R.id.exo_progress) as? TimeBar)?.addListener(
+                        object : TimeBar.OnScrubListener {
+                            override fun onScrubStart(timeBar: TimeBar, position: Long) = vm.setScrubbing(true)
+                            override fun onScrubMove(timeBar: TimeBar, position: Long) = Unit
+                            override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) = vm.setScrubbing(false)
+                        },
+                    )
                     // OK with the controls hidden: the Skip button's, while it shows.
                     if (this is RemotePlayerView) onOk = { skipShows && vm.skipSegment() }
                     view = this
@@ -162,6 +175,8 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                 val chapters = usableChapters(ui.info?.chapters).isNotEmpty()
                 view.setShowPreviousButton(chapters)
                 view.setShowNextButton(chapters)
+                // On a TV, the controls don't come up by themselves (at the end of the file) while Up next shows.
+                view.controllerAutoShow = !(remote && ui.upNext != null)
             },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),

@@ -14,6 +14,7 @@ import xbmc
 import xbmcgui
 
 from . import remote, utils
+from .ui import model
 from .utils import string
 
 LAYOUT = 'reelhouse-skip.xml'
@@ -88,11 +89,11 @@ def undismiss(markers, t, dismissed):
 
 
 def next_label(item):
-    """'S1 · E2 — Pilot' for the episode Up next names."""
+    """'S1 · E2 — Pilot' for the episode Up next names, its number as the screens write it ('Special · E2', 'S1 · E3–4',
+    'S1' when it has none)."""
     if not isinstance(item, dict):
         return ''
-    ep = 'S{} · E{}'.format(item.get('seasonNumber'), item.get('episodeNumber')) if item.get('seasonNumber') is not None else ''
-    return ' — '.join(p for p in (ep, item.get('title') or '') if p)
+    return ' — '.join(p for p in (model.episode_label(item), item.get('title') or '') if p)
 
 
 def next_queued(item_id):
@@ -140,6 +141,7 @@ class SkipControls(object):
         self.segment = None     # the marker a button shows for now
         self.kind = ''          # '' | 'button' (Skip intro / Skip credits) | 'upnext'
         self.left = 0           # Up next's countdown
+        self.queued = False     # Kodi's playlist plays the next episode by itself (the screens or the phone queued it)
         self.active = False
         self.dialog = None
         self.thread = None
@@ -155,6 +157,7 @@ class SkipControls(object):
             self.next = nxt if isinstance(nxt, dict) and nxt.get('id') else None
             self.dismissed = set()
             self.segment, self.kind = None, ''
+            self.queued = False
             self.active = bool(self.markers)
         if self.active:
             self.draw()
@@ -201,6 +204,8 @@ class SkipControls(object):
         if go_next:
             self.play_next()
             return
+        if changed and self.kind == 'upnext':
+            self.queued = next_queued(self.next['id'])  # while this one plays, before Kodi's playlist moves on
         self.draw()
         if changed:
             if not self.kind:
@@ -233,6 +238,17 @@ class SkipControls(object):
             if self.player is not None:
                 self.player.finish_here()
         return True
+
+    def ended(self):
+        """The file has ended. Up next counting from the credits goes on to the next episode now, as in the web player
+        and the app (Kodi has stopped: played from its own library, nothing else would play it), unless Kodi's playlist
+        moves on to it by itself."""
+        with self.lock:
+            nxt = self.next if self.kind == 'upnext' else None
+            queued = self.queued
+        self.stop()
+        if nxt and not queued:
+            self.spawn(lambda: remote.play(nxt['id'], 0, fresh=False))
 
     def watch_credits(self):
         """Up next put away: the credits play, and the episode ends as Kodi ends it."""

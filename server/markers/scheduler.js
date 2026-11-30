@@ -33,6 +33,8 @@ export function nextWindowStart(date, from, to) {
   return d;
 }
 
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
 const sleep = (ms, signal) => new Promise((resolve) => {
   const timer = setTimeout(resolve, ms);
   signal?.addEventListener('abort', () => {
@@ -69,7 +71,8 @@ export function createScheduler({
     stopAsked = false;
     state.running = true;
     const summary = {
-      startedAt: now().getTime(), manual: state.manual, newOnly: scope() === 'new', analysed: 0, failed: 0, ended: null, endedAt: null,
+      startedAt: now().getTime(), manual: state.manual, newOnly: scope() === 'new', analysed: 0, failed: 0,
+      missing: 0, ended: null, endedAt: null,
     };
     let ended = null;
     let doneScope = null;
@@ -87,6 +90,9 @@ export function createScheduler({
         if (!s) break;
         state.scope = s; // the window may open during a run for new episodes: then it goes on with the rest
         const result = await next({ signal, onCurrent: (c) => { state.current = c; }, scope: s });
+        // The server's other work gets a turn between episodes, even when one is passed over at once (its file can't be
+        // reached), which takes no time.
+        await nextTurn();
         if (result === false) {
           ended = 'done';
           doneScope = s;
@@ -94,6 +100,7 @@ export function createScheduler({
         }
         if (result === 'done') summary.analysed++;
         else if (result === 'failed') summary.failed++;
+        else if (result === 'missing') summary.missing++;
       }
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -120,9 +127,13 @@ export function createScheduler({
           state.manual = false;
         }
       }
-      if (summary.analysed || summary.failed) {
+      if (summary.analysed || summary.failed || summary.missing) {
+        const notes = [
+          summary.failed && `${summary.failed} couldn't be read`,
+          summary.missing && "some files couldn't be reached (a drive or share offline?): they wait for the next run",
+        ].filter(Boolean);
         log?.info(`Listened to ${summary.analysed} episode${summary.analysed === 1 ? '' : 's'} for intros and credits`
-          + `${summary.failed ? ` (${summary.failed} couldn't be read)` : ''}; ${summary.ended === 'done' ? 'all done' : `stopped (${summary.ended})`}`);
+          + `${notes.length ? ` (${notes.join('; ')})` : ''}; ${summary.ended === 'done' ? 'all done for now' : `stopped (${summary.ended})`}`);
       }
       controller = null;
     }

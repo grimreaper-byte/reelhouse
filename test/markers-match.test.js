@@ -144,3 +144,39 @@ test('a show: each episode gets the intro and credits its partners share, in its
   const alone = await showMarkers([eps[0]]);
   assert.deepEqual(alone.get(1), {});
 });
+
+test('two files of one episode are not compared with each other (by their numbers, or by their sound)', async () => {
+  // Audit 30 November: a copy shares all its sound, so with few other episodes the intro was stretched past 150 s
+  // (and dropped) and the credits started far too early (the median of the whole tail and the real credits).
+  const CREDITS = noise(items(40), 778);
+  const make = (id, episodeNumber, introAt, seed) => ({
+    id, seasonNumber: 1, episodeNumber, order: id, duration: 1300, chapters: [], introAt,
+    head: { start: 0, items: episode(items(330), seed, [{ at: items(introAt), values: blur(THEME, seed) }]) },
+    tail: { start: 940, items: episode(items(365), seed + 50, [{ at: items(1300 - 40 - 940), values: blur(CREDITS, seed) }]) },
+  });
+  const copyOf = (ep, id, episodeNumber) => ({
+    ...ep, id, episodeNumber, order: id,
+    head: { start: 0, items: Uint32Array.from(blur([...ep.head.items], id + 300, 2)) },
+    tail: { start: 940, items: Uint32Array.from(blur([...ep.tail.items], id + 400, 2)) },
+  });
+  const a = make(1, 1, 20, 11);
+  const b = make(3, 2, 61.5, 13);
+  for (const [what, copy] of [['numbered alike', copyOf(a, 2, 1)], ['numbered wrongly', copyOf(a, 2, 7)]]) {
+    const found = await showMarkers([a, copy, b]);
+    for (const ep of [a, copy, b]) {
+      const { intro, credits } = found.get(ep.id);
+      const expect = runSeconds([items(ep.introAt), items(ep.introAt) + THEME.length - 1], 0);
+      assert.ok(intro && Math.abs(intro.start - expect.start) < 0.5 && Math.abs(intro.end - expect.end) < 0.5,
+        `${what}: episode ${ep.id}'s intro ${JSON.stringify(intro)}, expected ${JSON.stringify(expect)}`);
+      assert.ok(credits && Math.abs(credits.start - 1260) < 1.5 && credits.end === 1300, `${what}: episode ${ep.id}'s credits ${JSON.stringify(credits)}`);
+    }
+  }
+  // Short episodes whose start is nearly all intro (50 s of 55) aren't copies of each other: the intro is under 150 s.
+  const SHORT_THEME = noise(items(50), 990);
+  const short = [1, 2, 3].map((n) => ({
+    id: 10 + n, seasonNumber: 1, episodeNumber: n, order: n, duration: 220, chapters: [], tail: null,
+    head: { start: 0, items: episode(items(55), 60 + n, [{ at: items(2), values: blur(SHORT_THEME, n) }]) },
+  }));
+  const foundShort = await showMarkers(short);
+  for (const ep of short) assert.ok(foundShort.get(ep.id).intro, `short episode ${ep.id} has its intro`);
+});

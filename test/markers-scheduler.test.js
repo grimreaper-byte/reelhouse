@@ -181,3 +181,26 @@ test('Analyse now runs outside the window until done; Stop stops it; nothing run
   assert.equal(none.scheduler.tick(), null);
   assert.equal(none.scheduler.analyseNow(), null);
 });
+
+test('the server gets a turn between episodes, even ones passed over at once (their files offline)', async () => {
+  // Audit 30 November: episodes whose files couldn't be reached were each over without a wait, so a run went through
+  // every one of them (a whole library on an unplugged drive) without anything else on the server getting a look in.
+  let calls = 0;
+  const scheduler = createScheduler({
+    now: () => at(3, 0),
+    config: () => ({ enabled: true, from: '02:00', to: '06:00', newEpisodes: false }),
+    available: () => true,
+    busy: () => null,
+    prepare: async () => {},
+    finish: async () => {},
+    next: async () => (++calls > 50 ? false : 'missing'),
+  });
+  let seenAt = null;
+  setImmediate(() => { seenAt = calls; });
+  await scheduler.tick();
+  assert.equal(calls, 51);
+  assert.ok(seenAt != null && seenAt < 5, `the server's turn came after ${seenAt} episodes`);
+  assert.equal(scheduler.state.lastRun.ended, 'done');
+  assert.equal(scheduler.state.lastRun.missing, 50, 'Settings says some files couldn’t be reached');
+  assert.equal(scheduler.state.idle, true, 'not again in this window: a scan or the next window tries them');
+});

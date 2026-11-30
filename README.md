@@ -426,11 +426,12 @@ forced ones too, whatever the setting. Live TV channels play as they come and st
 
 Since 0.27.0 (with app 0.17.0 and Kodi add-on 0.17.0), episodes get a **Skip intro** button for as long as their intro
 plays, and when their end credits start, the **Up next** card with its 10-second countdown to the next episode
-(**Watch credits** puts it away and lets them play). After a show's last episode there's a **Skip credits** button
-instead, which ends it. Watching up to the end credits counts as having watched the episode. It's the same in the web
-app (where `S` presses the button and the seek bar shows the intro and credits as lighter bands), the Android app (on
-a TV, OK presses it while it shows) and Kodi, and the phone remote shows the button of the device it controls. Films
-have none.
+(**Watch credits** puts it away and lets them play). The countdown waits while you drag the seek bar, and if the
+episode ends while it counts, the next one still follows. After a show's last episode there's a **Skip credits**
+button instead, which ends it. Watching up to the end credits counts as having watched the episode. It's the same in
+the web app (where `S` presses the button and the seek bar shows the intro and credits as lighter bands), the Android
+app (on a TV, OK presses it while it shows) and Kodi, and the phone remote shows the button of the device it controls.
+Films have none.
 
 **How they're found:** a show's episodes share their intro and credits music, so Reelhouse listens to the start (the
 first quarter, at most 10 minutes) and the end (the last few minutes) of each episode once, with ffmpeg's Chromaprint,
@@ -446,13 +447,16 @@ it by itself*; or nothing) and when the credits start (*Up next*, the default, o
 episode ends), and **when Reelhouse listens**: between two times you choose, 02:00 to 06:00 unless you change it
 ("from" later than "to" runs overnight; the same time twice, all day). It works through new episodes one at a time, a
 few seconds each, at low priority, waits while anyone is watching, something is converted or a library is scanned, and
-stops at the end of the time, carrying on next time. **Also listen to new episodes as soon as they're added** (on
-unless you switch it off) does new episodes, and files replaced, as soon as a library scan finds them, whatever the
-time: only those, a second or two each, so they have Skip intro straight away; the rest wait for the time set.
-**Analyse now** starts at once (the first run goes through the whole library) and **Stop** stops. The page shows the
-server's own clock: in Docker, set `TZ` to your time zone (e.g. `Europe/London`), or the times are UTC. An ffmpeg
-built without Chromaprint (some "essentials" builds) can't listen: then only chapter names are used, and the page says
-so. The Docker image's ffmpeg has it.
+stops at the end of the time, carrying on next time; episodes on a drive or share that can't be reached then
+(unplugged, or asleep) are passed over until the next run. **Also listen to new episodes as soon as they're added**
+(on unless you switch it off) does new episodes, and files replaced, as soon as a library scan finds them, whatever
+the time: only those, a second or two each, so they have Skip intro straight away; the rest wait for the time set.
+Only episodes that turn up in folders your libraries already had count as new: a new library, or a folder (a drive)
+newly added to one, waits for the time set or Analyse now, as does a new server's first scan. **Analyse now** starts
+at once (the first run goes through the whole library) and **Stop** stops. The page shows the server's own clock: in
+Docker, set `TZ` to your time zone (e.g. `Europe/London`), or the times are UTC. An ffmpeg built without Chromaprint
+(some "essentials" builds) can't listen: then only chapter names are used, and the page says so. The Docker image's
+ffmpeg has it.
 
 **What's being watched:** admins see a TV in the top bar (next to the account button) with the number of streams
 playing right now on its screen, from browsers, the Android app and Kodi alike. It updates by itself, and clicking it

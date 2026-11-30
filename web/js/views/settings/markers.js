@@ -26,6 +26,11 @@ function statusLine(s) {
   if (s.state === 'off' && !s.counts.toDo) return 'Switched off.';
   if (s.state === 'off') return 'Switched off: new episodes aren’t listened to until it’s on, or until you press Analyse now.';
   if (!s.counts.toDo) return 'Every episode has been listened to.';
+  if (s.inWindow && s.restingUntilNext) {
+    return s.lastRun?.ended === 'stopped'
+      ? 'Stopped for now: it carries on next time, or when you press Analyse now.'
+      : 'Done for now: the episodes left couldn’t be reached or read this time, and are tried again next time.';
+  }
   if (s.inWindow) return 'Starting within a minute.';
   const next = s.nextWindow ? new Date(s.nextWindow) : null;
   return next ? `Next time: ${next.toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' })}.` : 'Starting within a minute.';
@@ -35,7 +40,8 @@ function lastRunLine(r) {
   if (!r?.endedAt) return null;
   const how = { done: 'finished', window: 'stopped at the end of the time set', stopped: 'stopped', error: 'stopped by an error' }[r.ended] || r.ended;
   const took = formatTime((r.endedAt - r.startedAt) / 1000);
-  return `Last time${r.newOnly ? ' (new episodes)' : ''}: ${plural(r.analysed, 'episode')} listened to${r.failed ? `, ${r.failed} couldn’t be read` : ''} in ${took}, ${how}.`;
+  const notes = `${r.failed ? `, ${r.failed} couldn’t be read` : ''}${r.missing ? ', some files couldn’t be reached (a drive or share offline?)' : ''}`;
+  return `Last time${r.newOnly ? ' (new episodes)' : ''}: ${plural(r.analysed, 'episode')} listened to${notes} in ${took}, ${how}.`;
 }
 
 export async function markersTab(ctx) {
@@ -59,7 +65,8 @@ export async function markersTab(ctx) {
   });
   const newEpisodes = checkField('Also listen to new episodes as soon as they’re added', m.newEpisodes !== false, {
     hint: 'A few seconds each, as soon as a scan finds them (or finds a file replaced), so they have Skip intro straight '
-      + 'away. Only new ones: the rest wait for the time below.',
+      + 'away. Only new episodes in folders your libraries already had: a new library, or a folder (a drive) newly added '
+      + 'to one, waits for the time below or Analyse now, like the rest.',
   });
   const from = textField('From', m.from, { type: 'time' });
   const to = textField('To', m.to, { type: 'time' });
@@ -103,15 +110,24 @@ export async function markersTab(ctx) {
     return st;
   }
 
+  // Every 2 s while it listens, else every 15 s. A failed look (the server restarting) is tried again after 5 s, and
+  // said once, not at every try (audit of 30 November: one failure stopped the page following it until reloaded).
   let timer = null;
+  let failing = false;
   async function poll() {
     if (ctx.signal.aborted) return;
+    let wait;
     try {
       const st = show(await api.get('/api/admin/markers', { signal: ctx.signal }));
-      timer = setTimeout(poll, st.state === 'running' || st.state === 'waiting' ? 2000 : 15000);
+      failing = false;
+      wait = st.state === 'running' || st.state === 'waiting' ? 2000 : 15000;
     } catch (err) {
-      if (!ctx.signal.aborted) toastError(err);
+      if (ctx.signal.aborted) return;
+      if (!failing) toastError(err);
+      failing = true;
+      wait = 5000;
     }
+    timer = setTimeout(poll, wait);
   }
   ctx.onCleanup(() => clearTimeout(timer));
   show(first);

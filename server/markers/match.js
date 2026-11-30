@@ -26,8 +26,13 @@ export const MIN_VOTES = 3;
 export const MAX_PARTNERS = 4;
 export const SNAP_SECONDS = 3;
 export const CREDITS_TO_END = 20; // credits ending this close to the end of the file run to its end
+// Two files of one episode (a second copy, another encode) share all their sound: they aren't compared with each other.
+// Known by their numbers, or by sharing more of their start than an intro could be: most of it (COPY_SHARE), and
+// longer than MAX_INTRO_SECONDS (so a short episode whose start is all intro isn't taken for a copy).
+export const COPY_SHARE = 0.8;
 // Bumped when the matching changes: every show's markers are worked out again from the stored fingerprints.
-export const MATCH_VERSION = 1;
+// 2: copies of an episode left out (audit of 30 November 2026).
+export const MATCH_VERSION = 2;
 
 export function popcount(x) {
   let v = x >>> 0;
@@ -221,10 +226,14 @@ export function partnersOf(episode, episodes, max = MAX_PARTNERS) {
 
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
+/** The same season and episode number: two files of one episode. */
+const sameNumbers = (x, y) => x.seasonNumber != null && x.episodeNumber != null
+  && x.seasonNumber === y.seasonNumber && x.episodeNumber === y.episodeNumber;
+
 /**
- * Each episode's intro and end credits from its fingerprints. [episodes]: { id, seasonNumber, order, duration,
- * chapters, head: { start, items }, tail: { start, items } } (head or tail null when missing). Returns a Map of id →
- * { intro?, credits? } in seconds of each episode. Yields to other work between comparisons.
+ * Each episode's intro and end credits from its fingerprints. [episodes]: { id, seasonNumber, episodeNumber, order,
+ * duration, chapters, head: { start, items }, tail: { start, items } } (head or tail null when missing). Returns a Map
+ * of id → { intro?, credits? } in seconds of each episode. Yields to other work between comparisons.
  */
 export async function showMarkers(episodes) {
   const pairs = new Map(); // "lo-hi-part" → runs
@@ -238,9 +247,22 @@ export async function showMarkers(episodes) {
     // As seen from x: its own side of each stretch.
     return pairs.get(key).map((r) => (x === lo ? r.a : r.b));
   };
+  // Another file of the same episode: by its numbers, or by its sound (see COPY_SHARE).
+  const isCopy = async (x, y) => {
+    if (sameNumbers(x, y)) return true;
+    if (!x.head || !y.head) return false;
+    const [longest] = await compare(x, y, 'head'); // longest first
+    if (!longest) return false;
+    const n = longest[1] - longest[0] + 1;
+    return n * ITEM_SECONDS > MAX_INTRO_SECONDS && n >= COPY_SHARE * Math.min(x.head.items.length, y.head.items.length);
+  };
   const out = new Map();
   for (const ep of episodes) {
-    const partners = partnersOf(ep, episodes);
+    const partners = [];
+    for (const p of partnersOf(ep, episodes, Infinity)) {
+      if (partners.length >= MAX_PARTNERS) break;
+      if (!(await isCopy(ep, p))) partners.push(p);
+    }
     const minVotes = partners.length >= 3 ? 2 : 1;
     const found = {};
     for (const part of ['head', 'tail']) {

@@ -63,6 +63,10 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(skip.modes(), {'intro': 'button', 'credits': 'upnext'})
         self.assertEqual(skip.next_label({'seasonNumber': 1, 'episodeNumber': 2, 'title': 'Two'}), 'S1 · E2 — Two')
         self.assertEqual(skip.next_label({'title': 'A Special'}), 'A Special')
+        # Audit 30 November: as the screens and the web app write them (it said "S1 · ENone", "S0 · E2").
+        self.assertEqual(skip.next_label({'seasonNumber': 1, 'episodeNumber': None, 'title': 'News'}), 'S1 — News')
+        self.assertEqual(skip.next_label({'seasonNumber': 0, 'episodeNumber': 2, 'title': 'Xmas'}), 'Special · E2 — Xmas')
+        self.assertEqual(skip.next_label({'seasonNumber': 1, 'episodeNumber': 3, 'episodeEnd': 4, 'title': 'Two'}), 'S1 · E3–4 — Two')
 
 
 class FakeDialog(object):
@@ -193,6 +197,34 @@ class ControlsTests(unittest.TestCase):
         self.controls.on_click(self.dialog, skip.PLAY_NOW)
         self.spawned[-1]()
         self.assertEqual(self.played, [(12, 0, False)], 'its subtitles carry on')
+
+    def test_the_file_ending_while_up_next_counts_goes_on_to_the_next_episode(self):
+        # Audit 30 November: played from Kodi's own library, Kodi stops at the end of the file, and the countdown went
+        # with it: nothing played next (the web player and the app carry on counting, then play it).
+        skip.next_queued = lambda item_id: False
+        self.start()
+        self.controls.tick(1290, False)
+        self.assertEqual(self.shown(), 'upnext')
+        self.controls.ended()
+        self.assertEqual(self.shown(), '')
+        self.spawned[-1]()
+        self.assertEqual(self.played, [(12, 0, False)])
+
+    def test_the_file_ending_with_the_season_queued_or_up_next_put_away_plays_nothing_more(self):
+        skip.next_queued = lambda item_id: item_id == 12
+        self.start()
+        self.controls.tick(1290, False)
+        skip.next_queued = lambda item_id: False  # Kodi's playlist may already have moved on when it says the file ended
+        before = len(self.spawned)
+        self.controls.ended()
+        self.assertEqual(len(self.spawned), before, "Kodi's playlist plays it by itself")
+        self.start()
+        self.controls.tick(1290, False)
+        self.controls.on_action(self.dialog, skip.ACTION_NAV_BACK)  # Watch credits
+        before = len(self.spawned)
+        self.controls.ended()
+        self.assertEqual(len(self.spawned), before, 'Up next was put away')
+        self.assertEqual(self.played, [])
 
     def test_watch_credits_lets_them_play(self):
         self.start()

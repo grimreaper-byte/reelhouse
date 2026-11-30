@@ -2,6 +2,7 @@
 // 10 minutes, and its last 30 %, at most 6 minutes, of its default sound track), and working out a show's intros and
 // credits from the fingerprints of its episodes (server/markers/match.js). The scheduler (scheduler.js) decides when.
 import fs from 'node:fs';
+import path from 'node:path';
 import { all, get, parseJson } from '../db.js';
 import { audioFingerprint } from '../media/ffmpeg.js';
 import { selectAudio } from '../transcode/profile.js';
@@ -27,26 +28,44 @@ const ELIGIBLE = `e.type = 'episode' AND e.file_path IS NOT NULL AND COALESCE(e.
 const SHOWS = `shows AS (SELECT e.show_id, MAX(e.added_at) AS newest FROM items e WHERE ${ELIGIBLE}
   GROUP BY e.show_id HAVING COUNT(*) >= 2)`;
 
+// Still to be listened to: never, a file replaced since, an older version, or one that couldn't be read (MAX_ATTEMPTS).
+const TO_DO = `(f.item_id IS NULL OR f.version <> ? OR f.file_size IS NOT e.file_size OR f.file_mtime IS NOT e.file_mtime
+  OR (f.error IS NOT NULL AND f.attempts < ?))`;
+const REPLACED = '(f.item_id IS NOT NULL AND (f.file_size IS NOT e.file_size OR f.file_mtime IS NOT e.file_mtime))';
+
 const fpFields = (r) => ({ version: r.f_version, file_size: r.f_size, file_mtime: r.f_mtime });
 const doneRow = (r) => r.f_version != null && isCurrent(fpFields(r), r) && r.f_error == null;
 
 /**
- * The next episode to listen to (newest shows first), leaving out [skip] (ids), or null. [newAfter]: only new ones:
- * found after that item id (the highest when Reelhouse started), or whose file was replaced since it was listened to.
+ * The next episode to listen to (newest shows first), leaving out [skip] (episode ids) and [skipShows] (show ids), or
+ * null. [newOnly] (ids, or null for any): only new ones: those ids (episodes a scan found in a library folder that had
+ * media before, see server/markers/index.js), or one whose file was replaced since it was listened to.
  */
-export function nextEpisode(skip = new Set(), newAfter = null) {
-  const rows = all(
+export function nextEpisode(skip = new Set(), newOnly = null, skipShows = new Set()) {
+  return get(
     `WITH ${SHOWS}
      SELECT e.* FROM items e JOIN shows s ON s.show_id = e.show_id LEFT JOIN fingerprints f ON f.item_id = e.id
-     WHERE ${ELIGIBLE}
-       AND (f.item_id IS NULL OR f.version <> ? OR f.file_size IS NOT e.file_size OR f.file_mtime IS NOT e.file_mtime
-            OR (f.error IS NOT NULL AND f.attempts < ?))
-       AND (? IS NULL OR e.id > ? OR (f.item_id IS NOT NULL AND (f.file_size IS NOT e.file_size OR f.file_mtime IS NOT e.file_mtime)))
+     WHERE ${ELIGIBLE} AND ${TO_DO}
+       AND (? IS NULL OR e.id IN (SELECT value FROM json_each(?)) OR ${REPLACED})
+       AND e.id NOT IN (SELECT value FROM json_each(?)) AND e.show_id NOT IN (SELECT value FROM json_each(?))
      ORDER BY s.newest DESC, e.show_id, COALESCE(e.season_number, 0), COALESCE(e.episode_number, 999999), e.id
-     LIMIT ?`,
-    FINGERPRINT_VERSION, MAX_ATTEMPTS, newAfter, newAfter, skip.size + 1,
-  );
-  return rows.find((r) => !skip.has(r.id)) || null;
+     LIMIT 1`,
+    FINGERPRINT_VERSION, MAX_ATTEMPTS, newOnly ? 1 : null, JSON.stringify(newOnly ? [...newOnly] : []),
+    JSON.stringify([...skip]), JSON.stringify([...skipShows]),
+  ) || null;
+}
+
+/**
+ * Which of [ids] (new episodes) are still to be listened to: not done, not given up on, still there. A show's first
+ * episode stays (it's listened to with the second).
+ */
+export function stillToDo(ids) {
+  if (!ids.length) return [];
+  return all(
+    `SELECT e.id FROM items e LEFT JOIN fingerprints f ON f.item_id = e.id
+     WHERE ${ELIGIBLE} AND ${TO_DO} AND e.id IN (SELECT value FROM json_each(?))`,
+    FINGERPRINT_VERSION, MAX_ATTEMPTS, JSON.stringify([...ids]),
+  ).map((r) => r.id);
 }
 
 /**
@@ -85,10 +104,13 @@ export function label(item) {
   return `${show}${ep}`;
 }
 
-/** The eligible episodes of all shows (or one) with their fingerprints' rows. */
-function episodesWithPrints(showId = null) {
+/**
+ * The eligible episodes of all shows (or one) with their fingerprints' rows. [columns]: the episodes' (all of them for
+ * working a show out; a few for every show's signature, which would otherwise read every episode's media details).
+ */
+function episodesWithPrints(showId = null, columns = 'e.*') {
   return all(
-    `SELECT e.*, f.version AS f_version, f.file_size AS f_size, f.file_mtime AS f_mtime, f.made_at AS f_made,
+    `SELECT ${columns}, f.version AS f_version, f.file_size AS f_size, f.file_mtime AS f_mtime, f.made_at AS f_made,
             f.error AS f_error, f.attempts AS f_attempts, f.head_start AS f_head, f.tail_start AS f_tail
      FROM items e LEFT JOIN fingerprints f ON f.item_id = e.id
      WHERE ${ELIGIBLE}${showId != null ? ' AND e.show_id = ?' : ''}
@@ -109,7 +131,7 @@ function signatures(rows) {
 
 /** Shows whose intros and credits are to be worked out again: new or changed fingerprints, or a newer matcher. */
 export function staleShows() {
-  const sigs = signatures(episodesWithPrints());
+  const sigs = signatures(episodesWithPrints(null, 'e.id, e.show_id, e.file_size, e.file_mtime'));
   const saved = new Map(all('SELECT * FROM marker_shows').map((r) => [r.show_id, r]));
   const out = [];
   for (const [showId, sig] of sigs) {
@@ -134,7 +156,7 @@ export async function recomputeShow(showId) {
     }
     const media = parseJson(r.media_json, null);
     list.push({
-      id: r.id, seasonNumber: r.season_number, order, duration: media?.duration || r.duration, chapters: media?.chapters || [],
+      id: r.id, seasonNumber: r.season_number, episodeNumber: r.episode_number, order, duration: media?.duration || r.duration, chapters: media?.chapters || [],
       head: prints.head, tail: prints.tail,
     });
   });
@@ -184,11 +206,16 @@ export function markerCounts() {
 // ---------- a run (driven by scheduler.js) ----------
 
 let lastShow = null;
-const missing = new Set(); // files that couldn't be reached in this run
+// Passed over for the rest of a run: episodes whose file couldn't be reached or read (tried again in the next run, up
+// to MAX_ATTEMPTS times for one that can't be read), and shows whose folder can't be reached (a drive or share offline:
+// the scanner keeps their episodes, so without this a run would go through every one of them).
+const passed = new Set();
+const unreachableShows = new Set();
 
 /** Before a run: old fingerprint files cleared away, and shows with new fingerprints worked out. */
 export async function prepareRun() {
-  missing.clear();
+  passed.clear();
+  unreachableShows.clear();
   lastShow = null;
   const swept = sweepFingerprints();
   if (swept) log.info(`Removed ${swept} fingerprint files no episode needs any more`);
@@ -196,18 +223,20 @@ export async function prepareRun() {
 }
 
 /**
- * Listens to the next episode (only new ones with [newAfter], see nextEpisode). Resolves false when there's none left,
+ * Listens to the next episode (only new ones with [newOnly], see nextEpisode). Resolves false when there's none left,
  * else what happened ('done', 'failed', 'missing'). A show's findings are worked out as soon as the run moves on to
  * another show.
  */
-export async function analyseNext({ signal = null, onCurrent = () => {}, newAfter = null } = {}) {
-  const row = nextEpisode(missing, newAfter);
+export async function analyseNext({ signal = null, onCurrent = () => {}, newOnly = null } = {}) {
+  const row = nextEpisode(passed, newOnly, unreachableShows);
   if (!row) return false;
   if (lastShow != null && lastShow !== row.show_id) await recomputeShow(lastShow);
   lastShow = row.show_id;
   onCurrent({ itemId: row.id, label: label(row) });
   const result = await analyseEpisode(row, { signal });
-  if (result === 'missing') missing.add(row.id);
+  if (result !== 'done') passed.add(row.id);
+  // Its folder gone too (an unplugged drive; an unmounted share is an empty folder): the rest of the show waits.
+  if (result === 'missing' && !fs.existsSync(path.dirname(row.file_path))) unreachableShows.add(row.show_id);
   return result;
 }
 

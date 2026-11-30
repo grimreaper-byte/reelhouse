@@ -17,7 +17,7 @@ const { openDb, closeDb, run, get, all } = await import('../server/db.js');
 const { hashPassword } = await import('../server/auth.js');
 const { createApp } = await import('../server/app.js');
 const { probe } = await import('../server/media/ffmpeg.js');
-const { analyseEpisode, markerCounts, nextEpisode, recomputeShow, staleShows } = await import('../server/markers/analyse.js');
+const { analyseEpisode, markerCounts, nextEpisode, recomputeShow, staleShows, stillToDo } = await import('../server/markers/analyse.js');
 const { markersFor, creditsStart, fingerprintPath, sweepFingerprints } = await import('../server/markers/store.js');
 const { makeEpisodes } = await import('../scripts/skip-fixtures.mjs');
 
@@ -72,15 +72,17 @@ after(() => {
 
 test('each episode is listened to once; the show then has every intro and the credits', { skip }, async () => {
   assert.deepEqual(markerCounts(), { episodes: 4, analysed: 0, failed: 0, toDo: 4, intros: 0, credits: 0 });
-  // New ones only: found after the highest id at start-up.
-  assert.equal(nextEpisode(new Set(), 3)?.id, 4);
-  assert.equal(nextEpisode(new Set(), 4), null);
+  // New ones only: those a scan said were new (and files replaced).
+  assert.equal(nextEpisode(new Set(), [4])?.id, 4);
+  assert.equal(nextEpisode(new Set(), []), null);
+  assert.deepEqual(stillToDo([4, 2, 999]).sort(), [2, 4]);
   const order = [];
   for (let row = nextEpisode(); row; row = nextEpisode()) {
     order.push(row.id);
     assert.equal(await analyseEpisode(row), 'done');
   }
   assert.deepEqual(order, [1, 2, 3, 4]);
+  assert.deepEqual(stillToDo([1, 2, 3, 4]), [], 'listened to: no longer waiting as new');
   for (const ep of eps) assert.ok(fs.existsSync(fingerprintPath(ep.id, 'head')) && fs.existsSync(fingerprintPath(ep.id, 'tail')));
   const before = get('SELECT updated_at FROM items WHERE id = 1').updated_at;
   assert.deepEqual(staleShows(), [100]);
@@ -130,7 +132,7 @@ test('a replaced file is listened to again; a deleted episode is cleared away', 
   const changed = get('SELECT * FROM items WHERE id = 1');
   assert.equal(markersFor(changed).length, 0, 'what was found in the old file is ignored');
   assert.equal(nextEpisode().id, 1);
-  assert.equal(nextEpisode(new Set(), 999)?.id, 1, 'a replaced file counts as new');
+  assert.equal(nextEpisode(new Set(), [])?.id, 1, 'a replaced file counts as new');
   assert.equal(markerCounts().toDo, 1);
   assert.equal(await analyseEpisode(changed), 'done');
   assert.deepEqual(staleShows(), [100]);

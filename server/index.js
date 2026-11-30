@@ -64,10 +64,10 @@ detectCapabilities().then((caps) => {
 
 // Library scanning: once at startup, then on an interval and when files change.
 // Requested films that have now turned up are taken off the list once their metadata (and TMDB id) is in.
-onScanComplete(async (libraryId, progress) => {
+onScanComplete(async (libraryId, progress, newEpisodes) => {
   await refreshLibrary(libraryId, progress);
   fulfilRequests();
-  pokeMarkers(); // new episodes are listened to for intros in the next window
+  pokeMarkers(newEpisodes); // new episodes are listened to for intros now (when that's on) or in the next window
 });
 setTimeout(() => queueAllScans(), 3000);
 watchLibraries(getSetting('watchFolders'));

@@ -520,8 +520,11 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             _ui.update { it.copy(finished = true) }
             return
         }
-        // Up next from the end credits carries on counting; otherwise it starts now.
-        if (countdownJob?.isActive != true) startUpNext(next, fromCredits = false)
+        // Up next from the end credits carries on counting, now as at any end: there are no credits left to watch, so
+        // its other button is Cancel, which leaves, as Back does (audit of 30 November: "Watch credits" here left the
+        // player on the ended picture). Otherwise it starts now.
+        if (countdownJob?.isActive == true) _ui.update { it.copy(upNextFromCredits = false) }
+        else startUpNext(next, fromCredits = false)
     }
 
     /**
@@ -535,6 +538,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             _ui.update { it.copy(upNext = next, countdown = left, upNextFromCredits = fromCredits) }
             while (true) {
                 delay(1000)
+                if (scrubbing) continue // the seek bar is being dragged: where to is the viewer's say
                 if (fromCredits && !player.isPlaying && player.playbackState != Player.STATE_ENDED) continue
                 left--
                 if (left <= 0) break
@@ -542,6 +546,13 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             }
             playNext()
         }
+    }
+
+    /** The viewer is dragging the seek bar (the screen says): Up next's countdown waits meanwhile. */
+    @Volatile private var scrubbing = false
+
+    fun setScrubbing(on: Boolean) {
+        scrubbing = on
     }
 
     private fun stopUpNext() {

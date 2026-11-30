@@ -1250,8 +1250,16 @@ class Player {
       }, 1500);
       return;
     }
-    // Up next from the end credits carries on counting; otherwise it starts now.
-    if (!this.countdownTimer) this.showUpNext();
+    // Up next from the end credits carries on counting, now as at any end: there are no credits left to watch, so its
+    // other button is Cancel. Otherwise it starts now.
+    if (this.countdownTimer && this.upNextFromCredits) {
+      this.upNextFromCredits = false;
+      const cancel = h('button.btn', { onClick: () => this.hideUpNext() }, 'Cancel');
+      this.upNextOther?.replaceWith(cancel);
+      this.upNextOther = cancel;
+    } else if (!this.countdownTimer) {
+      this.showUpNext();
+    }
   }
 
   /**
@@ -1263,6 +1271,9 @@ class Player {
     if (!next || this.countdownTimer) return;
     let remaining = UP_NEXT_SECONDS;
     const countdown = h('span', String(remaining));
+    this.upNextOther = fromCredits
+      ? h('button.btn', { onClick: () => this.watchCredits() }, 'Watch credits')
+      : h('button.btn', { onClick: () => this.hideUpNext() }, 'Cancel');
     setChildren(this.upNextEl,
       next.images.thumb ? h('img', { src: imgUrl(next.images.thumb, 340), alt: '' }) : null,
       h('div.un-body',
@@ -1270,9 +1281,7 @@ class Player {
         h('div.un-title', `${episodeLabel(next)} — ${next.title}`),
         h('div.btn-row',
           h('button.btn.btn-primary', { onClick: () => this.playNext() }, icon('play', 18), h('span', 'Play now (', countdown, ')')),
-          fromCredits
-            ? h('button.btn', { onClick: () => this.watchCredits() }, 'Watch credits')
-            : h('button.btn', { onClick: () => this.hideUpNext() }, 'Cancel'),
+          this.upNextOther,
         ),
       ),
     );
@@ -1280,6 +1289,7 @@ class Player {
     this.upNextFromCredits = fromCredits;
     this.poke();
     this.countdownTimer = setInterval(() => {
+      if (this.dragging) return; // the seek bar is being dragged: where to is the viewer's say
       if (fromCredits && this.video.paused && !this.video.ended) return;
       remaining--;
       countdown.textContent = String(remaining);
