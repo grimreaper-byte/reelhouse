@@ -71,7 +71,8 @@ after(() => {
 });
 
 test('each episode is listened to once; the show then has every intro and the credits', { skip }, async () => {
-  assert.deepEqual(markerCounts(), { episodes: 4, analysed: 0, failed: 0, toDo: 4, intros: 0, credits: 0 });
+  // Episode 2's chapters name its intro: counted before anything is listened to.
+  assert.deepEqual(markerCounts(), { episodes: 4, analysed: 0, failed: 0, toDo: 4, intros: 1, credits: 0, recompute: 0 });
   // New ones only: those a scan said were new (and files replaced).
   assert.equal(nextEpisode(new Set(), [4])?.id, 4);
   assert.equal(nextEpisode(new Set(), []), null);
@@ -90,7 +91,7 @@ test('each episode is listened to once; the show then has every intro and the cr
   assert.equal(result.episodes, 4);
   assert.deepEqual(staleShows(), [], 'worked out: nothing new');
   assert.equal(get('SELECT updated_at FROM items WHERE id = 1').updated_at, before, 'items.updated_at untouched');
-  assert.deepEqual(markerCounts(), { episodes: 4, analysed: 4, failed: 0, toDo: 0, intros: 4, credits: 4 });
+  assert.deepEqual(markerCounts(), { episodes: 4, analysed: 4, failed: 0, toDo: 0, intros: 4, credits: 4, recompute: 0 });
 
   for (const ep of eps) {
     const row = get('SELECT * FROM items WHERE id = ?', ep.id);

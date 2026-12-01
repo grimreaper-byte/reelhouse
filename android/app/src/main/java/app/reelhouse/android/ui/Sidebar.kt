@@ -141,6 +141,18 @@ fun goTo(stack: MutableList<NavKey>, target: List<NavKey>) {
 }
 
 /**
+ * Back from the screen for [key] (or, with null, whatever is on top: the system's Back): only while it's the one on top,
+ * and never the last screen (Home). Returns whether it left. A second Back from a screen already leaving (a quick double
+ * tap on its back arrow while it slides away, or the player ending just as Back is pressed) took away the screen under
+ * it, and from Home emptied the history: the app crashed ("NavDisplay backstack cannot be empty", Play's closed test).
+ */
+fun leave(stack: MutableList<NavKey>, key: NavKey?): Boolean {
+    if (stack.size <= 1 || (key != null && stack.lastOrNull() != key)) return false
+    stack.removeAt(stack.lastIndex)
+    return true
+}
+
+/**
  * The sidebar destination the screen on top belongs to (e.g. a film opened from Movies: Movies), else Home (Search
  * too, opened from Home's top bar).
  */

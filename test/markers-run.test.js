@@ -74,3 +74,22 @@ test('an offline show is passed over after one look; an unreadable file is tried
   assert.equal(counts.failed, 2);
   assert.equal(counts.toDo, 7);
 });
+
+test('Settings counts intros and credits named by chapters, and shows to work out again after a better matcher', async () => {
+  // Seen on a real library: 11 end credits from chapter names played fine but weren't counted (8 shown, 19 there).
+  const t = Date.now();
+  const chaptered = JSON.stringify({
+    duration: 1400, audio: [{ index: 1, codec: 'aac', channels: 2, default: true }],
+    chapters: [{ start: 0, end: 1300, title: 'Chapter 1' }, { start: 1300, end: 1400, title: 'End Credits' }],
+  });
+  run(
+    `INSERT INTO items (id, library_id, type, show_id, title, sort_title, season_number, episode_number, file_path, file_size,
+       file_mtime, duration, media_json, added_at, updated_at) VALUES (24, 1, 'episode', 2, 'E4', 'e4', 1, 4, ?, 1, 1, 1400, ?, ?, ?)`,
+    path.join(online, 'b4.mkv'), chaptered, t, t,
+  );
+  const before = markerCounts();
+  assert.equal(before.credits, 1, 'its chapters name its end credits');
+  assert.equal(before.intros, 0);
+  run("INSERT INTO marker_shows (show_id, signature, version, computed_at) VALUES (2, '21:1,22:1', 1, ?) ON CONFLICT(show_id) DO UPDATE SET version = 1, signature = '21:1,22:1'", t);
+  assert.equal(markerCounts().recompute, 1, 'worked out with an older matcher');
+});

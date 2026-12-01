@@ -101,7 +101,7 @@ test('the status Settings shows; Analyse now needs fingerprints; viewers see non
   assert.equal(s.data.available, false, 'ffmpeg not checked in tests: no chromaprint known');
   assert.equal(s.data.state, 'unavailable');
   assert.match(s.data.clock, /^\d\d:\d\d$/);
-  assert.deepEqual(s.data.counts, { episodes: 0, analysed: 0, failed: 0, toDo: 0, intros: 0, credits: 0 });
+  assert.deepEqual(s.data.counts, { episodes: 0, analysed: 0, failed: 0, toDo: 0, intros: 0, credits: 0, recompute: 0 });
   assert.equal(typeof s.data.nextWindow, 'number');
   assert.equal(s.data.newEpisodes, true);
   const runNow = await call('admin', 'POST', '/api/admin/markers/run');

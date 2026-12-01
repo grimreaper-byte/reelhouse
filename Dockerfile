@@ -37,7 +37,9 @@ COPY LICENSE ./
 COPY kodi/plugin.video.reelhouse ./kodi/plugin.video.reelhouse
 COPY --from=tunnel /out/reelhouse-tunnel ./tunnel/bin/reelhouse-tunnel
 COPY docker/entrypoint.sh /usr/local/bin/reelhouse-entrypoint
-RUN chmod 755 /usr/local/bin/reelhouse-entrypoint
+# A forgotten admin password: docker exec -it reelhouse reset-password (server/cli/reset-password.js).
+COPY docker/reset-password.sh /usr/local/bin/reset-password
+RUN chmod 755 /usr/local/bin/reelhouse-entrypoint /usr/local/bin/reset-password
 
 # NVIDIA_* tell the NVIDIA Container Toolkit (installed on the *host*) which GPUs and driver
 # libraries to inject: "video" brings NVENC, "utility" brings nvidia-smi for diagnostics.

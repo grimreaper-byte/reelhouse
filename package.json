@@ -1,6 +1,6 @@
 {
   "name": "reelhouse",
-  "version": "0.27.1",
+  "version": "0.28.0",
   "private": true,
   "description": "Self-hosted movie & TV media server with a web player. No accounts, no subscriptions.",
   "type": "module",
@@ -9,7 +9,8 @@
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch-path=server server/index.js",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\"",
-    "icons": "node scripts/build-icons.mjs"
+    "icons": "node scripts/build-icons.mjs",
+    "reset-password": "node --disable-warning=ExperimentalWarning server/cli/reset-password.js"
   },
   "engines": {
     "node": ">=22.13"

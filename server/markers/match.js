@@ -18,7 +18,10 @@ export const MAX_BIT_DIFF = 6;
 export const CORE_ITEMS = 16;
 export const CORE_SHARE = 0.6;
 export const JOIN_GAP_ITEMS = 28; // 3.5 s
-export const MIN_SECONDS = 15;
+export const MIN_SECONDS = 15; // end credits (and anything shared, unless asked for less)
+// Intros can be shorter: a 15 s studio logo or theme measures a little under, its edges trimmed. Not credits: a
+// recurring 14 s jingle late in an episode would bring Up next minutes early (both seen on a real library).
+export const INTRO_MIN_SECONDS = 12;
 export const MAX_INTRO_SECONDS = 150;
 export const COMMON_VALUE = 20; // an exact value found more often than this says nothing about the shift
 export const TOP_SHIFTS = 8;
@@ -31,8 +34,8 @@ export const CREDITS_TO_END = 20; // credits ending this close to the end of the
 // longer than MAX_INTRO_SECONDS (so a short episode whose start is all intro isn't taken for a copy).
 export const COPY_SHARE = 0.8;
 // Bumped when the matching changes: every show's markers are worked out again from the stored fingerprints.
-// 2: copies of an episode left out (audit of 30 November 2026).
-export const MATCH_VERSION = 2;
+// 2: copies of an episode left out (audit of 30 November 2026). 3: intros from 12 s.
+export const MATCH_VERSION = 3;
 
 export function popcount(x) {
   let v = x >>> 0;
@@ -72,7 +75,7 @@ function candidateShifts(a, b, staticA, staticB) {
 }
 
 /** The stretches a and b share at one shift: [{ from, to, hits }] in a's items (to inclusive). */
-function runsAtShift(a, b, staticA, staticB, shift) {
+function runsAtShift(a, b, staticA, staticB, shift, minSeconds) {
   const from = Math.max(0, -shift);
   const to = Math.min(a.length, b.length - shift); // exclusive
   if (to - from < CORE_ITEMS) return [];
@@ -102,7 +105,7 @@ function runsAtShift(a, b, staticA, staticB, shift) {
     }
   }
   if (open) runs.push(open);
-  const minItems = Math.ceil(MIN_SECONDS / ITEM_SECONDS);
+  const minItems = Math.ceil(minSeconds / ITEM_SECONDS);
   return runs
     .filter((r) => r.to - r.from + 1 >= minItems)
     .map((r) => {
@@ -114,9 +117,9 @@ function runsAtShift(a, b, staticA, staticB, shift) {
 
 /**
  * The stretches two fingerprints share, longest first (at most 3): { a: [i0, i1], b: [j0, j1], hits }, in items of
- * each (inclusive).
+ * each (inclusive), [minSeconds] or longer.
  */
-export function sharedRuns(a, b) {
+export function sharedRuns(a, b, minSeconds = MIN_SECONDS) {
   if (!a?.length || !b?.length) return [];
   const staticA = staticItems(a);
   const staticB = staticItems(b);
@@ -124,7 +127,7 @@ export function sharedRuns(a, b) {
   for (const s of candidateShifts(a, b, staticA, staticB)) for (const d of [-1, 0, 1]) shifts.add(s + d);
   const found = [];
   for (const shift of shifts) {
-    for (const r of runsAtShift(a, b, staticA, staticB, shift)) found.push({ ...r, shift });
+    for (const r of runsAtShift(a, b, staticA, staticB, shift, minSeconds)) found.push({ ...r, shift });
   }
   // The same stretch seen at neighbouring shifts: keep the one with the most matches.
   found.sort((x, y) => y.hits - x.hits || (y.to - y.from) - (x.to - x.from));
@@ -193,14 +196,14 @@ export function snapToChapter(t, chapters = [], within = SNAP_SECONDS) {
   return best;
 }
 
-/** An intro as it's kept, or null: 15–150 s, from 0 when it starts within a moment of it. */
+/** An intro as it's kept, or null: 12–150 s, from 0 when it starts within a moment of it. */
 export function introRule(seg, chapters) {
   if (!seg) return null;
   let start = seg.start < START_OFFSET + 1.5 ? 0 : snapToChapter(seg.start, chapters);
   const end = snapToChapter(seg.end, chapters);
   if (start < 0) start = 0;
   const length = end - start;
-  if (length < MIN_SECONDS || length > MAX_INTRO_SECONDS) return null;
+  if (length < INTRO_MIN_SECONDS || length > MAX_INTRO_SECONDS) return null;
   return { start, end };
 }
 
@@ -241,7 +244,8 @@ export async function showMarkers(episodes) {
     const [lo, hi] = x.id < y.id ? [x, y] : [y, x];
     const key = `${lo.id}-${hi.id}-${part}`;
     if (!pairs.has(key)) {
-      pairs.set(key, lo[part] && hi[part] ? sharedRuns(lo[part].items, hi[part].items) : []);
+      const min = part === 'head' ? INTRO_MIN_SECONDS : MIN_SECONDS;
+      pairs.set(key, lo[part] && hi[part] ? sharedRuns(lo[part].items, hi[part].items, min) : []);
       await nextTurn();
     }
     // As seen from x: its own side of each stretch.

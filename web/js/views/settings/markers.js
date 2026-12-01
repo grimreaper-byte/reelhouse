@@ -25,6 +25,10 @@ function statusLine(s) {
   if (s.state === 'waiting') return `Waiting: ${s.why.toLowerCase()}. It carries on when that’s finished.`;
   if (s.state === 'off' && !s.counts.toDo) return 'Switched off.';
   if (s.state === 'off') return 'Switched off: new episodes aren’t listened to until it’s on, or until you press Analyse now.';
+  if (!s.counts.toDo && s.counts.recompute) {
+    return `Every episode has been listened to. Reelhouse now finds them better: ${plural(s.counts.recompute, 'show')} `
+      + 'will be worked out again in the time set, from what was heard (no listening again), or press Analyse now.';
+  }
   if (!s.counts.toDo) return 'Every episode has been listened to.';
   if (s.inWindow && s.restingUntilNext) {
     return s.lastRun?.ended === 'stopped'
@@ -80,6 +84,7 @@ export async function markersTab(ctx) {
       runBtn.disabled = true;
       try {
         show(await api.post('/api/admin/markers/run'));
+        soon();
       } catch (err) {
         toastError(err);
         runBtn.disabled = false;
@@ -87,7 +92,10 @@ export async function markersTab(ctx) {
     },
   }, 'Analyse now');
   const runWhy = h('span.hint', { style: { alignSelf: 'center' } });
-  const stopBtn = actionButton('Stop', async () => show(await api.post('/api/admin/markers/stop')));
+  const stopBtn = actionButton('Stop', async () => {
+    show(await api.post('/api/admin/markers/stop'));
+    soon();
+  });
   const clock = h('span');
 
   function show(st) {
@@ -101,7 +109,8 @@ export async function markersTab(ctx) {
     state.textContent = statusLine(st);
     last.textContent = lastRunLine(st.lastRun) || '';
     const busy = st.state === 'running' || st.state === 'waiting';
-    const why = !st.available ? 'This ffmpeg can’t listen' : busy ? 'Listening now' : !c.toDo ? 'Nothing to do: every episode has been listened to' : '';
+    const why = !st.available ? 'This ffmpeg can’t listen' : busy ? 'Listening now'
+      : !c.toDo && !c.recompute ? 'Nothing to do: every episode has been listened to' : '';
     runBtn.disabled = !!why;
     runBtn.title = why;
     runWhy.textContent = why && !busy ? why : '';
@@ -113,6 +122,11 @@ export async function markersTab(ctx) {
   // Every 2 s while it listens, else every 15 s. A failed look (the server restarting) is tried again after 5 s, and
   // said once, not at every try (audit of 30 November: one failure stopped the page following it until reloaded).
   let timer = null;
+  // After Analyse now or Stop: the next look in a moment, not at the usual 15 s.
+  const soon = () => {
+    clearTimeout(timer);
+    timer = setTimeout(poll, 2000);
+  };
   let failing = false;
   async function poll() {
     if (ctx.signal.aborted) return;

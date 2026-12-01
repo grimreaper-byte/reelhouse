@@ -437,7 +437,7 @@ Films have none.
 first quarter, at most 10 minutes) and the end (the last few minutes) of each episode once, with ffmpeg's Chromaprint,
 and compares them with a few others of the show: the same season first, so a new season's first episode finds its
 intro through the last season's. What most of them share is the intro (a "Previously on" that only one other episode
-shares isn't); a stretch of 15 seconds to 2½ minutes. Episodes whose credits play over different music each time get
+shares isn't); a stretch of 12 seconds to 2½ minutes. Episodes whose credits play over different music each time get
 no credits marker, and keep Up next at the very end. Files whose chapters are called Intro, Opening, OP, End Credits,
 Ending or ED get theirs from the chapters at once, and those win. Recorded TV is listened to as well, though adverts
 and padding can hide its credits.
@@ -706,6 +706,22 @@ What it can play on:
 Only your own devices and shared ones are listed, and only those on the **same network** as the phone: at home
 together, or both at a friend's house through the app tunnel. Reelhouse checks this again for every command. The phone
 tells Reelhouse, and Reelhouse passes it on to the device; nothing goes anywhere else.
+
+## Forgotten password
+
+Someone who forgets theirs can ask an admin: in **Settings → Users**, edit the person and type a new password (an
+admin doesn't need the old one). For a forgotten admin password, set a new one from the server itself, where nothing
+about it can be reached over the network:
+
+- **Docker:** `docker exec -it reelhouse reset-password` (in Portainer: the container → **Console** → **Connect**,
+  then `reset-password`).
+- **Windows or Linux:** `npm run reset-password` in the Reelhouse folder. For the systemd service, which keeps its
+  data in `/var/lib/reelhouse`: `sudo REELHOUSE_DATA=/var/lib/reelhouse npm run reset-password`.
+
+It lists the accounts, asks which one, then the new password twice, hidden as you type it (it's never taken from the
+command line, where other programs could see it), and whether to sign the account out on every device too, for a
+password that may have leaked (`--sign-out` or `--keep-signed-in` answer that beforehand). Reelhouse can keep running
+meanwhile. The sign-in page's **Forgot your password?** says the same.
 
 ## Updating
 

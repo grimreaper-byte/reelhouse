@@ -2,7 +2,9 @@ package app.reelhouse.android.ui
 
 import androidx.navigation3.runtime.NavKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Where the sidebar takes you, and which of its places is lit for the screen on top. */
@@ -45,5 +47,24 @@ class SidebarNavTest {
         assertEquals(RecordingsKey, selectedIn(listOf(HomeKey, RecordingsKey, RecordingShowKey("news", "News"), RecordingSeriesKey("news", "News", 1))))
         // Search is opened from Home's top bar (it isn't in the sidebar): Home stays lit.
         assertEquals(HomeKey, selectedIn(listOf(HomeKey, SearchKey("heat"), ItemKey(3))))
+    }
+
+    // Play's closed test: "NavDisplay backstack cannot be empty" after a quick double tap on a back arrow.
+    @Test
+    fun `back leaves only the screen asking, and never Home`() {
+        val stack = mutableListOf<NavKey>(HomeKey, SettingsKey)
+        assertTrue(leave(stack, SettingsKey))
+        assertFalse("a second tap while Settings slides away", leave(stack, SettingsKey))
+        assertFalse("Home is never left", leave(stack, null))
+        assertFalse(leave(stack, HomeKey))
+        assertEquals(listOf<NavKey>(HomeKey), stack)
+
+        val item = ItemKey(7)
+        val deeper = mutableListOf<NavKey>(HomeKey, item, PlayerKey(7))
+        assertTrue(leave(deeper, PlayerKey(7)))
+        assertFalse("the player ending just as Back is pressed: the film's page stays", leave(deeper, PlayerKey(7)))
+        assertEquals(listOf(HomeKey, item), deeper)
+        assertTrue("the system's Back: whatever is on top", leave(deeper, null))
+        assertEquals(listOf<NavKey>(HomeKey), deeper)
     }
 }

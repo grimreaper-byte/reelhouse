@@ -593,6 +593,11 @@ a.person:focus-visible .face { box-shadow: 0 0 0 2px var(--accent); }
 .auth-card .brand-mark { width: 38px; height: 38px; }
 .auth-card p.lead { text-align: center; color: var(--text-dim); margin: 0 0 24px; }
 .auth-card .btn { width: 100%; margin-top: 6px; }
+.auth-card .forgot { margin-top: 18px; font-size: 13px; color: var(--text-dim); }
+.auth-card .forgot summary { cursor: pointer; color: var(--accent); text-align: center; list-style: none; }
+.auth-card .forgot summary::-webkit-details-marker { display: none; }
+.auth-card .forgot p { margin: 10px 0 0; line-height: 1.5; }
+.auth-card .forgot code.cmd { display: block; margin: 4px 0 8px; font-size: 12px; white-space: nowrap; overflow-x: auto; }
 
 /* ---------- settings ---------- */
 .settings { display: grid; grid-template-columns: 210px 1fr; gap: 36px; align-items: start; }

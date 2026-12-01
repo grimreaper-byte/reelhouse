@@ -12,6 +12,7 @@ import {
   sweepFingerprints,
 } from './store.js';
 import { MATCH_VERSION, showMarkers } from './match.js';
+import { chapterMarkers } from './chapters.js';
 
 const log = logger('markers');
 
@@ -172,7 +173,32 @@ export async function recomputeShow(showId) {
   return { episodes: list.length, intros, credits };
 }
 
-/** Counts for Settings: episodes that can be listened to, done, still to do, failed, and what was found. */
+// Episodes whose chapters name an intro or end credits (players use those first, no listening needed), for the counts:
+// worked out again only when the episodes change (a scan), not at every look at Settings.
+let chapterCache = { key: null, intro: new Set(), credits: new Set() };
+function chapterFound() {
+  const key = JSON.stringify(get("SELECT MAX(updated_at) AS u, COUNT(*) AS n FROM items WHERE type = 'episode'"));
+  if (chapterCache.key === key) return chapterCache;
+  const intro = new Set();
+  const credits = new Set();
+  const rows = all(
+    `WITH ${SHOWS}
+     SELECT e.id, e.duration, json_extract(e.media_json, '$.duration') AS d, json_extract(e.media_json, '$.chapters') AS ch
+     FROM items e JOIN shows s ON s.show_id = e.show_id
+     WHERE ${ELIGIBLE} AND json_valid(e.media_json) AND json_array_length(e.media_json, '$.chapters') > 0`,
+  );
+  for (const r of rows) {
+    for (const m of chapterMarkers(parseJson(r.ch, []), r.d || r.duration)) (m.type === 'intro' ? intro : credits).add(r.id);
+  }
+  chapterCache = { key, intro, credits };
+  return chapterCache;
+}
+
+/**
+ * Counts for Settings: episodes that can be listened to, done, still to do, failed, the intros and end credits they
+ * have (found by listening, or named by their chapters; an episode counts once), and the shows whose findings came
+ * from an older matcher (worked out again from their stored fingerprints at the next run: [recompute]).
+ */
 export function markerCounts() {
   const rows = all(
     `WITH ${SHOWS}
@@ -187,19 +213,22 @@ export function markerCounts() {
     if (r.f_error == null) analysed++;
     else if (r.f_attempts >= MAX_ATTEMPTS) failed++;
   }
-  const found = Object.fromEntries(all(
-    `SELECT m.type, COUNT(*) AS n FROM markers m JOIN items e ON e.id = m.item_id JOIN fingerprints f ON f.item_id = e.id
-     WHERE f.version = ? AND f.file_size IS e.file_size AND f.file_mtime IS e.file_mtime AND f.error IS NULL
-     GROUP BY m.type`,
+  const chapters = chapterFound();
+  const intros = new Set(chapters.intro);
+  const credits = new Set(chapters.credits);
+  for (const m of all(
+    `SELECT m.item_id, m.type FROM markers m JOIN items e ON e.id = m.item_id JOIN fingerprints f ON f.item_id = e.id
+     WHERE f.version = ? AND f.file_size IS e.file_size AND f.file_mtime IS e.file_mtime AND f.error IS NULL`,
     FINGERPRINT_VERSION,
-  ).map((r) => [r.type, r.n]));
+  )) (m.type === 'intro' ? intros : credits).add(m.item_id);
   return {
     episodes: rows.length,
     analysed,
     failed,
     toDo: rows.length - analysed - failed,
-    intros: found.intro || 0,
-    credits: found.credits || 0,
+    intros: intros.size,
+    credits: credits.size,
+    recompute: get("SELECT COUNT(*) AS n FROM marker_shows WHERE version <> ? AND signature <> ''", MATCH_VERSION).n,
   };
 }
 

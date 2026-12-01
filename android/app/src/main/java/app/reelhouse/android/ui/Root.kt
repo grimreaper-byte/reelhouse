@@ -115,7 +115,10 @@ fun ReelhouseRoot() {
 private fun SignedIn() {
     val c = LocalContext.current.container
     val backStack = rememberNavBackStack(HomeKey)
-    val back: () -> Unit = { backStack.removeLastOrNull() }
+    // Back (Sidebar.kt's leave): the system's, and each screen's own, which leaves only that screen, only while it's on
+    // top, and never Home. A quick double tap on a back arrow emptied the history: the app crashed (Play's closed test).
+    val back: () -> Unit = { leave(backStack, null) }
+    val backFrom: (NavKey) -> () -> Unit = { key -> { leave(backStack, key) } }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val openRemote: () -> Unit = { if (backStack.lastOrNull() != RemoteControlKey) backStack.add(RemoteControlKey) }
@@ -140,13 +143,15 @@ private fun SignedIn() {
             backStack.add(LiveKey(uuid, radio))
         }
     }
-    val itemNav = ItemNav(
-        open = { id -> backStack.add(ItemKey(id)) },
-        play = play,
-        person = { name, fromItem -> backStack.add(PersonKey(name, fromItem)) },
-        back = back,
-        remote = openRemote,
-    )
+    val itemNav: (NavKey) -> ItemNav = { key ->
+        ItemNav(
+            open = { id -> backStack.add(ItemKey(id)) },
+            play = play,
+            person = { name, fromItem -> backStack.add(PersonKey(name, fromItem)) },
+            back = backFrom(key),
+            remote = openRemote,
+        )
+    }
 
     // A phone's commands for this device (the phone remote, when it may be controlled): a play opens the player
     // (instead of one that's open); Stop leaves it; the rest go to the player on screen.
@@ -207,31 +212,31 @@ private fun SignedIn() {
                         ),
                     )
                 }
-                entry<LibraryKey> { key -> LibraryScreen(key.id, key.name, onOpenItem = { backStack.add(ItemKey(it.id)) }, onBack = back) }
-                entry<ItemKey> { key -> ItemScreen(key.id, itemNav) }
-                entry<SearchKey> { key -> SearchScreen(key.query, onOpenItem = { backStack.add(ItemKey(it.id)) }, onBack = back) }
-                entry<PersonKey> { key -> PersonScreen(key.name, key.fromItem, onOpenItem = { backStack.add(ItemKey(it.id)) }, onBack = back) }
-                entry<GuideKey> { key -> GuideScreen(key.radio, onPlay = { watch(it.uuid, it.radio) }, onBack = back) }
-                entry<LiveKey> { key -> LivePlayerScreen(key.channel, key.radio, onBack = back) }
-                entry<SettingsKey> { SettingsScreen(onBack = back, onLicences = { backStack.add(LicencesKey) }, onPairTv = { backStack.add(PairTvKey()) }) }
-                entry<PairTvKey> { key -> PairTvScreen(key.link, onBack = back) }
-                entry<LicencesKey> { LicencesScreen(onBack = back) }
-                entry<DownloadsKey> { DownloadsScreen(onPlay = { id -> backStack.add(PlayerKey(id)) }, onBack = back) }
-                entry<RequestsKey> { RequestsScreen(onOpenItem = { id -> backStack.add(ItemKey(id)) }, onBack = back) }
-                entry<RecordingsKey> { RecordingsScreen(onOpenShow = { key, title, everyone -> backStack.add(RecordingShowKey(key, title, everyone)) }, onBack = back) }
+                entry<LibraryKey> { key -> LibraryScreen(key.id, key.name, onOpenItem = { backStack.add(ItemKey(it.id)) }, onBack = backFrom(key)) }
+                entry<ItemKey> { key -> ItemScreen(key.id, itemNav(key)) }
+                entry<SearchKey> { key -> SearchScreen(key.query, onOpenItem = { backStack.add(ItemKey(it.id)) }, onBack = backFrom(key)) }
+                entry<PersonKey> { key -> PersonScreen(key.name, key.fromItem, onOpenItem = { backStack.add(ItemKey(it.id)) }, onBack = backFrom(key)) }
+                entry<GuideKey> { key -> GuideScreen(key.radio, onPlay = { watch(it.uuid, it.radio) }, onBack = backFrom(key)) }
+                entry<LiveKey> { key -> LivePlayerScreen(key.channel, key.radio, onBack = backFrom(key)) }
+                entry<SettingsKey> { SettingsScreen(onBack = backFrom(SettingsKey), onLicences = { backStack.add(LicencesKey) }, onPairTv = { backStack.add(PairTvKey()) }) }
+                entry<PairTvKey> { key -> PairTvScreen(key.link, onBack = backFrom(key)) }
+                entry<LicencesKey> { LicencesScreen(onBack = backFrom(LicencesKey)) }
+                entry<DownloadsKey> { DownloadsScreen(onPlay = { id -> backStack.add(PlayerKey(id)) }, onBack = backFrom(DownloadsKey)) }
+                entry<RequestsKey> { RequestsScreen(onOpenItem = { id -> backStack.add(ItemKey(id)) }, onBack = backFrom(RequestsKey)) }
+                entry<RecordingsKey> { RecordingsScreen(onOpenShow = { key, title, everyone -> backStack.add(RecordingShowKey(key, title, everyone)) }, onBack = backFrom(RecordingsKey)) }
                 entry<RecordingShowKey> { key ->
-                    RecordingShowScreen(key.key, key.title, key.everyone, onOpenSeries = { season -> backStack.add(RecordingSeriesKey(key.key, key.title, season, key.everyone)) }, onBack = back)
+                    RecordingShowScreen(key.key, key.title, key.everyone, onOpenSeries = { season -> backStack.add(RecordingSeriesKey(key.key, key.title, season, key.everyone)) }, onBack = backFrom(key))
                 }
-                entry<RecordingSeriesKey> { key -> RecordingSeriesScreen(key.key, key.title, key.season, key.everyone, onBack = back) }
+                entry<RecordingSeriesKey> { key -> RecordingSeriesScreen(key.key, key.title, key.season, key.everyone, onBack = backFrom(key)) }
                 entry<PlayerKey> { key ->
-                    PlayerScreen(key.itemId, key.startAt, onBack = back, onCast = { id, at ->
+                    PlayerScreen(key.itemId, key.startAt, onBack = backFrom(key), onCast = { id, at ->
                         // Handed over to another device: it carries on there from here.
-                        backStack.removeAt(backStack.lastIndex)
+                        leave(backStack, key)
                         c.remote.play(id, at)
                         openRemote()
                     })
                 }
-                entry<RemoteControlKey> { RemoteControlScreen(onBack = back) }
+                entry<RemoteControlKey> { RemoteControlScreen(onBack = backFrom(RemoteControlKey)) }
             },
         )
         // While the phone plays on another device: what's playing there, along the bottom (not over a player).

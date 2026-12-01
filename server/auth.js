@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { get, run, all, parseJson } from './db.js';
+import { get, run, all, parseJson, tx } from './db.js';
 import { getSetting } from './settings.js';
 import { tunnelClientAddress } from './remote/tunnel-identity.js';
 
@@ -31,6 +31,23 @@ export function validatePassword(password) {
   if (typeof password !== 'string' || password.length < 8) return 'Password must be at least 8 characters.';
   if (password.length > 256) return 'Password is too long.';
   return null;
+}
+
+/**
+ * Sets an account's password (the server's reset-password command, server/cli/reset-password.js). [signOut]: also ends
+ * every session it has, so each device signs in again (their app tunnel keys go at the tunnel's next clean-up). Throws
+ * on a password that isn't allowed. Resolves how many sessions ended.
+ */
+export async function setPassword(userId, password, { signOut = false } = {}) {
+  const err = validatePassword(password);
+  if (err) throw new Error(err);
+  const hash = await hashPassword(password);
+  let ended = 0;
+  tx(() => {
+    run('UPDATE users SET password_hash = ? WHERE id = ?', hash, userId);
+    if (signOut) ended = run('DELETE FROM sessions WHERE user_id = ?', userId).changes;
+  });
+  return ended;
 }
 
 export function validateUsername(username) {

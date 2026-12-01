@@ -180,3 +180,24 @@ test('two files of one episode are not compared with each other (by their number
   const foundShort = await showMarkers(short);
   for (const ep of short) assert.ok(foundShort.get(ep.id).intro, `short episode ${ep.id} has its intro`);
 });
+
+test('a 13 s intro is kept (a short logo or theme); 13 s shared near the end is not taken for the credits', async () => {
+  // Seen on a real library: a studio's 15 s logo and a sitcom's theme measured just under 15 s, and a 14 s jingle late
+  // in a sketch show's episodes would have brought Up next minutes early as "credits".
+  const SHORT = noise(items(13), 1013);
+  const STING = noise(items(13), 1014);
+  const eps = [2, 30, 61.5, 9].map((introAt, k) => ({
+    id: k + 1, seasonNumber: 1, episodeNumber: k + 1, order: k, duration: 1300, chapters: [], introAt,
+    head: { start: 0, items: episode(items(200), 500 + k, [{ at: items(introAt), values: blur(SHORT, k + 1) }]) },
+    tail: { start: 940, items: episode(items(365), 600 + k, [{ at: items(1300 - 20 - 940), values: blur(STING, k + 1) }]) },
+  }));
+  const found = await showMarkers(eps);
+  for (const ep of eps) {
+    const { intro, credits } = found.get(ep.id);
+    const expect = runSeconds([items(ep.introAt), items(ep.introAt) + SHORT.length - 1], 0);
+    assert.ok(intro && Math.abs(intro.end - expect.end) < 0.5, `episode ${ep.id}'s intro ${JSON.stringify(intro)}`);
+    assert.equal(credits, undefined, `episode ${ep.id}: 13 s isn't credits`);
+  }
+  assert.equal(introRule({ start: 30, end: 41 }), null, 'under 12 s');
+  assert.ok(introRule({ start: 30, end: 43 }));
+});

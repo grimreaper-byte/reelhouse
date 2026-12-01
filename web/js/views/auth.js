@@ -56,6 +56,14 @@ export async function loginView(ctx) {
           await afterSignIn(next === '/login' ? '/' : next);
         },
       }),
+      // Nothing here resets a password over the network: an admin does it, and the admin's own from the server.
+      h('details.forgot',
+        h('summary', 'Forgot your password?'),
+        h('p', 'Ask the person who runs this server: an admin can set a new one in Settings → Users.'),
+        h('p', 'If that’s you, set it from the server itself. In the Reelhouse container’s console (in Portainer: the '
+          + 'container → Console):', h('code.cmd', 'reset-password'), 'or from the server’s own terminal:',
+        h('code.cmd', 'docker exec -it reelhouse reset-password'), 'Without Docker, in the Reelhouse folder:',
+        h('code.cmd', 'npm run reset-password'))),
     ),
   );
 }
