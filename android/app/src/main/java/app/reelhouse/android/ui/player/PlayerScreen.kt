@@ -63,7 +63,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -186,10 +191,22 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
         // stays open when the controls fade.
         val targets by c.remote.targets.collectAsState()
         var casting by remember { mutableStateOf(false) }
+        // Down from the top bar on a TV, back onto the player's controls by hand: their view fills the whole screen, the
+        // bar's place included, so Compose finds nothing below the bar and keepFocus held the focus there (paused, the
+        // controls never go away, so there was no way down but Back). The error's buttons and Up next are Compose's,
+        // found as usual.
+        val toControls: () -> Boolean = {
+            val v = view
+            remote && v != null && ui.error == null && ui.upNext == null && (
+                (v.isControllerFullyVisible && v.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus() == true) ||
+                    v.requestFocus()
+                )
+        }
         AnimatedVisibility(controls || ui.error != null || ui.loading, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             TopBar(
                 ui, vm.qualityLabel(), onBack = onBack, onMenu = { menu = it },
                 onCast = if (!remote && targets.isNotEmpty() && ui.item != null) ({ casting = true }) else null,
+                onDown = toControls,
             )
         }
         if (casting) {
@@ -309,10 +326,18 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
 }
 
 @Composable
-private fun TopBar(ui: PlayerViewModel.Ui, qualityLabel: String?, onBack: () -> Unit, onMenu: (Menu) -> Unit, onCast: (() -> Unit)? = null) {
+private fun TopBar(
+    ui: PlayerViewModel.Ui,
+    qualityLabel: String?,
+    onBack: () -> Unit,
+    onMenu: (Menu) -> Unit,
+    onCast: (() -> Unit)? = null,
+    onDown: () -> Boolean = { false },
+) {
     val item = ui.item
     Row(
         Modifier.fillMaxWidth()
+            .onKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && onDown() }
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
             .safeDrawingPadding()
             .padding(horizontal = 4.dp, vertical = 4.dp),

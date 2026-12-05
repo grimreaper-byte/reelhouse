@@ -69,6 +69,20 @@ test('what others watched lately, one card per movie or show, newest first, with
   assert.ok(!titles(list).includes('Just Started'), 'under 30 s in');
 });
 
+test('who comes with their picture, for the faces under the cover (as on Requests)', () => {
+  run('UPDATE users SET avatar_at = 1700000000000 WHERE id = 4'); // jo has a picture, alex hasn't
+  try {
+    const heat = watchedByOthers(loadUser(1), [1, 2, 3]).find((i) => i.title === 'Heat');
+    assert.deepEqual(heat.watchedByUsers, [
+      { id: 4, username: 'jo', avatar: '/api/users/4/avatar?v=1700000000000' },
+      { id: 3, username: 'alex', avatar: null },
+    ]);
+    assert.deepEqual(heat.watchedBy, ['jo', 'alex'], 'the names alone too, for Kodi and older apps');
+  } finally {
+    run('UPDATE users SET avatar_at = NULL WHERE id = 4');
+  }
+});
+
 test('only titles in the viewer\'s libraries, and never their own viewing', () => {
   const sam = loadUser(2);
   const list = watchedByOthers(sam, [1, 2]);

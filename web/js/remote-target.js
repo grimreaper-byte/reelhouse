@@ -8,6 +8,7 @@
 import { api } from './api.js';
 import { navigate } from './router.js';
 import { toast } from './components.js';
+import { isPlayerPage, closeDocked } from './player-dock.js';
 
 const KEY = 'reelhouse.remoteTarget';
 const SHARED_KEY = 'reelhouse.remoteShared';
@@ -113,11 +114,15 @@ const PROBLEMS = {
 };
 
 const isLive = (p) => !!p?.channel;
-const playerPage = () => /^\/(play|livetv\/watch|radio\/listen)\//.test(location.pathname);
 
-/** Opens [url] for a play from the phone: over a player that's open, in its place (stacked, Back or Stop would go back to it, and it would play again). */
+/**
+ * Opens [url] for a play from the phone: over a player that's open, in its place (stacked, Back or Stop would go back
+ * to it, and it would play again). The player there now stops first (full screen, or in the bar at the bottom of the
+ * page), so the phone's film or channel starts afresh where the phone says, even when it's the same one.
+ */
 function openPlayer(url) {
-  navigate(url, playerPage() ? { replace: true, state: { internal: history.state?.internal } } : {});
+  closeDocked();
+  navigate(url, isPlayerPage(location.pathname) ? { replace: true, state: { internal: history.state?.internal } } : {});
 }
 
 /** A play from the phone: a film or episode ({ itemId, start }) or a channel ({ channel, radio, zap }). */

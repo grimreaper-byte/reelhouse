@@ -90,9 +90,10 @@ export function playUrl(item) {
 
 /**
  * A portrait poster card for grids and rows; an episode's poster is its season's or show's, under the show's name.
- * The card opens the item's page; its play button plays (or resumes) it.
+ * The card opens the item's page; its play button plays (or resumes) it. [byline] goes between the title and the
+ * line under it (who watched it, with their pictures).
  */
-export function posterCard(item, { title, subtitle, width = 160 } = {}) {
+export function posterCard(item, { title, subtitle, byline, width = 160 } = {}) {
   const imgSrc = item.images.poster || (item.type === 'movie' ? item.images.thumb : null);
   const playable = item.type === 'movie' || item.type === 'episode';
   const card = h('a.card', { href: `/item/${item.id}`, title: item.title },
@@ -110,6 +111,7 @@ export function posterCard(item, { title, subtitle, width = 160 } = {}) {
       canMarkWatched(item) && watchToggle(item),
     ),
     h('div.card-title', title ?? (item.type === 'episode' && item.show ? item.show.title : item.title)),
+    byline,
     h('div.card-sub', subtitle ?? defaultSubtitle(item)),
   );
   return card;
@@ -191,11 +193,12 @@ export function scrollButtons(scroller) {
 
 /**
  * A titled, horizontally scrolling row of cards.
- * subtitle(item) overrides the line under each poster; lead is shown before the title (e.g. an avatar).
+ * subtitle(item) overrides the line under each poster, and byline(item) goes above it; lead is shown before the
+ * title (e.g. an avatar).
  */
-export function hubRow({ title, href, items, style = 'poster', subtitle, lead }) {
-  const scroller = h('div.hub-scroller', { 'data-scroll-key': title }, items.map((it) => (subtitle && style !== 'landscape'
-    ? posterCard(it, { subtitle: subtitle(it) })
+export function hubRow({ title, href, items, style = 'poster', subtitle, byline, lead }) {
+  const scroller = h('div.hub-scroller', { 'data-scroll-key': title }, items.map((it) => ((subtitle || byline) && style !== 'landscape'
+    ? posterCard(it, { subtitle: subtitle?.(it), byline: byline?.(it) })
     : hubCard(it, style))));
   return h('section.hub',
     h('div.hub-head', lead, h('h2', title), href && h('a.more', { href }, 'See all'), scrollButtons(scroller)),

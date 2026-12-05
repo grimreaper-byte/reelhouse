@@ -185,8 +185,12 @@ data class Item(
     val role: String? = null,
     /** On a person's page: they directed it. */
     val directed: Boolean = false,
-    /** In Home's "Watched by Others" row: who (most recent first) and when (ms since 1970). */
+    /**
+     * In Home's "Watched by Others" row: who (most recent first) and when (ms since 1970). Who with their pictures in
+     * [watchedByUsers] (server 0.29.0 on); [watchedBy] has the names alone.
+     */
     val watchedBy: List<String> = emptyList(),
+    val watchedByUsers: List<User> = emptyList(),
     val watchedAt: Long? = null,
 ) {
     /** 0..1 of the way through, for a progress bar; 0 when unstarted or finished. */

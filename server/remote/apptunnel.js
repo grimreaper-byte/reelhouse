@@ -159,7 +159,12 @@ export const syncPeers = pushPeers;
 export function startAppTunnel(port) {
   httpPort = Number(port);
   if (!cleanupTimer) {
-    cleanupTimer = setInterval(cleanupPeers, CLEANUP_EVERY);
+    // Every minute: old keys go, and the devices' handshake times are asked for, so each one's last connection is
+    // stored even when nobody opens Settings (notePeerStatus).
+    cleanupTimer = setInterval(() => {
+      cleanupPeers();
+      if (running) send({ op: 'status' });
+    }, CLEANUP_EVERY);
     cleanupTimer.unref();
     settingsEvents.on('change', (changed) => {
       if ('port' in changed) httpPort = Number(getSetting('port'));
@@ -260,7 +265,7 @@ function applyNow() {
       restarts = 0;
       log.info(`App tunnel listening on UDP port ${msg.listenPort} (Reelhouse is at http://${address} inside it)`);
     } else if (msg.event === 'status') {
-      peerStatus = new Map(msg.peers.map((p) => [p.publicKey, p]));
+      notePeerStatus(msg.peers);
       for (const resolve of statusWaiters.splice(0)) resolve();
     } else if (msg.event === 'error') {
       lastError = msg.message;
@@ -293,11 +298,31 @@ export async function refreshTunnelStatus() {
   await Promise.race([done, new Promise((r) => setTimeout(r, 1000))]);
 }
 
+/**
+ * What the helper says about its devices ({ publicKey, endpoint, lastHandshake (s), rxBytes, txBytes }): kept for the
+ * pages, and each device's last handshake stored too, so it outlives a restart (the helper only knows them since it
+ * started). Only a newer time is written.
+ */
+function notePeerStatus(peers) {
+  peerStatus = new Map(peers.map((p) => [p.publicKey, p]));
+  for (const p of peers) {
+    const at = Math.round((p.lastHandshake || 0) * 1000);
+    if (at > 0) {
+      run('UPDATE tunnel_peers SET last_handshake_at = ? WHERE public_key = ? AND (last_handshake_at IS NULL OR last_handshake_at < ?)', at, p.publicKey, at);
+    }
+  }
+}
+
+/** A device's last handshake (ms): what the helper says now, else the one stored; null when it never connected. */
+const lastHandshakeOf = (p) => Math.max((peerStatus.get(p.public_key)?.lastHandshake || 0) * 1000, p.last_handshake_at || 0) || null;
+
 export async function appTunnelStatus() {
   await refreshTunnelStatus();
   const cfg = getSetting('appTunnel');
+  // By person, then by device name.
   const peers = all(
-    `SELECT p.*, u.username FROM tunnel_peers p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC`,
+    `SELECT p.*, u.username FROM tunnel_peers p JOIN users u ON u.id = p.user_id
+     ORDER BY u.username COLLATE NOCASE, p.name COLLATE NOCASE, p.created_at`,
   ).map((p) => ({
     id: p.id,
     name: p.name,
@@ -305,7 +330,7 @@ export async function appTunnelStatus() {
     address: p.address,
     createdAt: p.created_at,
     pending: p.pending_until != null,
-    lastHandshake: (peerStatus.get(p.public_key)?.lastHandshake || 0) * 1000 || null,
+    lastHandshake: lastHandshakeOf(p),
     rxBytes: peerStatus.get(p.public_key)?.rxBytes || 0,
     txBytes: peerStatus.get(p.public_key)?.txBytes || 0,
   }));
@@ -337,14 +362,16 @@ export function peerEndpoint(address) {
   return m ? m[1] : null;
 }
 
-/** For tests: what the helper last said about its devices ([{ publicKey, endpoint, lastHandshake, … }]). */
+/**
+ * For tests: what the helper says about its devices ([{ publicKey, endpoint, lastHandshake, … }]), as if it had just
+ * said it ([] = a restart: nothing known since).
+ */
 export function setPeerStatusForTests(peers) {
-  peerStatus = new Map(peers.map((p) => [p.publicKey, p]));
+  notePeerStatus(peers);
 }
 
-/** Last handshake (ms) of a device key, for the devices list. */
+/** Last handshake (ms) of a device key, for the devices list (stored, so known after a restart too). */
 export function peerLastHandshake(id) {
-  const p = get('SELECT public_key FROM tunnel_peers WHERE id = ?', id);
-  const s = p && peerStatus.get(p.public_key);
-  return s?.lastHandshake ? s.lastHandshake * 1000 : null;
+  const p = get('SELECT public_key, last_handshake_at FROM tunnel_peers WHERE id = ?', id);
+  return p ? lastHandshakeOf(p) : null;
 }

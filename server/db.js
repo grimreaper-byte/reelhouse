@@ -297,6 +297,11 @@ const MIGRATIONS = [
     computed_at INTEGER NOT NULL
   );
   `,
+  // v23: when each app tunnel device last connected (its last WireGuard handshake, ms), kept so Settings → Remote access
+  // still knows after a restart (the tunnel helper only knows since it started).
+  `
+  ALTER TABLE tunnel_peers ADD COLUMN last_handshake_at INTEGER;
+  `,
 ];
 
 export function openDb(file = path.join(DATA_DIR, 'reelhouse.db')) {

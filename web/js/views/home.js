@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { hubRow, emptyState } from '../components.js';
 import { isAdmin } from '../state.js';
 import { liveRefresh } from '../live.js';
+import { avatarContent } from '../avatar.js';
 
 export async function homeView(ctx) {
   liveRefresh('all');
@@ -40,15 +41,26 @@ export async function homeView(ctx) {
       href: hub.libraryId ? `/library/${hub.libraryId}?sort=added&order=desc` : null,
       items: hub.items,
       style: hub.style,
-      subtitle: hub.id === 'others' ? watchedByLine : undefined,
+      byline: hub.id === 'others' ? watchedByFaces : undefined,
+      subtitle: hub.id === 'others' ? (item) => (item.watchedAt ? timeAgo(item.watchedAt) : '') : undefined,
     }));
   }
   return page;
 }
 
-/** "sam · 2 days ago", "sam and jo · …", "sam and 2 others · …" under a "Watched by Others" card. */
-export function watchedByLine(item) {
-  const people = item.watchedBy || [];
-  const who = people.length > 2 ? `${people[0]} and ${people.length - 1} others` : people.join(' and ');
-  return [who, item.watchedAt && timeAgo(item.watchedAt)].filter(Boolean).join(' · ');
+const MAX_FACES = 3;
+
+/**
+ * Who watched a "Watched by Others" card, as Requests shows who asked: their pictures (overlapping when there are
+ * several), then "sam", "sam and jo" or "sam and 2 others"; every name when pointed at. The time goes on the line under.
+ */
+export function watchedByFaces(item) {
+  // A server before 0.29.0 sends the names alone: their first letters then.
+  const people = item.watchedByUsers || (item.watchedBy || []).map((username) => ({ username }));
+  if (!people.length) return null;
+  const names = people.map((p) => p.username);
+  const who = names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(' and ');
+  return h('div.request-by', { title: names.join(', ') },
+    h('span.faces', people.slice(0, MAX_FACES).map((p) => h('span.avatar.avatar-xs', avatarContent(p)))),
+    h('span', who));
 }

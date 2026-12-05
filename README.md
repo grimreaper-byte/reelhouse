@@ -19,11 +19,13 @@ Everything runs on your own computer: no cloud accounts, no subscriptions, no pa
 - Click anyone in a cast for their page: a short biography, what of theirs is on your server, and the movies of
   theirs you don't have (from TMDB)
 - Admins can pick each title's poster and background from TMDB's artwork or their own image files
-- Streams to any modern browser on your phone, tablet, laptop or TV
+- Streams to any modern browser on your phone, tablet, laptop or TV; there, Back shrinks the player into a bar at the
+  bottom of the page, so a film, an episode, a TV channel or a radio station keeps playing while you browse
 - Converts on the fly (with your GPU if you have one) when a device can't play a file as-is
 - Multiple users, each with their own watch history, "Continue Watching" and library access, and a "Watched by
-  Others" row on Home with what everyone else has been watching (anyone can keep theirs private), and a picture
-  of their choosing for their account (checked before it's kept)
+  Others" row on Home with what everyone else has been watching, showing who by their pictures and names as
+  Requests does (anyone can keep theirs private), and a picture of their choosing for their account (checked before
+  it's kept)
 - Admins choose how many devices each person can play on at once (2 unless they choose otherwise, or no limit)
 - **[Content ratings](#content-ratings)** for accounts, a child's say: an admin limits what someone sees and plays to
   a rating such as PG or 12A, everywhere (ratings come from TMDB, so check them)
@@ -301,6 +303,9 @@ and only Reelhouse can be reached through it (not the rest of the machine).
    app 0.14.0). The phone makes a pairing for its own account and sends it to the TV over the home network,
    encrypted with a key only the TV's screen shows; the phone has to be on the same Wi-Fi as the TV.
 
+The paired devices are listed under the tunnel's settings in order of person, each with when it last connected (a
+date and time, or "connected now"). Since 0.29.0 that's remembered when Reelhouse restarts.
+
 The Docker image includes the tunnel; on a Windows or Linux install, build it first
 ([tunnel/README.md](tunnel/README.md)). The app itself is in [android/](android/README.md). It pairs, browses,
 searches, updates live, plays (directly or converted, with resume and the next episode) and downloads for offline
@@ -476,7 +481,8 @@ Play.
 The control bar shows what's playing and the time on the left, the playback buttons in the middle (previous episode,
 previous chapter, back 10 s, play/pause, forward 30 s, next chapter, next episode, stop) and the other tools on the
 right. On phones it becomes two rows. The ■ stop button goes back to the title's page; your position is saved, so
-**Resume** carries on from there.
+**Resume** carries on from there. Going back (⌄, `Esc`) keeps it playing in a bar at the bottom of the page instead
+(see below).
 
 Films with chapters in the file (common in MKVs) show their chapters as marks on the seek bar, and two chapter buttons
 (since 0.10.0): « goes back to the start of the chapter playing, or to the one before if it began under 3 seconds
@@ -489,7 +495,16 @@ screen. iPhones and iPads only allow volume from the side buttons, so there the 
 
 Keyboard: `Space`/`K` play/pause · `X` stop · `←`/`→` 10s/30s · `↑`/`↓` volume · `F` fullscreen · `M` mute ·
 `C` subtitles · `G`/`H` subtitles 50 ms earlier/later · `P`/`N` previous/next episode · `Page Up`/`Page Down`
-previous/next chapter · `S` Skip intro (or Skip credits) while it shows · `Esc` back.
+previous/next chapter · `S` Skip intro (or Skip credits) while it shows · `Esc` minimise.
+
+**Keep watching while you browse (web, since 0.29.0):** the ⌄ in the player's top corner, `Esc` or the browser's Back
+button shrinks the player into a bar at the bottom of the page, and it carries on playing while you look around
+Reelhouse. The bar shows the picture, what's playing (a link to its page), how far in it is (click the line along its
+top to go somewhere else), and play/pause, back 10 s, forward 30 s, the next episode and mute. ▲ or a click on the
+picture makes it full screen again, just where it is, and ✕ stops it. Skip intro and Up next carry on in the bar: the
+next episode plays there. Live TV and radio shrink the same way, with channel up and down in the bar. One thing plays
+at a time: playing something else stops what's in the bar. While it's in the bar, the keys are the page's again
+(the arrows and `Space` scroll); a keyboard's media keys still work.
 
 Season pages can show episodes as a detailed list or as a grid of episode stills; use the toggle next to the season
 tabs.

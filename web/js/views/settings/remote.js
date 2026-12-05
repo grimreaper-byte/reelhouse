@@ -1,4 +1,4 @@
-import { h, icon, timeAgo, formatDate, formatBytes } from '../../dom.js';
+import { h, icon, timeAgo, formatDate, formatDateTime, formatBytes } from '../../dom.js';
 import { api } from '../../api.js';
 import { modal, toast, toastError, confirmDialog, statusPill, copyText } from '../../components.js';
 import { render } from '../../router.js';
@@ -269,9 +269,13 @@ function appTunnelPanel(s, st) {
     render();
   }, { primary: true });
 
+  // When each device last connected: kept by the server, so it's still known after a restart. WireGuard shakes hands
+  // every 2 minutes while a device uses the tunnel, so one in the last 3 minutes means it's connected now.
   const peerLine = (p) => {
     if (p.pending) return `${p.address} · waiting for its pairing code to be used`;
-    const seen = p.lastHandshake ? `connected ${timeAgo(p.lastHandshake)}` : 'not connected since Reelhouse started';
+    const seen = !p.lastHandshake ? 'no connection seen yet'
+      : Date.now() - p.lastHandshake < 3 * 60 * 1000 ? 'connected now'
+        : `last connected ${formatDateTime(p.lastHandshake)}`;
     return `${p.user} · ${p.address} · ${seen}${p.rxBytes || p.txBytes ? ` · ${formatBytes(p.txBytes)} sent` : ''}`;
   };
   const devices = h('div.list', t.peers.map((p) => h('div.list-row',

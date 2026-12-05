@@ -17,7 +17,7 @@ const { hashPassword } = await import('../server/auth.js');
 const { createApp } = await import('../server/app.js');
 const { updateSettings } = await import('../server/settings.js');
 const { setTunnelSecret } = await import('../server/remote/tunnel-identity.js');
-const { cleanupPeers, startAppTunnel, stopAppTunnel, helperPath } = await import('../server/remote/apptunnel.js');
+const { cleanupPeers, startAppTunnel, stopAppTunnel, helperPath, setPeerStatusForTests } = await import('../server/remote/apptunnel.js');
 const { ROOT_DIR } = await import('../server/lib/paths.js');
 const { LOGOUT_KEY_GRACE_MS } = await import('../server/routes/auth.js');
 const { recentLogs } = await import('../server/lib/log.js');
@@ -166,6 +166,46 @@ test('an app signing out keeps its tunnel key just long enough for the answer to
   assert.equal(get('SELECT COUNT(*) AS n FROM tunnel_peers WHERE address = ?', address).n, 1, 'the key, a moment later');
   await new Promise((r) => setTimeout(r, LOGOUT_KEY_GRACE_MS + 300));
   assert.equal(get('SELECT COUNT(*) AS n FROM tunnel_peers WHERE address = ?', address).n, 0);
+});
+
+test('Remote access lists the paired devices by person, with when each last connected, kept over a restart', async () => {
+  updateSettings({ appTunnel: { enabled: true } });
+  const kid = await kidToken();
+  // Dave's phone first, then the kid's tablet: newest first would put the kid's on top.
+  const pair = async (token, device) => {
+    const { data } = await call('POST', '/api/me/pairings', { token });
+    const paired = await call('POST', '/api/auth/pair', { body: { code: data.code, device } });
+    const { address } = payloadOf(data.link).tunnel;
+    return { token: paired.data.token, key: get('SELECT public_key FROM tunnel_peers WHERE address = ?', address).public_key };
+  };
+  const phone = await pair(adminToken, 'Dave phone');
+  const tablet = await pair(kid, 'Kid tablet');
+  const seen = Date.now() - 2 * 86400 * 1000; // two days ago
+  const peersNow = async () => (await call('GET', '/api/remote/status', { token: adminToken })).data.appTunnel.peers
+    .filter((p) => ['Dave phone', 'Kid tablet'].includes(p.name));
+
+  setPeerStatusForTests([{ publicKey: tablet.key, lastHandshake: seen / 1000 }, { publicKey: phone.key, lastHandshake: 0 }]);
+  let peers = await peersNow();
+  assert.deepEqual(peers.map((p) => [p.user, p.name]), [['dave', 'Dave phone'], ['kid', 'Kid tablet']], 'by person');
+  assert.equal(peers[1].lastHandshake, seen);
+  assert.equal(peers[0].lastHandshake, null, 'never connected');
+
+  // Reelhouse restarts: the helper knows nothing yet, the time is still there.
+  setPeerStatusForTests([]);
+  peers = await peersNow();
+  assert.equal(peers[1].lastHandshake, seen);
+  const device = (await call('GET', '/api/me/devices', { token: kid })).data.devices.find((d) => d.name === 'Kid tablet');
+  assert.equal(device.tunnelHandshakeAt, seen, 'on Your account → Apps and devices too');
+
+  // An older time from the helper never replaces a newer one stored.
+  setPeerStatusForTests([{ publicKey: tablet.key, lastHandshake: seen / 1000 - 600 }]);
+  assert.equal(get('SELECT last_handshake_at FROM tunnel_peers WHERE public_key = ?', tablet.key).last_handshake_at, seen);
+  setPeerStatusForTests([]);
+
+  for (const [token, name] of [[adminToken, 'Dave phone'], [kid, 'Kid tablet']]) {
+    const d = (await call('GET', '/api/me/devices', { token })).data.devices.find((x) => x.name === name);
+    assert.equal((await call('DELETE', `/api/me/devices/${d.id}`, { token })).status, 200);
+  }
 });
 
 test('at home the app can pair with its own key, so its private key never leaves the phone', async () => {

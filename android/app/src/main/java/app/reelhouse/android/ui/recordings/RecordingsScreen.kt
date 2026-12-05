@@ -1,7 +1,6 @@
 package app.reelhouse.android.ui.recordings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -88,6 +87,7 @@ import app.reelhouse.android.ui.common.errorText
 import app.reelhouse.android.ui.common.refreshOnServerEvents
 import app.reelhouse.android.ui.common.remoteFocus
 import app.reelhouse.android.ui.components.AvatarCircle
+import app.reelhouse.android.ui.components.PeopleLine
 import app.reelhouse.android.ui.components.FilterChip
 import app.reelhouse.android.ui.components.RemoteImage
 import app.reelhouse.android.ui.components.statusRowBar
@@ -120,7 +120,6 @@ import kotlinx.coroutines.launch
 // those (the top bar has no room for it on a phone). Read again every minute while it's shown.
 
 internal const val REFRESH_MS = 60_000L
-private const val MAX_FACES = 3 // pictures on a cover's line of who set it (their names all follow)
 private val PosterShape = RoundedCornerShape(6.dp)
 private val PosterWidth = 240.dp
 
@@ -487,24 +486,11 @@ internal fun BoxScope.StateTag(text: String, background: Color, textColour: Colo
 
 /** Who set these recordings, as under a request's poster: their pictures and names; says so when nobody here did. */
 @Composable
-internal fun OwnerLine(recs: List<Recording>) = PeopleLine(recordingOwners(recs))
+internal fun OwnerLine(recs: List<Recording>) = OwnersLine(recordingOwners(recs))
 
-/** The pictures and names of who set something; says so when nobody here did. */
+/** The pictures and names of who set something (components/PeopleLine.kt); says so when nobody here did. */
 @Composable
-internal fun PeopleLine(people: List<User>) {
-    if (people.isEmpty()) {
-        Text("Not set through Reelhouse", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint, modifier = Modifier.padding(top = 4.dp))
-        return
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        // Overlapping when there are several, each ringed in the page's colour.
-        Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-            people.take(MAX_FACES).forEach { AvatarCircle(it, 18, Modifier.border(1.dp, Palette.Background, CircleShape)) }
-        }
-        Spacer(Modifier.width(6.dp))
-        Text(people.joinToString(", ") { it.username }, style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
+internal fun OwnersLine(people: List<User>) = PeopleLine(people, nobody = "Not set through Reelhouse")
 
 /** A show's or a series' cover: its poster, REC while recording, the count of recorded ones, the corner button, who set what's in it. */
 @Composable
@@ -542,6 +528,6 @@ internal fun CoverCard(
         Text(line, style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         line2?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         owners?.let { OwnerLine(it) }
-        people?.let { PeopleLine(it) }
+        people?.let { OwnersLine(it) }
     }
 }

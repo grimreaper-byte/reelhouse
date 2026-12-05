@@ -6,13 +6,15 @@
 import { h, icon, clear, setChildren } from '../dom.js';
 import { api } from '../api.js';
 import { browserCaps, VOLUME_SETTABLE } from '../caps.js';
-import { back } from '../router.js';
+import { back, navigate } from '../router.js';
 import { preferredQuality, savePreferredQuality, getPrefs, setPrefs } from '../state.js';
 import { toast } from '../components.js';
 import { loadHls } from '../hls-loader.js';
 import { channelLogo } from './livetv.js';
 import { playerOpened, playerClosed, controlsChanged } from '../remote-target.js';
 import { toggleFullscreen, playerLeft } from '../fullscreen.js';
+import { adopt, released, dockedPlayer, miniChanged, onLeave } from '../player-dock.js';
+import { miniBar } from '../mini-bar.js';
 
 const REPORT_EVERY_MS = 10000;
 const HIDE_CONTROLS_MS = 3000;
@@ -20,19 +22,31 @@ const AT_LIVE_SECONDS = 10; // nearer the live edge than this counts as watching
 
 const timeOf = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+/**
+ * A channel's page. The player lives in the shell's dock (player-dock.js), not on the page, so leaving the page shrinks
+ * it into the bar at the bottom (left()), where it carries on while the viewer browses.
+ */
 export async function livePlayerView(ctx) {
+  // In the bar already (or this page drawn again): full screen, as it is.
+  const docked = dockedPlayer();
+  if (docked instanceof LivePlayer && docked.channel.uuid === ctx.params.channel) {
+    docked.maximise();
+    ctx.onCleanup(() => docked.left());
+    return h('div');
+  }
   const [{ channels }, { qualities }] = await Promise.all([
     api.get('/api/livetv/channels', { signal: ctx.signal }),
     api.get('/api/qualities', { signal: ctx.signal }),
   ]);
+  if (ctx.signal.aborted) return h('div');
   const channel = channels.find((c) => c.uuid === ctx.params.channel);
   if (!channel) {
     back(ctx.path.startsWith('/radio') ? '/radio' : '/livetv');
     return h('div');
   }
   const player = new LivePlayer({ channels, channel, qualities });
-  ctx.onCleanup(() => player.destroy());
-  return player.root;
+  ctx.onCleanup(() => player.left());
+  return h('div');
 }
 
 class LivePlayer {
@@ -48,9 +62,14 @@ class LivePlayer {
     this.startSeq = 0;
     this.destroyed = false;
     this.panel = null;
+    // In the bar at the bottom of the page (player-dock.js) rather than full screen.
+    this.mini = false;
+    // Stop was pressed: leaving the page stops the channel rather than shrinking it.
+    this.stopping = false;
     this.newStart();
     this.build();
     this.bind();
+    adopt(this); // onto the page; the player there before (the bar's) stops
     playerOpened(this);
     void this.start();
   }
@@ -95,12 +114,30 @@ class LivePlayer {
       ? h('button.pbtn.hide-sm.tv-only', { 'aria-label': 'Picture in picture', title: 'Picture in picture', onClick: () => this.togglePip() }, icon('pip', 22))
       : null;
 
+    // The bar at the bottom of the page it shrinks into: the picture is the video itself, or a radio station's logo.
+    this.miniPlayBtn = h('button.pbtn', { 'aria-label': 'Pause', title: 'Play/pause', onClick: () => this.togglePlay() }, icon('pause', 24));
+    this.miniMuteBtn = h('button.pbtn.mini-mute', { 'aria-label': 'Mute', title: 'Mute', onClick: () => this.toggleMute() }, icon(this.video.muted ? 'mute' : 'volume', 20));
+    this.miniLiveBtn = h('button.live-btn.mini-live', { title: 'Back to live', onClick: () => this.goLive() }, h('span.dot'), 'Live');
+    this.miniLogo = h('div.mini-logo');
+    this.miniBar = miniBar({
+      picture: this.miniLogo,
+      buttons: [
+        // ⏮ ⏭ rather than the full player's ⌄ ⌃: the bar's ⌃ is Full screen.
+        h('button.pbtn', { 'aria-label': 'Previous channel', title: 'Previous channel', onClick: () => this.zap(-1) }, icon('skipPrev', 20)),
+        this.miniPlayBtn,
+        h('button.pbtn', { 'aria-label': 'Next channel', title: 'Next channel', onClick: () => this.zap(1) }, icon('skipNext', 20)),
+      ],
+      tools: [this.miniLiveBtn, this.miniMuteBtn],
+      onExpand: () => this.expand(),
+      onClose: () => this.stop(),
+    });
+
     this.root = h('div.player.live-player',
       this.video,
       this.radioEl,
       this.centerEl,
       h('div.player-top',
-        h('button.pbtn', { 'aria-label': 'Back to the guide', title: 'Back (Esc)', onClick: () => back(this.home()) }, icon('arrowLeft', 24)),
+        h('button.pbtn', { 'aria-label': 'Minimise', title: 'Minimise (Esc)', onClick: () => this.exit() }, icon('chevronDown', 24)),
         this.titleEl,
       ),
       h('div.player-bottom',
@@ -121,6 +158,7 @@ class LivePlayer {
       ),
       this.panelEl,
       this.msgEl,
+      this.miniBar.el,
     );
     this.setRadio(this.radio);
     this.renderChannel();
@@ -130,6 +168,60 @@ class LivePlayer {
   /** Where Back goes: the guide this channel belongs to. */
   home() {
     return this.radio ? '/radio' : '/livetv';
+  }
+
+  /** This channel's page. */
+  page() {
+    return this.radio ? `/radio/listen/${this.channel.uuid}` : `/livetv/watch/${this.channel.uuid}`;
+  }
+
+  /** Leave the channel's page (← and Esc): it carries on in the bar at the bottom (left()). */
+  exit() {
+    back(this.home());
+  }
+
+  /** The channel stops here (Stop, or a stream that failed): the player goes, rather than into the bar. */
+  finish() {
+    this.stopping = true;
+    if (this.mini) this.destroy();
+    else this.exit(); // its page's cleanup stops it (left())
+  }
+
+  // ---------- full screen, or in the bar at the bottom of the page (player-dock.js) ----------
+
+  /** Its page was left: into the bar (Back, Esc), or stopped (Stop, or another player's page took its place). */
+  left() {
+    if (this.destroyed || this.mini) return;
+    if (location.pathname === this.page()) return; // the same page drawn again: it stays
+    if (onLeave(this, location.pathname) === 'stop') this.destroy();
+    else this.minimise();
+  }
+
+  /** Into the bar at the bottom of the page, playing on while the viewer browses. */
+  minimise() {
+    if (this.mini || this.destroyed) return;
+    this.mini = true;
+    if (this.panel) this.closePanel();
+    clearTimeout(this.idleTimer);
+    this.root.classList.remove('idle');
+    this.root.classList.add('mini');
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    miniChanged();
+  }
+
+  /** Full screen again (its page was opened: expand()). */
+  maximise() {
+    if (!this.mini || this.destroyed) return;
+    this.mini = false;
+    this.root.classList.remove('mini');
+    miniChanged();
+    this.renderNow(); // the tab's title
+    this.poke();
+  }
+
+  /** From the bar: back to its page, full screen. */
+  expand() {
+    navigate(this.page());
   }
 
   /** Radio: no picture, so the station's logo and programme fill the screen, and the controls stay. */
@@ -163,13 +255,17 @@ class LivePlayer {
     on(v, 'timeupdate', () => this.onTime());
     on(v, 'volumechange', () => {
       this.muteBtn.replaceChildren(icon(v.muted || v.volume === 0 ? 'mute' : 'volume', 22));
+      this.miniMuteBtn.replaceChildren(icon(v.muted || v.volume === 0 ? 'mute' : 'volume', 20));
+      this.miniMuteBtn.setAttribute('aria-label', v.muted ? 'Unmute' : 'Mute');
       this.volumeRange.value = String(v.muted ? 0 : v.volume);
       setPrefs({ volume: v.volume, muted: v.muted });
       controlsChanged();
     });
     on(this.root, 'pointermove', () => this.poke());
     on(this.root, 'click', (e) => {
-      if (e.target === this.video) this.toggleControls();
+      if (e.target !== this.video) return;
+      if (this.mini) this.expand(); // the bar's picture: full screen again
+      else this.toggleControls();
     });
     on(document, 'keydown', (e) => this.onKey(e));
     // A closed tab or a reload: Tvheadend's tuner is let go now rather than when the player goes quiet.
@@ -186,6 +282,7 @@ class LivePlayer {
     const c = this.channel;
     setChildren(this.titleEl, `${c.number ? `${c.number} · ` : ''}${c.name}`);
     setChildren(this.barLogoEl, channelLogo(c));
+    setChildren(this.miniLogo, channelLogo(c));
     this.nameEl.textContent = this.info?.now?.title || c.name;
     this.renderNow();
   }
@@ -199,7 +296,13 @@ class LivePlayer {
     this.progEl.hidden = !now;
     if (now) this.progEl.firstChild.style.width = `${Math.min(100, Math.max(0, ((t - now.start) / (now.stop - now.start)) * 100))}%`;
     this.nextEl.textContent = next ? `Next: ${timeOf(next.start)} ${next.title}` : '';
-    document.title = `${now?.title ? `${now.title} · ` : ''}${this.channel.name} · ${this.radio ? 'Radio' : 'Live TV'}`;
+    this.miniBar.set({
+      text: `${this.channel.number ? `${this.channel.number} · ` : ''}${this.channel.name}`,
+      href: this.home(),
+      sub: now ? `${now.title} · ${timeOf(now.start)}–${timeOf(now.stop)}` : 'No guide information',
+    });
+    // In the bar, the page being browsed keeps its own title.
+    if (!this.mini) document.title = `${now?.title ? `${now.title} · ` : ''}${this.channel.name} · ${this.radio ? 'Radio' : 'Live TV'}`;
     if (this.radio) {
       const pct = now ? Math.min(100, Math.max(0, ((t - now.start) / (now.stop - now.start)) * 100)) : 0;
       setChildren(this.radioEl,
@@ -348,7 +451,8 @@ class LivePlayer {
     if (!!next.radio !== this.radio) this.setRadio(!!next.radio);
     this.newStart();
     this.channel = next;
-    history.replaceState(history.state, '', this.radio ? `/radio/listen/${next.uuid}` : `/livetv/watch/${next.uuid}`);
+    // In the bar, the address is the page being browsed.
+    if (!this.mini) history.replaceState(history.state, '', this.page());
     this.info = { ...this.info, now: null, next: null };
     this.renderChannel();
     this.osd(`${next.number ? `${next.number} ` : ''}${next.name}`);
@@ -371,6 +475,8 @@ class LivePlayer {
     const behind = edge != null ? edge - this.video.currentTime : 0;
     this.liveBtn.classList.toggle('behind', behind > AT_LIVE_SECONDS);
     this.liveBtn.title = behind > AT_LIVE_SECONDS ? `${Math.round(behind / 60) || '<1'} min behind — back to live (L)` : 'Live';
+    this.miniLiveBtn.classList.toggle('behind', behind > AT_LIVE_SECONDS);
+    this.miniLiveBtn.title = behind > AT_LIVE_SECONDS ? `${Math.round(behind / 60) || '<1'} min behind — back to live` : 'Live';
   }
 
   togglePlay() {
@@ -386,6 +492,8 @@ class LivePlayer {
     const paused = this.video.paused;
     this.playBtn.replaceChildren(icon(paused ? 'play' : 'pause', 26));
     this.playBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+    this.miniPlayBtn.replaceChildren(icon(paused ? 'play' : 'pause', 24));
+    this.miniPlayBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
     this.poke();
   }
 
@@ -439,6 +547,8 @@ class LivePlayer {
   }
 
   onKey(e) {
+    // In the bar the keys are the page's (arrows and Space scroll it).
+    if (this.mini) return;
     if (e.target.closest?.('input, select, textarea') && e.target.type !== 'range') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const handled = () => {
@@ -460,7 +570,7 @@ class LivePlayer {
           this.closePanel();
         } else if (!document.fullscreenElement) {
           handled();
-          back(this.home());
+          this.exit();
         }
         break;
       default:
@@ -477,10 +587,10 @@ class LivePlayer {
     this.report(this.video.paused ? 'paused' : 'playing');
   }
 
-  /** The phone remote's Stop: leave the player (which stops the channel). */
+  /** Stop (the bar's ✕, the phone remote's Stop): the channel stops, and the player goes. */
   stop() {
     this.video.pause();
-    back(this.home());
+    this.finish();
   }
 
   /** What the phone may change here: the volume (a channel's sound and subtitles aren't offered in the browser). */
@@ -509,7 +619,8 @@ class LivePlayer {
       h('p', text),
       h('div.btn-row', { style: { justifyContent: 'center' } },
         actions.map((a) => h(`button.btn${a.primary ? '.btn-primary' : ''}`, { onClick: a.onClick }, a.label)),
-        h('button.btn', { onClick: () => back(this.home()) }, this.radio ? 'Back to Radio' : 'Back to the guide')),
+        // Nothing playing to carry on with in the bar: this one stops the player.
+        h('button.btn', { onClick: () => this.finish() }, this.mini ? 'Close' : this.radio ? 'Back to Radio' : 'Back to the guide')),
     );
     this.msgEl.hidden = false;
   }
@@ -530,8 +641,8 @@ class LivePlayer {
     this.root.classList.remove('idle');
     clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => {
-      // Radio has no picture to keep clear: its controls stay.
-      if (!this.video.paused && !this.panel && !this.radio) this.root.classList.add('idle');
+      // Radio has no picture to keep clear: its controls stay (and the bar's always do).
+      if (!this.mini && !this.video.paused && !this.panel && !this.radio) this.root.classList.add('idle');
     }, HIDE_CONTROLS_MS);
   }
 
@@ -563,7 +674,8 @@ class LivePlayer {
     clearTimeout(this.healthyTimer);
     for (const fn of this.unbinders || []) fn();
     this.teardownMedia();
+    released(this); // off the page (or out of the bar)
     playerLeft();
-    document.title = 'Reelhouse';
+    if (!this.mini) document.title = 'Reelhouse'; // in the bar, the title is the page's being browsed
   }
 }

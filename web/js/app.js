@@ -7,6 +7,7 @@ import { startLive } from './live.js';
 import { activityButton } from './activity-badge.js';
 import { avatarContent } from './avatar.js';
 import { scanProgress } from './scan-progress.js';
+import { setDockHost, closeDocked } from './player-dock.js';
 import { homeView } from './views/home.js';
 import { libraryView } from './views/library.js';
 import { itemView } from './views/item.js';
@@ -81,6 +82,10 @@ function buildShell() {
   // New files being added to a library show after it.
   const scan = scanProgress();
   const main = h('main.main');
+  // The player (player-dock.js): full screen over everything, or the bar it shrinks into under the page, which then
+  // scrolls in what's left.
+  const dock = h('div.player-dock');
+  setDockHost(dock);
   const toggle = h('button.btn.btn-ghost.btn-icon.menu-toggle', {
     'aria-label': 'Menu',
     onClick: () => {
@@ -100,10 +105,12 @@ function buildShell() {
         h('div.topbar-right', activity?.el, avatar),
       ),
       main,
+      dock,
     ),
   );
   applySidebar(root, toggle);
   for (const query of [drawerScreen, narrowScreen]) query.addEventListener('change', () => applySidebar(root, toggle));
+  // The players' pages render here: an empty placeholder each, the player itself being in the dock.
   const playerLayer = h('div.player-layer');
   return { root, nav, main, search, playerLayer, activity, scan };
 }
@@ -183,6 +190,7 @@ setNotFound(async () => h('div.page', h('div.empty', h('h2', 'Page not found'), 
 
 setRenderTarget((opts) => {
   if (opts.bare || !shell) {
+    closeDocked(); // the sign-in and setup pages: nothing plays on
     shell = null;
     const holder = h('div');
     app.replaceChildren(holder);
@@ -190,7 +198,8 @@ setRenderTarget((opts) => {
   }
   if (!shell.root.isConnected) app.replaceChildren(shell.root, shell.playerLayer);
   if (opts.fullscreen) {
-    // The player overlays the page underneath (which stays rendered for a smooth return).
+    // The player overlays the page underneath (which stays rendered for a smooth return, or for the player to
+    // shrink into the bar under).
     return shell.playerLayer;
   }
   shell.playerLayer.replaceChildren();

@@ -10,6 +10,8 @@ import { toggleFullscreen, playerLeft } from '../fullscreen.js';
 import { loadHls } from '../hls-loader.js';
 import { usableChapters, chapterIndex, nextChapter, previousChapter, chapterTitle, chapterLabel } from '../chapters.js';
 import { usableMarkers, markerModes, segmentAt, undismiss } from '../markers.js';
+import { adopt, released, dockedPlayer, miniChanged, onLeave } from '../player-dock.js';
+import { miniBar } from '../mini-bar.js';
 
 const REPORT_EVERY_MS = 10000;
 const HIDE_CONTROLS_MS = 3000;
@@ -63,18 +65,36 @@ const clampMs = (value, max) => {
 
 const formatOffset = (ms) => (ms ? `${ms > 0 ? '+' : '−'}${Math.abs(ms)} ms` : '0 ms');
 
+/**
+ * A film's or episode's page. The player itself lives in the shell's dock (player-dock.js), not on the page, so it
+ * can shrink into the bar at the bottom when the page is left (left()) and carry on while the viewer browses.
+ */
 export async function playerView(ctx) {
-  const [data, { qualities }] = await Promise.all([
-    api.get(`/api/items/${ctx.params.id}`, { signal: ctx.signal }),
-    api.get('/api/qualities', { signal: ctx.signal }),
-  ]);
-  if (!['movie', 'episode'].includes(data.item.type)) {
+  // In the bar already (or this page drawn again): full screen, as it is; nothing starts again.
+  const docked = dockedPlayer();
+  if (docked instanceof Player && String(docked.item.id) === ctx.params.id) {
+    docked.maximise();
+    ctx.onCleanup(() => docked.left());
+    return h('div');
+  }
+  const data = await loadItem(ctx.params.id, ctx.signal);
+  if (ctx.signal.aborted) return h('div');
+  if (!data.playable) {
     navigate(`/item/${data.item.id}`, { replace: true });
     return h('div');
   }
-  const player = new Player({ ...data, qualities, startAt: Number(ctx.query.t) || 0 });
-  ctx.onCleanup(() => player.destroy());
-  return player.root;
+  const player = new Player({ ...data, startAt: Number(ctx.query.t) || 0 });
+  ctx.onCleanup(() => player.left());
+  return h('div');
+}
+
+/** What the player needs of a film or episode: { item, show, qualities, playable }. */
+async function loadItem(id, signal) {
+  const [data, { qualities }] = await Promise.all([
+    api.get(`/api/items/${id}`, { signal }),
+    api.get('/api/qualities', { signal }),
+  ]);
+  return { ...data, qualities, playable: ['movie', 'episode'].includes(data.item.type) };
 }
 
 function trackLabel(t) {
@@ -91,10 +111,14 @@ function audioLabel(a) {
 }
 
 class Player {
-  constructor({ item, show, qualities, startAt }) {
+  constructor({ item, show, qualities, startAt, mini = false }) {
     this.item = item;
     this.show = show;
     this.qualities = qualities;
+    // In the bar at the bottom of the page (player-dock.js) rather than full screen.
+    this.mini = mini;
+    // Stop was pressed (or the last episode ended): leaving the page stops the player rather than shrinking it.
+    this.stopping = false;
     this.info = null;
     this.hls = null;
     // Seconds to add to the video element's clock for the film's: a copied picture's stream starts with the film's
@@ -135,6 +159,7 @@ class Player {
     };
     this.build(prefs);
     this.bind();
+    adopt(this); // onto the page; the player there before (the bar's) stops
     playerOpened(this);
     void this.start(startAt);
   }
@@ -202,12 +227,31 @@ class Player {
     this.upNextEl = h('div.up-next', { hidden: true });
     this.skipBtn = h('button.skip-segment', { hidden: true, onClick: () => this.skipSegment() });
 
-    this.root = h('div.player',
+    // The bar at the bottom of the page it shrinks into (the video itself is its picture, see app.css).
+    this.miniPlayBtn = h('button.pbtn', { 'aria-label': 'Play', title: 'Play/pause', onClick: () => this.togglePlay() }, icon('play', 24));
+    this.miniNextBtn = h('button.pbtn', { 'aria-label': 'Next episode', title: 'Next episode', hidden: true, onClick: () => this.playNext() }, icon('skipNext', 20));
+    this.miniMuteBtn = h('button.pbtn.mini-mute', { 'aria-label': 'Mute', title: 'Mute', onClick: () => this.toggleMute() }, icon(this.video.muted ? 'mute' : 'volume', 20));
+    this.miniTime = h('div.mini-time');
+    this.miniBar = miniBar({
+      buttons: [
+        h('button.pbtn.mini-skip', { 'aria-label': 'Back 10 seconds', title: 'Back 10s', onClick: () => this.seekBy(-10) }, icon('back10', 20)),
+        this.miniPlayBtn,
+        h('button.pbtn.mini-skip', { 'aria-label': 'Forward 30 seconds', title: 'Forward 30s', onClick: () => this.seekBy(30) }, icon('fwd30', 20)),
+        this.miniNextBtn,
+      ],
+      tools: [this.miniTime, this.miniMuteBtn],
+      seek: (ratio) => this.seekTo(ratio * this.duration()),
+      onExpand: () => this.expand(),
+      onClose: () => this.stop(),
+    });
+    this.miniBar.set({ text: t1, href: `/item/${this.item.id}`, sub: t2 ? String(t2) : '' });
+
+    this.root = h(`div.player${this.mini ? '.mini.steady' : ''}`,
       this.video,
       this.subsEl,
       this.centerEl,
       h('div.player-top',
-        h('button.pbtn', { 'aria-label': 'Back', title: 'Back (Esc)', onClick: () => this.exit() }, icon('arrowLeft', 24)),
+        h('button.pbtn', { 'aria-label': 'Minimise', title: 'Minimise (Esc)', onClick: () => this.exit() }, icon('chevronDown', 24)),
       ),
       this.bottomEl = h('div.player-bottom',
         this.seekEl,
@@ -240,6 +284,7 @@ class Player {
       this.skipBtn,
       this.upNextEl,
       this.msgEl,
+      this.miniBar.el,
     );
     this.setSpinner(true);
   }
@@ -280,6 +325,8 @@ class Player {
     on(v, 'volumechange', () => {
       this.muteBtn.replaceChildren(icon(v.muted || v.volume === 0 ? 'mute' : 'volume', 22));
       this.muteBtn.setAttribute('aria-label', v.muted ? 'Unmute' : 'Mute');
+      this.miniMuteBtn.replaceChildren(icon(v.muted || v.volume === 0 ? 'mute' : 'volume', 20));
+      this.miniMuteBtn.setAttribute('aria-label', v.muted ? 'Unmute' : 'Mute');
       this.volumeRange.value = String(v.muted ? 0 : v.volume);
       this.volumeLabel.textContent = String(v.muted ? 0 : Math.round(v.volume * 100));
       setPrefs({ volume: v.volume, muted: v.muted });
@@ -293,11 +340,14 @@ class Player {
     }, true);
     on(v, 'click', () => {
       if (this.swallowClick) this.swallowClick = false;
+      else if (this.mini) this.expand(); // the bar's picture: full screen again
       else if (this.panel) this.closePanel();
       else if (matchMedia('(pointer: coarse)').matches) this.toggleControls();
       else this.togglePlay();
     });
-    on(v, 'dblclick', () => this.toggleFullscreen());
+    on(v, 'dblclick', () => {
+      if (!this.mini) this.toggleFullscreen();
+    });
     // iOS native fullscreen hides our custom subtitle layer; hand rendering to the browser meanwhile.
     on(v, 'webkitbeginfullscreen', () => {
       if (this.trackEl) this.trackEl.track.mode = 'showing';
@@ -414,6 +464,7 @@ class Player {
       this.prefs.audioOffsetMs = info.audioOffsetMs || 0;
     }
     this.nextBtn.hidden = !info.next;
+    this.miniNextBtn.hidden = !info.next;
     this.prevBtn.hidden = !info.prev;
     this.chapters = usableChapters(info.chapters);
     this.prevChapterBtn.hidden = this.nextChapterBtn.hidden = !this.chapters.length;
@@ -521,7 +572,6 @@ class Player {
     } else {
       this.showMessage('Playback stopped', `The stream failed repeatedly (${detail}).`, [
         { label: 'Retry', primary: true, onClick: () => { this.restarts = 0; this.start(at); } },
-        { label: 'Back', onClick: () => this.exit() },
       ]);
     }
   }
@@ -634,6 +684,7 @@ class Player {
     }
   }
 
+  /** Leave the player's page (← and Esc): the player carries on in the bar at the bottom (left()). */
   exit() {
     back(`/item/${this.item.id}`);
   }
@@ -642,19 +693,95 @@ class Player {
   stop() {
     clearTimeout(this.applyTimer);
     this.video.pause();
-    this.exit();
+    this.finish();
+  }
+
+  /** Playback ends here (Stop, the end of the last episode): the player goes, rather than into the bar. */
+  finish() {
+    this.stopping = true;
+    if (this.mini) this.destroy();
+    else this.exit(); // its page's cleanup stops it (left())
   }
 
   playPrev() {
-    if (!this.info?.prev) return;
-    this.carrySubtitles(this.info.prev.id);
-    navigate(`/play/${this.info.prev.id}`, { replace: true });
+    if (this.info?.prev) this.goOn(this.info.prev.id);
   }
 
   playNext() {
-    if (!this.info?.next) return;
-    this.carrySubtitles(this.info.next.id);
-    navigate(`/play/${this.info.next.id}`, { replace: true });
+    if (this.info?.next) this.goOn(this.info.next.id);
+  }
+
+  /**
+   * On to another episode. Full screen, its page takes this one's place (and Back still goes back to where the player
+   * was opened from); in the bar, it plays there, the page staying as it is.
+   */
+  goOn(id) {
+    this.carrySubtitles(id);
+    if (this.mini) void this.goOnInBar(id);
+    else navigate(`/play/${id}`, { replace: true, state: { internal: history.state?.internal } });
+  }
+
+  async goOnInBar(id) {
+    let data;
+    try {
+      data = await loadItem(id);
+    } catch (err) {
+      if (!this.destroyed) toast(err.message, { error: true });
+      return;
+    }
+    if (dockedPlayer() !== this) return; // stopped, or another player took over, while it loaded
+    if (!this.mini) {
+      this.goOn(id); // made full screen meanwhile
+      return;
+    }
+    if (data.playable) new Player({ ...data, startAt: 0, mini: true }); // takes this one's place in the bar
+  }
+
+  // ---------- full screen, or in the bar at the bottom of the page (player-dock.js) ----------
+
+  /** Its page was left: into the bar (Back, Esc), or stopped (Stop, or another player's page took its place). */
+  left() {
+    if (this.destroyed || this.mini) return;
+    if (location.pathname === `/play/${this.item.id}`) return; // the same page drawn again: it stays
+    if (onLeave(this, location.pathname) === 'stop') this.destroy();
+    else this.minimise();
+  }
+
+  /** Into the bar at the bottom of the page, playing on while the viewer browses. */
+  minimise() {
+    if (this.mini || this.destroyed) return;
+    this.mini = true;
+    if (this.panel) this.closePanel();
+    if (this.volumeOpen) this.toggleVolumePopup(false);
+    clearTimeout(this.idleTimer);
+    this.root.classList.remove('idle');
+    this.root.classList.add('mini');
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    this.updateMini();
+    miniChanged();
+  }
+
+  /** Full screen again (its page was opened: expand()). */
+  maximise() {
+    if (!this.mini || this.destroyed) return;
+    this.mini = false;
+    this.root.classList.remove('mini', 'steady');
+    miniChanged();
+    this.poke();
+  }
+
+  /** From the bar: back to its page, full screen. */
+  expand() {
+    navigate(`/play/${this.item.id}`);
+  }
+
+  /** The bar's line along the top and its time. */
+  updateMini() {
+    if (!this.mini) return;
+    const t = this.currentTime();
+    const d = this.duration();
+    this.miniBar.progress(d ? t / d : 0);
+    this.miniTime.textContent = `${formatTime(t)} / ${formatTime(d)}`;
   }
 
   /**
@@ -697,6 +824,7 @@ class Player {
     this.updateBuffer();
     this.checkPicture();
     this.updateSegment();
+    this.updateMini();
   }
 
   checkPicture() {
@@ -756,6 +884,8 @@ class Player {
     const paused = this.video.paused;
     this.playBtn.replaceChildren(icon(paused ? 'play' : 'pause', 26));
     this.playBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+    this.miniPlayBtn.replaceChildren(icon(paused ? 'play' : 'pause', 24));
+    this.miniPlayBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
     if (!paused) this.hideBigPlay();
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = paused ? 'paused' : 'playing';
     this.poke();
@@ -808,7 +938,8 @@ class Player {
       h('p', text),
       h('div.btn-row', { style: { justifyContent: 'center' } },
         actions.map((a) => h(`button.btn${a.primary ? '.btn-primary' : ''}`, { onClick: a.onClick }, a.label)),
-        !actions.some((a) => a.label === 'Back') && h('button.btn', { onClick: () => this.exit() }, 'Back')),
+        // Nothing playing to carry on with in the bar: this one stops the player.
+        h('button.btn', { onClick: () => this.finish() }, this.mini ? 'Close' : 'Back')),
     );
     this.msgEl.hidden = false;
   }
@@ -830,7 +961,7 @@ class Player {
     this.root.classList.remove('idle');
     clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => {
-      if (!this.video.paused && !this.panel && !this.dragging && !this.volumeOpen) this.root.classList.add('idle');
+      if (!this.mini && !this.video.paused && !this.panel && !this.dragging && !this.volumeOpen) this.root.classList.add('idle');
     }, HIDE_CONTROLS_MS);
   }
 
@@ -840,6 +971,8 @@ class Player {
   }
 
   onKey(e) {
+    // In the bar the keys are the page's (arrows and Space scroll it); a keyboard's media keys still work (Media Session).
+    if (this.mini) return;
     if (e.target.closest?.('input, select, textarea') && e.target.type !== 'range') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
@@ -1246,7 +1379,7 @@ class Player {
     const next = this.info?.next;
     if (!next) {
       setTimeout(() => {
-        if (!this.destroyed) this.exit();
+        if (!this.destroyed) this.finish();
       }, 1500);
       return;
     }
@@ -1371,7 +1504,7 @@ class Player {
       this.video.pause();
       this.report('ended');
       this.stoppedReported = true;
-      this.exit();
+      this.finish();
     }
     return true;
   }
@@ -1409,6 +1542,7 @@ class Player {
     for (const fn of this.unbinders || []) fn();
     if (this.info?.sessionId) api.del(`/api/hls/${this.info.sessionId}`, { keepalive: true }).catch(() => {});
     this.teardownMedia();
+    released(this); // off the page (or out of the bar)
     playerLeft(); // full screen ends, unless the next episode is taking this player's place
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
   }

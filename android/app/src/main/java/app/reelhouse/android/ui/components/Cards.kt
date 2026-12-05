@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.reelhouse.android.data.model.Item
+import app.reelhouse.android.data.model.User
 import app.reelhouse.android.ui.common.timeAgo
 import app.reelhouse.android.ui.theme.Palette
 import app.reelhouse.android.ui.theme.pictureHighlight
@@ -56,13 +57,22 @@ fun PosterCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier, f
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp),
         )
-        Text(
-            subtitle ?: defaultSubtitle(item),
-            style = MaterialTheme.typography.bodySmall,
-            color = Palette.TextDim,
-            maxLines = if (subtitle != null) 2 else 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val people = if (subtitle == null) watchedByPeople(item) else emptyList()
+        if (people.isNotEmpty()) {
+            // Home's Watched by Others: who, as Requests shows who asked (their pictures and names), and when under it.
+            PeopleLine(people, label = watchedByNames(people.map { it.username }))
+            item.watchedAt?.let {
+                Text(timeAgo(it), style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+            }
+        } else {
+            Text(
+                subtitle ?: defaultSubtitle(item),
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.TextDim,
+                maxLines = if (subtitle != null) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -113,12 +123,20 @@ internal fun defaultSubtitle(item: Item): String = when {
     else -> item.year?.toString() ?: ""
 }
 
-/** "sam · 2 days ago", "sam and jo · …", "sam and 2 others · …" under a "Watched by Others" card. */
-internal fun watchedByLine(item: Item, now: Long = System.currentTimeMillis()): String {
-    val people = item.watchedBy
-    val who = if (people.size > 2) "${people[0]} and ${people.size - 1} others" else people.joinToString(" and ")
-    return listOfNotNull(who.ifEmpty { null }, item.watchedAt?.let { timeAgo(it, now) }).joinToString(" · ")
-}
+/** "sam · 2 days ago", "sam and jo · …", "sam and 2 others · …" in one line, for a card with no room for pictures. */
+internal fun watchedByLine(item: Item, now: Long = System.currentTimeMillis()): String =
+    listOfNotNull(watchedByNames(item.watchedBy).ifEmpty { null }, item.watchedAt?.let { timeAgo(it, now) }).joinToString(" · ")
+
+/** "sam", "sam and jo", "sam and 2 others". */
+internal fun watchedByNames(names: List<String>): String =
+    if (names.size > 2) "${names[0]} and ${names.size - 1} others" else names.joinToString(" and ")
+
+/**
+ * Who watched a "Watched by Others" card, with their pictures; from a server before 0.29.0, which sends the names
+ * alone, people without one (their first letters show).
+ */
+internal fun watchedByPeople(item: Item): List<User> =
+    item.watchedByUsers.ifEmpty { item.watchedBy.mapIndexed { i, name -> User(id = -1L - i, username = name) } }
 
 @Composable
 private fun Badge(item: Item, modifier: Modifier) {

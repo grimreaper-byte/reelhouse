@@ -21,6 +21,7 @@ function upgrade() {
   run('DROP TABLE marker_shows'); // v22
   run('DROP TABLE markers');
   run('DROP TABLE fingerprints');
+  run('ALTER TABLE tunnel_peers DROP COLUMN last_handshake_at'); // v23
   run('PRAGMA user_version = 17');
   closeDb();
   openDb(file);

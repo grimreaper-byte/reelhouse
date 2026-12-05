@@ -210,6 +210,14 @@ export function formatDate(iso) {
   return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
+/** A moment (ms) as a date and time, e.g. "Thu 3 Dec, 21:14", with the year when it isn't this year's. */
+export function formatDateTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const year = d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+  return d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...year, hour: '2-digit', minute: '2-digit' });
+}
+
 export function timeAgo(ts) {
   if (!ts) return 'never';
   const s = Math.round((Date.now() - ts) / 1000);

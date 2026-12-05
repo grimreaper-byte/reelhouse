@@ -31,6 +31,30 @@ class WatchedByLineTest {
     }
 
     @Test
+    fun `who, with their pictures, for the faces under the cover`() {
+        val home = AppJson.decodeFromString(
+            HomeResponse.serializer(),
+            """{"hubs":[{"id":"others","title":"Watched by Others","style":"poster","items":[
+                {"id":7,"type":"show","title":"Bluey","watchedBy":["jo","alex"],"watchedAt":1799999000000,
+                 "watchedByUsers":[{"id":4,"username":"jo","avatar":"/api/users/4/avatar?v=17"},{"id":3,"username":"alex","avatar":null}]}]}]}""",
+        )
+        val people = watchedByPeople(home.hubs[0].items[0])
+        assertEquals(listOf("jo", "alex"), people.map { it.username })
+        assertEquals("/api/users/4/avatar?v=17", people[0].avatar)
+        assertEquals(null, people[1].avatar)
+        assertEquals("jo and alex", watchedByNames(people.map { it.username }))
+        assertEquals("sam and 2 others", watchedByNames(listOf("sam", "jo", "alex")))
+    }
+
+    @Test
+    fun `a server before 0_29_0 sends the names alone - their first letters then`() {
+        val people = watchedByPeople(card("sam", "jo", ago = hour))
+        assertEquals(listOf("sam", "jo"), people.map { it.username })
+        assertEquals(listOf(null, null), people.map { it.avatar })
+        assertEquals(2, people.map { it.id }.toSet().size)
+    }
+
+    @Test
     fun `the row's cards read from Home, and other rows' cards don't get the line`() {
         val home = AppJson.decodeFromString(
             HomeResponse.serializer(),
