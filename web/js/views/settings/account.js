@@ -101,10 +101,11 @@ function picturePanel(user) {
     input);
 }
 
-// Whether what you watch shows on other people's Home ("Watched by Others", with your name). Saved as it's switched.
+// Whether what you watch shows on other people's Home ("Watched by Others", with your name and picture). Saved as it's
+// switched.
 function sharingPanel(user) {
   const share = checkField('Show what I watch to others', user.shareWatching !== false, {
-    hint: 'Movies and shows you watch appear in “Watched by Others” on other people’s Home, with your name.',
+    hint: 'Movies and shows you watch appear in “Watched by Others” on other people’s Home, with your name and picture.',
     onChange: async (on) => {
       share.input.disabled = true;
       try {

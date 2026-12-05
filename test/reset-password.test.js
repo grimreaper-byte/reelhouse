@@ -112,3 +112,22 @@ test('setPassword checks the password and ends sessions only when asked', async 
   assert.equal(await setPassword(1, 'and one more time', { signOut: true }), 1);
   assert.equal(all('SELECT * FROM sessions WHERE user_id = 1').length, 0);
 });
+
+// The hidden prompt reads keys itself (server/cli/keys.js).
+test('at a prompt, keys that send escape sequences (arrows, Delete, Home, F keys, Alt) type nothing', async () => {
+  const { typeKeys } = await import('../server/cli/keys.js');
+  const ESC = String.fromCharCode(27);
+  const type = (...chunks) => chunks.reduce((r, c) => (r.end ? r : typeKeys(r.text, c)), { text: '', echo: '', end: null });
+  // The audit of 5 December: Left then on typing, at the hidden prompt, made "secret[Dword".
+  assert.equal(type('secret', `${ESC}[D`, 'word', '\r').text, 'secretword');
+  for (const key of [`${ESC}[A`, `${ESC}[3~`, `${ESC}[H`, `${ESC}OP`, `${ESC}[1;5C`, `${ESC}x`, `${ESC}[200~`]) {
+    assert.deepEqual(type('ab', key, 'c', '\r'), { text: 'abc', echo: '', end: 'enter' }, JSON.stringify(key));
+  }
+  assert.equal(type('abc\b', '\u007f', 'd\r').text, 'ad', 'Backspace (either key) takes one back');
+  assert.equal(typeKeys('ab', 'c\u007f').echo, 'c\b \b', 'shown when the prompt isn’t hidden');
+  assert.equal(type('pässwörd', '\n').text, 'pässwörd');
+  assert.equal(type('x', '\u0003').end, 'cancel');
+  assert.equal(type('x', '\u0004').end, null, 'Ctrl+D cancels only an empty line');
+  assert.equal(type('\u0004').end, 'cancel');
+  assert.equal(type('pw\rmore').text, 'pw', 'what comes after Enter is left');
+});

@@ -70,10 +70,12 @@ const formatOffset = (ms) => (ms ? `${ms > 0 ? '+' : '−'}${Math.abs(ms)} ms` :
  * can shrink into the bar at the bottom when the page is left (left()) and carry on while the viewer browses.
  */
 export async function playerView(ctx) {
-  // In the bar already (or this page drawn again): full screen, as it is; nothing starts again.
+  // In the bar already (or this page drawn again): full screen, as it is; nothing starts again. Its page's "Play from
+  // start" (?t=0) goes back to the beginning (audit of 5 December: it carried on where the bar was).
   const docked = dockedPlayer();
   if (docked instanceof Player && String(docked.item.id) === ctx.params.id) {
     docked.maximise();
+    if (ctx.query.t === '0') docked.seekTo(0);
     ctx.onCleanup(() => docked.left());
     return h('div');
   }

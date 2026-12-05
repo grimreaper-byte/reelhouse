@@ -103,7 +103,8 @@ function playButtons(item, { label } = {}) {
   const buttons = [];
   if (pos > 0) {
     buttons.push(h('a.btn.btn-primary.btn-lg', { href: `/play/${item.id}?t=${Math.floor(pos)}` }, icon('play', 20), `Resume from ${formatTime(pos)}`));
-    buttons.push(h('a.btn.btn-lg', { href: `/play/${item.id}` }, 'Play from start'));
+    // ?t=0 says so: a film already playing in the bar at the bottom starts again rather than carrying on (views/player.js).
+    buttons.push(h('a.btn.btn-lg', { href: `/play/${item.id}?t=0` }, 'Play from start'));
   } else {
     buttons.push(h('a.btn.btn-primary.btn-lg', { href: `/play/${item.id}` }, icon('play', 20), label || 'Play'));
   }
@@ -234,7 +235,7 @@ function versionsModal(item) {
         h('div.title', v.label, i === 0 && h('span.version-default', 'Plays by default')),
         h('div.sub', versionDetails(v))),
       pos > 0 && h('a.btn.btn-sm.btn-primary', { href: `/play/${v.id}?t=${pos}`, onClick: go }, icon('play', 16), `Resume from ${formatTime(pos)}`),
-      h(`a.btn.btn-sm${pos > 0 ? '' : '.btn-primary'}`, { href: `/play/${v.id}`, onClick: go }, pos > 0 ? 'From start' : [icon('play', 16), 'Play']),
+      h(`a.btn.btn-sm${pos > 0 ? '' : '.btn-primary'}`, { href: pos > 0 ? `/play/${v.id}?t=0` : `/play/${v.id}`, onClick: go }, pos > 0 ? 'From start' : [icon('play', 16), 'Play']),
       downloads && h('button.btn.btn-sm.btn-icon', { 'aria-label': `Download the ${v.label} file`, title: 'Download this file', onClick: () => download(v) }, icon('download', 16)),
     ))),
   });

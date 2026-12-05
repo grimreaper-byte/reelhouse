@@ -1,6 +1,6 @@
 # Privacy policy: the Reelhouse app for Android
 
-Last updated: 27 November 2026
+Last updated: 5 December 2026
 
 Reelhouse is software you run yourself. The Reelhouse app for Android connects only to the Reelhouse server you pair
 it with or sign in to: your own, or one whose owner gave you an account. The people who make Reelhouse run no servers
@@ -34,7 +34,9 @@ And only when you pair a TV from the phone (**Settings → Pair a TV**): a pairi
 straight to that TV over your home network, encrypted with a key that only the TV's screen shows.
 
 What that server keeps is up to whoever runs it. Reelhouse's server keeps your watch history and resume points, and a
-log of what was played on which device, which its admins can see.
+log of what was played on which device, which its admins can see. The others with an account on that server see the
+films and shows you've watched lately in Watched by Others on their Home, with your name and picture, unless you switch
+that off (Your account → Show what I watch to others).
 
 ## What stays on your device
 

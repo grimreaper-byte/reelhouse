@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { typeKeys } from './keys.js';
 
 const USAGE = 'Usage: reset-password [username] [--sign-out | --keep-signed-in]\n'
   + 'The new password is asked for, hidden while typed: it is never given on the command line.';
@@ -56,20 +57,11 @@ function terminalLine(prompt, hidden) {
       fn();
     };
     const onData = (chunk) => {
-      for (const ch of chunk) {
-        if (ch === '\r' || ch === '\n') return finish(() => resolve(text));
-        if (ch === '\u0003' || (ch === '\u0004' && !text)) return finish(() => reject(new Stop('Cancelled: nothing changed.')));
-        if (ch === '\u007f' || ch === '\b') {
-          if (text) {
-            text = [...text].slice(0, -1).join('');
-            if (!hidden) stdout.write('\b \b');
-          }
-        } else if (ch >= ' ') {
-          text += ch;
-          if (!hidden) stdout.write(ch);
-        }
-      }
-      return undefined;
+      const typed = typeKeys(text, chunk);
+      text = typed.text;
+      if (!hidden && typed.echo) stdout.write(typed.echo);
+      if (typed.end === 'enter') finish(() => resolve(text));
+      else if (typed.end === 'cancel') finish(() => reject(new Stop('Cancelled: nothing changed.')));
     };
     stdin.setRawMode(true);
     stdin.setEncoding('utf8');

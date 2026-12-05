@@ -122,21 +122,28 @@ export async function markersTab(ctx) {
   // Every 2 s while it listens, else every 15 s. A failed look (the server restarting) is tried again after 5 s, and
   // said once, not at every try (audit of 30 November: one failure stopped the page following it until reloaded).
   let timer = null;
+  // Each look, or a look brought forward, takes the next number: a look that comes back after a newer one was
+  // planned leaves the timing to that one (audit of 5 December: Analyse now during a look left two rounds of looks).
+  let round = 0;
   // After Analyse now or Stop: the next look in a moment, not at the usual 15 s.
   const soon = () => {
+    round++;
     clearTimeout(timer);
     timer = setTimeout(poll, 2000);
   };
   let failing = false;
   async function poll() {
     if (ctx.signal.aborted) return;
+    const mine = ++round;
     let wait;
     try {
-      const st = show(await api.get('/api/admin/markers', { signal: ctx.signal }));
+      const answer = await api.get('/api/admin/markers', { signal: ctx.signal });
+      if (mine !== round) return; // a newer look is planned already: its answer, and its timing, count
+      const st = show(answer);
       failing = false;
       wait = st.state === 'running' || st.state === 'waiting' ? 2000 : 15000;
     } catch (err) {
-      if (ctx.signal.aborted) return;
+      if (ctx.signal.aborted || mine !== round) return;
       if (!failing) toastError(err);
       failing = true;
       wait = 5000;
