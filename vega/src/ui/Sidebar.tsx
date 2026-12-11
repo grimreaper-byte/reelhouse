@@ -1,0 +1,196 @@
+// The sidebar, as in the Android TV app (ui/Sidebar.kt) and the web app: Home, the libraries (in their order from
+// Settings → Libraries), then Settings at the bottom. A strip of icons beside every screen, opened out over the page
+// while the focus is in it. Left from a page's first column comes in at the page's own entry; Right or Back goes back
+// to where the page had the focus. Live TV and Radio come with the guide (Stage 5).
+
+import {TVFocusGuideView} from '@amazon-devices/react-native-kepler';
+import React, {useEffect, useRef, useState} from 'react';
+import {Image, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Library} from '../api/types';
+import {useBack, BACK_OVERLAY} from '../focus/useBack';
+import {Route, sameDestination} from '../nav/stack';
+import {Icon, IconName} from './components/Icon';
+import {libraryIconName, LibraryIconName} from './format';
+import {Palette, Type} from './theme';
+
+export const RAIL_WIDTH = 56;
+const FULL_WIDTH = 232;
+const INSET = 8;
+const COLLAPSE_MS = 80; // moving between entries blurs one before the next takes the focus
+
+const LIBRARY_ICON: Record<LibraryIconName, IconName> = {
+  film: 'film',
+  tv: 'tv',
+  tvRecord: 'tv',
+  tvOld: 'tvOld',
+  tvFlat: 'tvFlat',
+  tvPlay: 'tvPlay',
+  clapperboard: 'clapperboard',
+  movieCamera: 'movieCamera',
+  trophy: 'trophy',
+  heart: 'heart',
+};
+const RECORDING_SPOT: [number, number, number] = [12, 13, 3];
+
+export interface SidebarProps {
+  serverName: string;
+  selected: Route;
+  libraries: Library[];
+  onPick: (route: Route) => void;
+  /** Back, or Right out of it: to the page. */
+  onLeave: () => void;
+  /** The focus came in (the libraries are checked again). */
+  onEnter?: () => void;
+}
+
+export function Sidebar({serverName, selected, libraries, onPick, onLeave, onEnter}: SidebarProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [entryNode, setEntryNode] = useState<React.ElementRef<typeof Pressable> | null>(null);
+  const collapse = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => clearTimeout(collapse.current ?? undefined), []);
+
+  useBack(
+    () => {
+      onLeave();
+      return true;
+    },
+    expanded,
+    BACK_OVERLAY,
+  );
+
+  const focus = () => {
+    if (collapse.current) clearTimeout(collapse.current);
+    collapse.current = null;
+    if (!expanded) onEnter?.();
+    setExpanded(true);
+  };
+  const blur = () => {
+    if (collapse.current) clearTimeout(collapse.current);
+    collapse.current = setTimeout(() => setExpanded(false), COLLAPSE_MS);
+  };
+
+  const row = (route: Route, icon: IconName, label: string, opts: {count?: number; spot?: [number, number, number]} = {}) => {
+    const lit = sameDestination(selected, route);
+    return (
+      <NavRow
+        key={route.name === 'library' ? `library-${route.id}` : route.name}
+        icon={icon}
+        label={label}
+        lit={lit}
+        expanded={expanded}
+        count={opts.count}
+        spot={opts.spot}
+        nodeRef={lit ? setEntryNode : undefined}
+        onFocus={focus}
+        onBlur={blur}
+        onPress={() => onPick(route)}
+      />
+    );
+  };
+
+  return (
+    <View style={[styles.bar, {width: expanded ? FULL_WIDTH : RAIL_WIDTH}, expanded && styles.open]}>
+      <TVFocusGuideView style={styles.fill} destinations={entryNode ? [entryNode] : undefined}>
+        <View style={styles.head}>
+          <Image source={require('../assets/logo.png')} style={styles.logo} resizeMode="contain" />
+          {expanded ? (
+            <Text style={styles.server} numberOfLines={1}>
+              {serverName}
+            </Text>
+          ) : null}
+        </View>
+        {row({name: 'home'}, 'home', 'Home')}
+        {libraries.length > 0 ? <Text style={[styles.heading, !expanded && styles.hidden]}>LIBRARIES</Text> : null}
+        {libraries.map(lib => {
+          const name = libraryIconName(lib.type, lib.icon);
+          return row({name: 'library', id: lib.id, title: lib.name}, LIBRARY_ICON[name], lib.name, {
+            count: lib.count,
+            spot: name === 'tvRecord' ? RECORDING_SPOT : undefined,
+          });
+        })}
+        <View style={styles.fill} />
+        {row({name: 'settings'}, 'settings', 'Settings')}
+      </TVFocusGuideView>
+    </View>
+  );
+}
+
+interface NavRowProps {
+  icon: IconName;
+  label: string;
+  lit: boolean;
+  expanded: boolean;
+  count?: number;
+  spot?: [number, number, number];
+  nodeRef?: (node: React.ElementRef<typeof Pressable> | null) => void;
+  onFocus: () => void;
+  onBlur: () => void;
+  onPress: () => void;
+}
+
+function NavRow({icon, label, lit, expanded, count, spot, nodeRef, onFocus, onBlur, onPress}: NavRowProps) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      ref={nodeRef}
+      accessibilityRole="tab"
+      accessibilityLabel={label}
+      accessibilityState={{selected: lit}}
+      onFocus={() => {
+        setFocused(true);
+        onFocus();
+      }}
+      onBlur={() => {
+        setFocused(false);
+        onBlur();
+      }}
+      onPress={onPress}
+      style={[styles.navRow, lit && styles.navLit, focused && styles.navFocused]}>
+      <Icon name={icon} size={22} color={focused ? Palette.accentText : lit ? Palette.accent : Palette.textDim} spot={spot} />
+      {expanded ? (
+        <>
+          <Text style={[styles.navLabel, lit && styles.navLabelLit, focused && styles.navLabelFocused]} numberOfLines={1}>
+            {label}
+          </Text>
+          {count != null && count > 0 ? (
+            <Text style={[styles.navCount, focused && styles.navLabelFocused]}>{count}</Text>
+          ) : null}
+        </>
+      ) : null}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: Palette.background,
+    paddingHorizontal: INSET,
+    paddingVertical: 12,
+    zIndex: 10,
+  },
+  open: {borderRightWidth: 1, borderRightColor: Palette.border, elevation: 16},
+  fill: {flex: 1},
+  head: {flexDirection: 'row', alignItems: 'center', height: 44, paddingLeft: 4, marginBottom: 8},
+  logo: {width: 32, height: 24},
+  server: {color: Palette.text, fontSize: 17, fontWeight: '700', marginLeft: 10, flexShrink: 1},
+  heading: {color: Palette.textFaint, fontSize: 11, letterSpacing: 1, marginLeft: 12, marginTop: 16, marginBottom: 6},
+  hidden: {opacity: 0},
+  navRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 36,
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    marginBottom: 2,
+  },
+  navLit: {backgroundColor: Palette.elevated2},
+  navFocused: {backgroundColor: Palette.accent},
+  navLabel: {color: Palette.textDim, fontSize: Type.body, marginLeft: 14, flex: 1},
+  navLabelLit: {color: Palette.text},
+  navLabelFocused: {color: Palette.accentText, fontWeight: '600'},
+  navCount: {color: Palette.textFaint, fontSize: 12},
+});

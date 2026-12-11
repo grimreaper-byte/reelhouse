@@ -3,4 +3,7 @@
     <color name="background">#FF111315</color>
     <!-- The logo's tile (web/favicon.svg). -->
     <color name="icon_background">#FF1A1D21</color>
+    <!-- Behind the navigation bar's buttons on Android 9 and earlier, which have no contrast scrim of their own: the
+         dark scrim AndroidX's enableEdgeToEdge() used there. -->
+    <color name="navigation_scrim">#801B1B1B</color>
 </resources>

@@ -1,0 +1,9 @@
+{
+  "preset": "react-native",
+  "testRegex": "/test/.*\\.test\\.(ts|tsx)$",
+  "moduleFileExtensions": ["ts", "tsx", "js", "jsx", "json", "node"],
+  "roots": ["<rootDir>/test/"],
+  "transformIgnorePatterns": [
+    "node_modules/(?!(react-native|@react-native|@amazon-devices)/)"
+  ]
+}

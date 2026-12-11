@@ -1,0 +1,8 @@
+{
+  "extends": "@react-native/typescript-config",
+  "compilerOptions": {
+    // Vega's React Native in place of react-native's own types; jest for the tests.
+    "types": ["jest", "@amazon-devices/react-native-kepler"]
+  },
+  "include": ["src", "test", "index.js"]
+}

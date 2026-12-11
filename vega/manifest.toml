@@ -1,0 +1,76 @@
+schema-version = 1
+
+# Reelhouse for Vega OS. The package id is the Fire OS app's, so both are tracks of the one Appstore listing.
+[package]
+title = "Reelhouse"
+version = "0.1.0"
+# Raise for every Appstore upload (the Vega track counts on its own, apart from the Fire OS app's version codes).
+build-number = 1
+id = "app.reelhouse.android"
+# 512 x 512 PNG in assets/image (Settings → Applications shows it; the Appstore uses the listing's own icons).
+icon = "@image/app_icon.png"
+
+[os.version]
+min = "2.0"
+target = "2.0"
+
+[needs]
+
+[wants]
+[[wants.module]]
+id = "/com.amazon.kepler.net.net_manager@INetManager"
+
+# The media player's services (Amazon's media-player-setup page), and the system audio service: without it the
+# player logs "Missing the permissions needed to connect" for com.amazon.audio.system.
+[[wants.service]]
+id = "com.amazon.mediametrics.service"
+
+[[wants.service]]
+id = "com.amazon.mediabuffer.service"
+
+[[wants.service]]
+id = "com.amazon.mediatransform.service"
+
+[[wants.service]]
+id = "com.amazon.audio.stream"
+
+[[wants.service]]
+id = "com.amazon.audio.control"
+
+[[wants.service]]
+id = "com.amazon.audio.system"
+
+[[wants.service]]
+id = "com.amazon.media.server"
+
+[[wants.service]]
+id = "com.amazon.media.playersession.service"
+
+[[wants.privilege]]
+id = "com.amazon.devconf.privilege.accessibility"
+
+[components]
+[[components.interactive]]
+id = "app.reelhouse.android.main"
+runtime-module = "/com.amazon.kepler.runtime.react_native_kepler_4@IReactNativeKepler_0"
+launch-type = "singleton"
+# kepler.media: the player takes the remote's play, pause and seek keys and Alexa's (Vega Media Controls); only the
+# component named in the interface.provider extras below needs it.
+categories = ["com.amazon.category.main", "com.amazon.category.kepler.media"]
+
+[[extras]]
+key = "interface.provider"
+component-id = "app.reelhouse.android.main"
+
+[extras.value.application]
+[[extras.value.application.interface]]
+interface_name = "com.amazon.kepler.media.IMediaPlaybackServer"
+# Play, Pause, TogglePlayPause and Stop always come; AdvancedSeek adds Seek. No Next/Previous/Skip commands or
+# VariableSpeed (FastForward/Rewind) yet: the remote's wind keys reach the app as key events.
+command_options = []
+features = ["AdvancedSeek"]
+
+# Reelhouse runs at home on plain http:// (a LAN address the person types). Without this the player refuses
+# http:// streams ("no cleartext policy configured, blocking HTTP"); "*" covers bare IP addresses too.
+[network-traffic-policy.cleartext]
+allowed-domains = ["*"]

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Subtitles
@@ -69,6 +70,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,11 +86,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar
+import app.reelhouse.android.R
 import app.reelhouse.android.container
 import app.reelhouse.android.data.model.Item
 import app.reelhouse.android.data.playback.AvSync
 import androidx.compose.material.icons.filled.Cast
 import app.reelhouse.android.ui.common.LocalRemoteDevice
+import app.reelhouse.android.ui.common.phoneSized
 import app.reelhouse.android.ui.remote.PlayOnSheet
 import app.reelhouse.android.ui.common.formatPosition
 import app.reelhouse.android.ui.common.startFocus
@@ -112,6 +116,40 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
     // With a remote the keys go to the player's view, which brings up its controls and moves around them.
     val remote = LocalRemoteDevice.current
     var view by remember { mutableStateOf<PlayerView?>(null) }
+
+    // Picture-in-picture on a phone or tablet: only from the button in the top bar's corner (Pip.kt). While small, only
+    // the picture (and its subtitles) shows; the window's buttons go back, play or pause, and go forward, by the same
+    // steps as the player's own.
+    val inPip = rememberInPip()
+    val playing = rememberPlaying(vm.player)
+    var playerBounds by remember { mutableStateOf<PipBounds?>(null) }
+    val enterPip = rememberPip(
+        inPip, rememberPipShape(vm.player), playerBounds,
+        buttons = listOf(
+            PipButton("back", R.drawable.ic_pip_rewind, "Back ${vm.player.seekBackIncrement / 1000} seconds"),
+            if (playing) {
+                PipButton("pause", R.drawable.ic_pip_pause, "Pause")
+            } else {
+                PipButton("play", R.drawable.ic_pip_play, "Play")
+            },
+            PipButton("forward", R.drawable.ic_pip_forward, "Forward ${vm.player.seekForwardIncrement / 1000} seconds"),
+        ),
+    ) { button ->
+        when (button) {
+            "back" -> vm.player.seekBack()
+            "forward" -> vm.player.seekForward()
+            "play" -> vm.player.play()
+            "pause" -> vm.player.pause()
+        }
+    }
+    // Back to full size with the film paused, its controls come up as for any pause. Closing the small window pauses it
+    // (ON_STOP) before the app draws again, so Media3 heard of that pause with its controls still off, and the film came
+    // back as a still picture with nothing on it.
+    var wasInPip by remember { mutableStateOf(false) }
+    LaunchedEffect(inPip) {
+        if (wasInPip && !inPip && !vm.player.isPlaying) view?.showController()
+        wasInPip = inPip
+    }
 
     // The Skip intro / Skip credits button (Up next takes its place at the credits when there's a next episode). On a
     // TV the video's own view keeps the focus, so while the button shows, OK there skips (the arrows still wind on
@@ -182,9 +220,11 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                 view.setShowNextButton(chapters)
                 // On a TV, the controls don't come up by themselves (at the end of the file) while Up next shows.
                 view.controllerAutoShow = !(remote && ui.upNext != null)
+                // Small (picture-in-picture): the picture alone, the window having buttons of its own.
+                view.useController = !inPip
             },
             onRelease = { it.player = null },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().pipSource { playerBounds = it },
         )
 
         // On a phone with one of its owner's other devices about (the phone remote): carry on over there. The list
@@ -202,14 +242,20 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                     v.requestFocus()
                 )
         }
-        AnimatedVisibility(controls || ui.error != null || ui.loading, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+        AnimatedVisibility(!inPip && (controls || ui.error != null || ui.loading), enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             TopBar(
                 ui, vm.qualityLabel(), onBack = onBack, onMenu = { menu = it },
                 onCast = if (!remote && targets.isNotEmpty() && ui.item != null) ({ casting = true }) else null,
+                onPip = enterPip?.takeIf { ui.info != null && ui.error == null }?.let { enter ->
+                    {
+                        view?.hideController()
+                        enter()
+                    }
+                },
                 onDown = toControls,
             )
         }
-        if (casting) {
+        if (casting && !inPip) {
             PlayOnSheet(onDismiss = { casting = false }, onRemote = {}, onPicked = {
                 val (id, at) = vm.handOver() ?: return@PlayOnSheet
                 onCast(id, at)
@@ -218,21 +264,21 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
         if (ui.loading && ui.error == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center), color = Palette.Accent)
         }
-        ui.chapterNote?.let { note ->
+        ui.chapterNote?.takeIf { !inPip }?.let { note ->
             Surface(
                 color = Color.Black.copy(alpha = 0.7f),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
             ) { Text(note, color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) }
         }
-        ui.status?.let { status ->
+        ui.status?.takeIf { !inPip }?.let { status ->
             Surface(
                 color = Color.Black.copy(alpha = 0.7f),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
             ) { Text(status, color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) }
         }
-        ui.error?.let { error ->
+        ui.error?.takeIf { !inPip }?.let { error ->
             Column(
                 Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -245,7 +291,7 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                 }
             }
         }
-        ui.segment?.takeIf { skipping }?.let { seg ->
+        ui.segment?.takeIf { skipping && !inPip }?.let { seg ->
             SkipButton(
                 label = segmentLabel(seg.type, hasNext = false),
                 onClick = { vm.skipSegment() },
@@ -255,14 +301,15 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                     .padding(end = 24.dp, bottom = if (controls) 112.dp else 40.dp),
             )
         }
-        ui.upNext?.let { next ->
+        // Up next still counts down while small, and the next episode plays in the small window.
+        ui.upNext?.takeIf { !inPip }?.let { next ->
             UpNext(
                 next, ui.countdown, fromCredits = ui.upNextFromCredits, onPlay = vm::playNext,
                 onCancel = if (ui.upNextFromCredits) vm::watchCredits else vm::cancelUpNext,
                 modifier = Modifier.align(Alignment.BottomEnd),
             )
         }
-        if (syncing) {
+        if (syncing && !inPip) {
             SyncPanel(
                 ui.syncMs,
                 ui.pictureDelayMs,
@@ -273,7 +320,7 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
         }
     }
 
-    ui.askResume?.let { at ->
+    ui.askResume?.takeIf { !inPip }?.let { at ->
         AlertDialog(
             onDismissRequest = onBack,
             title = { Text(ui.item?.let { if (it.type == "episode") listOfNotNull(it.episodeLabel, it.title).joinToString(" · ") else it.title } ?: "Resume?") },
@@ -283,7 +330,7 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
         )
     }
 
-    menu?.let { m ->
+    menu?.takeIf { !inPip }?.let { m ->
         val choices = remember(m, ui.tracks, ui.info, ui.syncMs, ui.pictureDelayMs) {
             when (m) {
                 Menu.Subtitles -> vm.subtitleChoices()
@@ -332,6 +379,7 @@ private fun TopBar(
     onBack: () -> Unit,
     onMenu: (Menu) -> Unit,
     onCast: (() -> Unit)? = null,
+    onPip: (() -> Unit)? = null,
     onDown: () -> Boolean = { false },
 ) {
     val item = ui.item
@@ -363,6 +411,8 @@ private fun TopBar(
             IconButton(onClick = { onMenu(Menu.Audio) }) { Icon(Icons.Filled.Audiotrack, contentDescription = "Audio", tint = Color.White) }
             IconButton(onClick = { onMenu(Menu.Quality) }) { Icon(Icons.Filled.HighQuality, contentDescription = "Quality", tint = Color.White) }
         }
+        // In the corner: the player shrinks into a small window over other apps (phones and tablets).
+        onPip?.let { IconButton(onClick = it) { Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Picture-in-picture", tint = Color.White) } }
     }
 }
 
@@ -442,19 +492,25 @@ private class RemotePlayerView(context: Context) : PlayerView(context) {
     }
 }
 
-/** Landscape and full screen while the player is open; back to normal after. */
+/**
+ * Full screen while the player is open, and on a phone landscape too; back to normal after. A tablet or foldable turns
+ * with the device instead: Android 16 ignores an app's orientation on screens that large, and Google Play asks apps not
+ * to set one there. Phone or not is decided as the player opens (a small window's size isn't a phone's screen).
+ */
 @Composable
 internal fun ImmersiveLandscape() {
     val activity = LocalActivity.current ?: return
+    val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp
+    val phone = remember(activity) { phoneSized(smallestWidth) }
     DisposableEffect(activity) {
         val previous = activity.requestedOrientation
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (phone) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val insets = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insets.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
             insets.show(WindowInsetsCompat.Type.systemBars())
-            activity.requestedOrientation = previous
+            if (phone) activity.requestedOrientation = previous
         }
     }
 }

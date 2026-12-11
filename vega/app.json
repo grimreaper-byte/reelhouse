@@ -1,0 +1,5 @@
+{
+  "//": "The name must be the component id in manifest.toml (package id + .main)",
+  "name": "app.reelhouse.android.main",
+  "displayName": "Reelhouse"
+}

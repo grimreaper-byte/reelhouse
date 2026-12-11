@@ -1,0 +1,400 @@
+// What Reelhouse's API answers (server/routes/*.js), as the Android app reads it (data/model/Models.kt). Fields a
+// newer or older server adds or leaves out are fine: everything not always sent is optional.
+
+export interface NetworkInfo {
+  ip?: string | null;
+  local?: boolean;
+  wireguard?: boolean;
+  tunnel?: boolean;
+}
+
+/** GET /api/server (no sign-in needed): also how the app checks that an address reaches Reelhouse. */
+export interface ServerInfo {
+  /** Stable for a Reelhouse install (older servers don't send it). */
+  id?: string | null;
+  name?: string;
+  version?: string;
+  setupRequired?: boolean;
+  network?: NetworkInfo | null;
+}
+
+export interface User {
+  id: number;
+  username: string;
+  isAdmin?: boolean;
+  /** Their picture's address on Reelhouse (it changes with the picture), or null. */
+  avatar?: string | null;
+}
+
+/** POST /api/auth/pair and POST /api/auth/device. */
+export interface SignInResponse {
+  token: string;
+  user: User;
+  server?: {name?: string; version?: string} | null;
+}
+
+/** The preferred audio language (null: the file's default track), with every code a file may use for it. */
+export interface AudioDefaults {
+  language?: string | null;
+  codes?: string[];
+}
+
+/** off | forced | foreign | always, and that language's codes. */
+export interface SubtitleDefaults {
+  mode?: string;
+  language?: string | null;
+  codes?: string[];
+}
+
+export interface Defaults {
+  remoteQuality?: string;
+  allowDownloads?: boolean;
+  audio?: AudioDefaults;
+  subtitles?: SubtitleDefaults;
+  markers?: {intro?: string; credits?: string};
+}
+
+/** GET /api/me */
+export interface MeResponse {
+  user: User;
+  network?: NetworkInfo | null;
+  defaults?: Defaults;
+  liveTv?: {available?: boolean; canRecord?: boolean; radio?: boolean};
+  requests?: {available?: boolean; count?: number};
+}
+
+// ---------- browsing (Models.kt) ----------
+
+export interface Library {
+  id: number;
+  name: string;
+  /** movie | show */
+  type: string;
+  /** The one picked in Settings → Libraries (see libraryIconName); none from older servers. */
+  icon?: string | null;
+  count?: number;
+}
+
+export interface Images {
+  poster?: string | null;
+  backdrop?: string | null;
+  thumb?: string | null;
+}
+
+export interface ItemState {
+  /** Seconds. */
+  position?: number;
+  watched?: boolean;
+  viewCount?: number;
+}
+
+/** A live TV channel (Continue Watching, when Settings → Live TV shows channels there). */
+export interface Channel {
+  uuid: string;
+  name: string;
+  number?: number | null;
+  radio?: boolean;
+  /** /api/livetv/channels/<uuid>/icon?v=…, or null when Tvheadend has no logo for it. */
+  icon?: string | null;
+}
+
+export interface CastMember {
+  name: string;
+  role?: string | null;
+  profile?: string | null;
+}
+
+export interface VideoInfo {
+  codec?: string | null;
+  width?: number | null;
+  height?: number | null;
+  bitDepth?: number | null;
+  hdr?: string | null;
+}
+
+export interface AudioInfo {
+  index?: number | null;
+  codec?: string | null;
+  channels?: number | null;
+  language?: string | null;
+  title?: string | null;
+  isDefault?: boolean;
+}
+
+export interface SubtitleInfo {
+  index?: number | null;
+  codec?: string | null;
+  language?: string | null;
+  title?: string | null;
+  forced?: boolean;
+  format?: string | null;
+}
+
+export interface MediaInfo {
+  container?: string | null;
+  duration?: number | null;
+  bitrate?: number | null;
+  fileSize?: number | null;
+  video?: VideoInfo | null;
+  audio?: AudioInfo[];
+  subtitles?: SubtitleInfo[];
+  external?: SubtitleInfo[];
+}
+
+/** One copy of a film that has more than one; Play plays the first (the best). */
+export interface Version {
+  id: number;
+  /** SD, 720p, 1080p, 4K… */
+  label: string;
+  width?: number | null;
+  height?: number | null;
+  videoCodec?: string | null;
+  audioCodec?: string | null;
+  container?: string | null;
+  fileSize?: number | null;
+  bitrate?: number | null;
+  media?: MediaInfo | null;
+}
+
+/** A movie, show, season or episode (serializeItem in server/items.js), or a channel in Continue Watching. */
+export interface Item {
+  /** None on a channel. */
+  id: number;
+  libraryId?: number | null;
+  /** movie | show | season | episode | channel */
+  type: string;
+  title: string;
+  year?: number | null;
+  showId?: number | null;
+  seasonNumber?: number | null;
+  episodeNumber?: number | null;
+  episodeEnd?: number | null;
+  airDate?: string | null;
+  rating?: number | null;
+  contentRating?: string | null;
+  /** Seconds. */
+  duration?: number | null;
+  images?: Images;
+  state?: ItemState;
+  videoResolution?: string | null;
+  leafCount?: number | null;
+  viewedLeafCount?: number | null;
+  childCount?: number | null;
+  overview?: string | null;
+  show?: {id: number; title: string; poster?: string | null} | null;
+  newCount?: number | null;
+  channel?: Channel | null;
+  // Only on detail pages:
+  tagline?: string | null;
+  genres?: string[];
+  cast?: CastMember[];
+  directors?: string[];
+  studio?: string | null;
+  media?: MediaInfo | null;
+  versions?: Version[];
+  /** Set on one of a film's other copies: the film (its best copy). */
+  versionOf?: number | null;
+  /** In "More with <actor>" rows and on a person's page: the part they played. */
+  role?: string | null;
+  /** On a person's page: they directed it. */
+  directed?: boolean;
+  /** Home's "Watched by Others": who (most recent first), with pictures from server 0.29.0, and when (ms). */
+  watchedBy?: string[];
+  watchedByUsers?: User[];
+  watchedAt?: number | null;
+}
+
+export interface Hub {
+  id: string;
+  title: string;
+  /** poster | landscape */
+  style?: string;
+  libraryId?: number | null;
+  items?: Item[];
+}
+
+/** GET /api/hubs/home */
+export interface HomeResponse {
+  hubs?: Hub[];
+  libraries?: Library[];
+}
+
+/** GET /api/libraries/:id/items */
+export interface LibraryItemsResponse {
+  library: Library;
+  items?: Item[];
+}
+
+export interface Genre {
+  genre: string;
+  n?: number;
+}
+
+export interface SeasonRef {
+  id: number;
+  title: string;
+  seasonNumber?: number | null;
+}
+
+/** GET /api/items/:id: the item plus what its page shows around it. */
+export interface ItemDetails {
+  item: Item;
+  /** A show's seasons, a season's episodes. */
+  children?: Item[];
+  /** The next episode to watch. */
+  onDeck?: Item | null;
+  show?: Item | null;
+  season?: Item | null;
+  /** A season's siblings. */
+  seasons?: SeasonRef[];
+  prev?: Item | null;
+  next?: Item | null;
+}
+
+export interface CastRow {
+  name: string;
+  profile?: string | null;
+  items?: Item[];
+}
+
+/** GET /api/items/:id/related */
+export interface Related {
+  similar?: Item[];
+  byCast?: CastRow[];
+}
+
+/** A movie someone has been in that isn't on the server (from TMDB; nothing to open). */
+export interface OtherMovie {
+  tmdbId: number;
+  title: string;
+  year?: number | null;
+  role?: string | null;
+  poster?: string | null;
+}
+
+/** Who someone is, from TMDB (dates are YYYY-MM-DD; age is their age at death if they've died). */
+export interface PersonInfo {
+  biography?: string | null;
+  birthday?: string | null;
+  deathday?: string | null;
+  birthplace?: string | null;
+  age?: number | null;
+}
+
+/** GET /api/people: a cast member's titles on the server, then their other movies. */
+export interface PersonPage {
+  name: string;
+  profile?: string | null;
+  info?: PersonInfo | null;
+  items?: Item[];
+  /** status: ok | off (no TMDB key) | unknown (TMDB doesn't know them) | failed. */
+  others?: {status?: string; items?: OtherMovie[]};
+}
+
+/** GET /api/search */
+export interface SearchResults {
+  movies?: Item[];
+  shows?: Item[];
+  episodes?: Item[];
+  /** Titles matched by cast or director. */
+  people?: Item[];
+}
+
+// ---------- playing (android/.../data/playback/PlaybackModels.kt, server/routes/playback.js) ----------
+
+/** What this TV plays itself, in the names the server's playback decision uses (server/transcode/profile.js). */
+export interface Caps {
+  containers: string[];
+  video: string[];
+  audio: string[];
+  /** Vega's player has no audio track list in URL mode: a file's other sound tracks come converted. */
+  audioTracks: boolean;
+  /** Pictures the player can take copied into the server's HLS segments (the sound or file converted around them). */
+  copyVideo?: string[];
+  mse: boolean;
+  nativeHls: boolean;
+}
+
+/** POST /api/playback/:id */
+export interface PlaybackRequest {
+  caps: Caps;
+  quality: string;
+  audioIndex?: number | null;
+  burnSubtitle?: number | null;
+  forceTranscode?: boolean;
+  /** The conversion this one replaces; the server stops it. */
+  previousSession?: string | null;
+}
+
+export interface AudioTrack {
+  index: number;
+  codec?: string | null;
+  channels?: number | null;
+  language?: string | null;
+  title?: string | null;
+  isDefault?: boolean;
+}
+
+export interface SubtitleTrack {
+  /** s<stream index> for subtitles in the file, x<n> for files next to it. */
+  id: string;
+  streamIndex?: number | null;
+  language?: string | null;
+  title?: string | null;
+  codec?: string | null;
+  /** Already only where the server believes it (server/media/forced.js). */
+  forced?: boolean;
+  isDefault?: boolean;
+  external?: boolean;
+  /** text (WebVTT at url) | image (only burned in) | unsupported */
+  kind?: string;
+  url?: string | null;
+}
+
+export interface Chapter {
+  start: number;
+  end?: number | null;
+  title?: string | null;
+}
+
+/** An intro or end credits (type: intro | credits), in seconds of the film. */
+export interface Marker {
+  type: string;
+  start: number;
+  end: number;
+  source?: string | null;
+}
+
+/** The server's decision: play the file as it is ("direct") or a conversion ("hls"), and what's in it. */
+export interface PlaybackInfo {
+  playId: string;
+  mode: string;
+  url: string;
+  sessionId?: string | null;
+  reasons?: string[];
+  quality?: string;
+  /** The qualities worth offering for this file (empty from older servers). */
+  qualities?: string[];
+  duration?: number | null;
+  audioIndex?: number | null;
+  burnSubtitle?: number | null;
+  audioTracks?: AudioTrack[];
+  subtitleTracks?: SubtitleTrack[];
+  video?: {codec?: string | null; width?: number | null; height?: number | null; hdr?: string | null} | null;
+  chapters?: Chapter[];
+  markers?: Marker[];
+  /** Where a converted stream's time 0 is in the film (seconds): a copied picture starts at its first keyframe. */
+  timelineStart?: number;
+  next?: Item | null;
+  prev?: Item | null;
+}
+
+export interface Quality {
+  id: string;
+  label: string;
+  height?: number | null;
+  bitrate?: number | null;
+}
+
+/** POST /api/progress states. */
+export type PlayState = 'playing' | 'paused' | 'stopped' | 'ended';

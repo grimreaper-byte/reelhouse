@@ -35,6 +35,12 @@ Status: milestones 1–5 are done. You can:
   **Skip credits** after a show's last episode, as the server's **Settings → Intros & credits** says (since 0.17.0,
   with Reelhouse 0.27.0; on a TV box, OK presses the button while it shows, the arrows still wind on and back, and
   Back puts it away);
+- keep a film, an episode or a TV channel playing in a small window over other apps with the picture-in-picture
+  button at the top right of the player's controls (since 0.19.0, on phones and tablets; the window's buttons go back
+  5 seconds, pause and forward 15 seconds, and the next episode plays on in it). Leaving the app any other way still
+  pauses the film or stops the channel, as before;
+- see each page drawn behind the status and navigation bars, with light icons on them (since 0.19.0), and turn a
+  tablet either way round: only phones keep the player sideways;
 - download movies, episodes and whole seasons to watch offline, when Reelhouse allows downloads;
 - install it from your Reelhouse, and update it from there too;
 - watch Live TV and listen to Radio from Tvheadend, when Reelhouse has it and your account may (since 0.2.0): the

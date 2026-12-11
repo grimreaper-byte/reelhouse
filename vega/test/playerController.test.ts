@@ -1,0 +1,687 @@
+import {Item, ItemDetails, MeResponse, PlaybackInfo, PlaybackRequest, SubtitleTrack} from '../src/api/types';
+import {DEFAULT_QUALITIES} from '../src/player/logic';
+import {
+  MediaElement,
+  METADATA_WAIT_MS,
+  PlayerController,
+  PlayerDeps,
+  REPORT_EVERY_MS,
+  STALL_MS,
+} from '../src/player/PlayerController';
+
+/** Vega's VideoPlayer as far as the controller uses it; the test moves its time and sends its events. */
+class FakeMedia implements MediaElement {
+  src = '';
+  currentTime = 0;
+  duration = NaN;
+  paused = true;
+  ended = false;
+  error: {code: number; message?: string} | null = null;
+  frames = 1;
+  surface: string | null = null;
+  private listeners = new Map<string, Set<() => void>>();
+
+  play = jest.fn(() => {
+    this.paused = false;
+  });
+  pause = jest.fn(() => {
+    if (this.paused) return;
+    this.paused = true;
+    this.emit('pause');
+  });
+  addEventListener(type: string, l: () => void) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type)!.add(l);
+  }
+  removeEventListener(type: string, l: () => void) {
+    this.listeners.get(type)?.delete(l);
+  }
+  emit(type: string) {
+    this.listeners.get(type)?.forEach(l => l());
+  }
+  getVideoPlaybackQuality() {
+    return {totalVideoFrames: this.frames};
+  }
+  setSurfaceHandle(h: string) {
+    this.surface = h;
+  }
+  clearSurfaceHandle() {
+    this.surface = null;
+  }
+  /** It loaded and started playing. */
+  started() {
+    this.emit('loadedmetadata');
+    this.paused = false;
+    this.emit('playing');
+  }
+}
+
+const episode = (id: number, n: number): Item => ({
+  id,
+  type: 'episode',
+  title: `Episode ${n}`,
+  seasonNumber: 1,
+  episodeNumber: n,
+  duration: 1400,
+});
+const E1 = episode(10, 1);
+const E2 = episode(11, 2);
+
+const EN: SubtitleTrack = {id: 's3', language: 'eng', kind: 'text', url: '/api/subtitles/10/s3.vtt?token=t'};
+const FR: SubtitleTrack = {id: 's4', language: 'fre', kind: 'text', url: '/api/subtitles/10/s4.vtt?token=t'};
+const PGS: SubtitleTrack = {id: 's5', language: 'eng', kind: 'image', streamIndex: 5};
+
+const VTT = `WEBVTT
+
+00:00:05.000 --> 00:00:07.000
+Hello there
+`;
+
+function answer(id: number, req: PlaybackRequest, extra: Partial<PlaybackInfo> = {}): PlaybackInfo {
+  const converted =
+    req.forceTranscode || req.audioIndex === 2 || req.burnSubtitle != null || req.quality !== 'original';
+  return {
+    playId: `p${id}`,
+    mode: converted ? 'hls' : 'direct',
+    url: converted ? `/api/hls/sess${id}/index.m3u8` : `/api/stream/${id}?token=t`,
+    sessionId: converted ? `sess${id}` : null,
+    reasons: converted ? ['asked'] : [],
+    quality: req.quality,
+    qualities: ['original', '4m-720'],
+    duration: 1400,
+    audioIndex: req.audioIndex ?? 1,
+    burnSubtitle: req.burnSubtitle ?? null,
+    audioTracks: [
+      {index: 1, language: 'eng', codec: 'aac', channels: 2},
+      {index: 2, language: 'fre', codec: 'ac3', channels: 6},
+    ] as PlaybackInfo['audioTracks'],
+    subtitleTracks: [EN, FR, PGS],
+    video: {codec: 'h264', width: 1920, height: 1080},
+    chapters: [
+      {start: 0, end: 300, title: 'Opening'},
+      {start: 300, end: 900, title: 'Middle'},
+      {start: 900, end: 1400, title: 'End'},
+    ],
+    markers: [
+      {type: 'intro', start: 60, end: 120},
+      {type: 'credits', start: 1300, end: 1400},
+    ],
+    timelineStart: 0,
+    next: id === E1.id ? E2 : null,
+    ...extra,
+  };
+}
+
+interface Setup {
+  defaults?: MeResponse['defaults'];
+  answer?: (id: number, req: PlaybackRequest) => PlaybackInfo;
+  canDecodePicture?: (codec: string | null | undefined, w: number | null | undefined) => boolean;
+  startAt?: number;
+}
+
+function setup(o: Setup = {}) {
+  const medias: FakeMedia[] = [];
+  const saved = new Map<string, string>();
+  const api = {
+    me: jest.fn(async () => ({user: {id: 1, username: 'viewer'}, defaults: o.defaults ?? {}} as unknown as MeResponse)),
+    item: jest.fn(
+      async (id: number): Promise<ItemDetails> => ({
+        item: id === E2.id ? E2 : E1,
+        show: {id: 1, type: 'show', title: 'A Show'},
+      }),
+    ),
+    playback: jest.fn(async (id: number, req: PlaybackRequest) => (o.answer ?? answer)(id, req)),
+    progress: jest.fn(async () => {}),
+    endSession: jest.fn(async () => {}),
+    qualities: jest.fn(async () => DEFAULT_QUALITIES),
+    text: jest.fn(async () => VTT),
+    url: (p: string) => `http://reelhouse.test:8599${p}`,
+  };
+  const deps: PlayerDeps = {
+    api,
+    caps: async () => ({
+      containers: ['mkv'],
+      video: ['h264'],
+      audio: ['aac'],
+      audioTracks: false,
+      mse: false,
+      nativeHls: true,
+    }),
+    canDecodePicture: async (codec, w) => (o.canDecodePicture ? o.canDecodePicture(codec, w) : true),
+    prefs: {
+      quality: async atHome => saved.get(String(atHome)) ?? null,
+      setQuality: async (atHome, id) => {
+        saved.set(String(atHome), id);
+      },
+    },
+    atHome: () => true,
+    awaitRoute: async () => true,
+    createMedia: async () => {
+      const m = new FakeMedia();
+      medias.push(m);
+      return m;
+    },
+    releaseMedia: jest.fn(async () => {}),
+  };
+  const c = new PlayerController(deps, E1.id, o.startAt ?? 0);
+  const media = () => medias[medias.length - 1];
+  const states = () => api.progress.mock.calls.map(call => (call as unknown[])[3]);
+  const lastRequest = () => api.playback.mock.calls[api.playback.mock.calls.length - 1][1] as PlaybackRequest;
+  return {c, api, deps, medias, media, states, lastRequest};
+}
+
+const flush = async () => {
+  for (let i = 0; i < 100; i++) await Promise.resolve();
+};
+const advance = async (ms: number) => {
+  jest.advanceTimersByTime(ms);
+  await flush();
+};
+
+/** Plays on to a time, ticking as it goes. */
+async function playTo(m: FakeMedia, t: number) {
+  m.currentTime = t;
+  await advance(250);
+}
+
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => {
+  jest.clearAllTimers();
+  jest.useRealTimers();
+});
+
+describe('starting', () => {
+  test('asks how to play, plays the file as it is from the resume point, and reports', async () => {
+    const t = setup({startAt: 600});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    expect(t.lastRequest()).toMatchObject({
+      quality: 'original',
+      forceTranscode: false,
+      audioIndex: null,
+      burnSubtitle: null,
+    });
+    expect(m.src).toBe('http://reelhouse.test:8599/api/stream/10?token=t');
+    expect(m.play).not.toHaveBeenCalled(); // not before it's at the resume point
+    expect(t.c.getState().loading).toBe(true);
+    m.started();
+    expect(m.currentTime).toBe(600);
+    expect(t.c.getState()).toMatchObject({
+      loading: false,
+      playing: true,
+      showTitle: 'A Show',
+      qualityLabel: 'Original',
+    });
+    expect(t.c.getState().item?.id).toBe(10);
+
+    m.currentTime = 610;
+    await advance(REPORT_EVERY_MS);
+    expect(t.api.progress).toHaveBeenLastCalledWith(10, 610, 1400, 'playing', expect.objectContaining({playId: 'p10'}));
+    m.pause();
+    expect(t.states().slice(-1)).toEqual(['paused']);
+    await advance(REPORT_EVERY_MS);
+    expect(t.states().filter(s => s === 'playing').length).toBe(1); // not while paused
+    await t.c.close();
+    expect(t.states().slice(-1)).toEqual(['stopped']);
+    expect(t.deps.releaseMedia).toHaveBeenCalledWith(m);
+  });
+
+  test('a file whose length never comes plays anyway, and seeks once it does', async () => {
+    const t = setup({startAt: 300});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    await advance(METADATA_WAIT_MS - 100);
+    expect(m.play).not.toHaveBeenCalled();
+    await advance(200);
+    expect(m.play).toHaveBeenCalledTimes(1);
+    m.emit('loadedmetadata');
+    expect(m.currentTime).toBe(300);
+    expect(m.play).toHaveBeenCalledTimes(1);
+  });
+
+  test('from the start: plays at once', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    expect(t.media().play).toHaveBeenCalled();
+  });
+
+  test('a converted stream: its time shifted by timelineStart, and its session ended on leaving', async () => {
+    const t = setup({
+      startAt: 100,
+      answer: (id, req) => answer(id, {...req, forceTranscode: true}, {timelineStart: 2.5}),
+    });
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    expect(m.currentTime).toBe(97.5);
+    await t.c.close();
+    expect(t.api.progress).toHaveBeenLastCalledWith(10, 100, 1400, 'stopped', expect.anything());
+    expect(t.api.endSession).toHaveBeenCalledWith('sess10');
+  });
+
+  test('a picture too big for this TV is converted from the start', async () => {
+    const t = setup({
+      answer: (id, req) =>
+        answer(id, req, req.forceTranscode ? {} : {video: {codec: 'hevc', width: 3840, height: 2160}}),
+      canDecodePicture: (_codec, w) => (w ?? 0) < 3000,
+    });
+    await t.c.start();
+    await flush();
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().forceTranscode).toBe(true);
+    expect(t.media().src).toContain('/api/hls/sess10/');
+  });
+
+  test("the item can't be fetched: an error to try again from", async () => {
+    const t = setup();
+    t.api.item.mockRejectedValueOnce(new Error('Not found'));
+    await t.c.start();
+    await flush();
+    expect(t.c.getState()).toMatchObject({loading: false, error: 'Not found'});
+    t.c.retry();
+    await flush();
+    expect(t.c.getState().error).toBeNull();
+    expect(t.media().src).toContain('/api/stream/10');
+  });
+});
+
+describe('trouble', () => {
+  test('a stream that stops without a word: a spinner, then a reconnect, then the error', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    t.media().started();
+    await playTo(t.media(), 30);
+    await advance(2000); // no progress
+    expect(t.c.getState().buffering).toBe(true);
+    await advance(STALL_MS);
+    expect(t.c.getState().status).toBe('Reconnecting…');
+    await advance(2000 + 2000 + 1000);
+    expect(t.api.playback).toHaveBeenCalledTimes(2); // asked again from where it was
+    t.media().started();
+    await playTo(t.media(), 31);
+    expect(t.c.getState()).toMatchObject({buffering: false, status: null, error: null});
+  });
+
+  test("a file the TV can't decode is converted; three more failures and it gives up", async () => {
+    const t = setup({startAt: 50});
+    await t.c.start();
+    await flush();
+    let m = t.media();
+    m.started();
+    m.currentTime = 70;
+    m.error = {code: 3};
+    m.emit('error');
+    expect(t.c.getState().status).toMatch(/converting/);
+    await flush();
+    expect(t.lastRequest().forceTranscode).toBe(true);
+    expect(m.src).toContain('/api/hls/');
+    m.emit('loadedmetadata');
+    expect(m.currentTime).toBe(70);
+    for (let i = 0; i < 3; i++) {
+      m.error = {code: 3};
+      m.emit('error');
+      await flush();
+    }
+    expect(t.api.playback).toHaveBeenCalledTimes(4);
+    m = t.media();
+    m.error = {code: 3};
+    m.emit('error');
+    expect(t.c.getState().error).toMatch(/can't be played/);
+  });
+
+  test('an error in the last seconds is the end', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    m.currentTime = 1392;
+    m.error = {code: 3};
+    m.emit('error');
+    expect(t.states()).toContain('ended');
+    expect(t.c.getState().upNext?.id).toBe(11);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
+
+  test('sound but no picture for 3 s of playing: converted', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.frames = 0;
+    m.started();
+    for (let s = 0; s <= 2.5; s += 0.25) await playTo(m, s);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    for (let s = 2.75; s <= 3.5; s += 0.25) await playTo(m, s);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().forceTranscode).toBe(true);
+  });
+
+  test("the decoder's size counts as a picture, though the frame count stays 0 (MP4 on Vega)", async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.frames = 0;
+    m.started();
+    m.emit('resize');
+    for (let s = 0; s <= 6; s += 0.25) await playTo(m, s);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
+
+  test('a picture showing: no conversion', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    for (let s = 0; s <= 5; s += 0.25) await playTo(m, s);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Up next', () => {
+  test('at the end: a 10 s countdown, then the next episode from its start', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    m.currentTime = 1400;
+    m.ended = true;
+    m.paused = true;
+    m.emit('ended');
+    expect(t.states()).toEqual(['ended']);
+    expect(t.c.getState()).toMatchObject({countdown: 10, upNextFromCredits: false});
+    await advance(1000);
+    expect(t.c.getState().countdown).toBe(9);
+    await advance(9000);
+    expect(t.api.item).toHaveBeenLastCalledWith(11);
+    expect(t.api.playback).toHaveBeenLastCalledWith(11, expect.anything());
+    expect(t.c.getState().upNext).toBeNull();
+    expect(t.states()).toEqual(['ended']); // no "stopped" for the episode that ended
+  });
+
+  test('Cancel at the very end leaves; the last episode leaves at its end', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    t.media().started();
+    t.media().emit('ended');
+    t.c.cancelUpNext();
+    expect(t.c.getState()).toMatchObject({upNext: null, finished: true});
+
+    const last = setup({answer: (id, req) => answer(id, req, {next: null})});
+    await last.c.start();
+    await flush();
+    last.media().started();
+    last.media().emit('ended');
+    expect(last.c.getState().finished).toBe(true);
+  });
+
+  test('at the end credits: counts only while playing; Watch credits puts it away for good', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, 1310);
+    expect(t.c.getState()).toMatchObject({upNextFromCredits: true, countdown: 10});
+    expect(t.c.getState().segment?.type).toBe('credits');
+    m.pause();
+    await advance(3000);
+    expect(t.c.getState().countdown).toBe(10);
+    m.play();
+    await advance(1000);
+    expect(t.c.getState().countdown).toBeLessThan(10);
+    t.c.watchCredits();
+    await playTo(m, 1320);
+    expect(t.c.getState()).toMatchObject({upNext: null, segment: null});
+    m.ended = true;
+    m.emit('ended');
+    expect(t.c.getState().upNext?.id).toBe(11); // the end itself still offers the next one
+  });
+
+  test('from the credits, going back before them puts it away', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, 1310);
+    expect(t.c.getState().upNext).not.toBeNull();
+    await playTo(m, 1395); // past the button's end: still showing
+    expect(t.c.getState().upNext).not.toBeNull();
+    await playTo(m, 1000);
+    expect(t.c.getState()).toMatchObject({upNext: null, segment: null});
+  });
+});
+
+describe('Skip intro', () => {
+  test('a button during the intro; Skip goes past it; Back puts it away', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, 65);
+    expect(t.c.getState().segment).toMatchObject({type: 'intro', end: 120});
+    expect(t.c.skipSegment()).toBe(true);
+    expect(m.currentTime).toBe(120);
+    expect(t.c.getState().segment).toBeNull();
+
+    await playTo(m, 50); // back before it: the button again
+    await playTo(m, 61);
+    expect(t.c.getState().segment?.type).toBe('intro');
+    t.c.dismissSegment();
+    await playTo(m, 62);
+    expect(t.c.getState().segment).toBeNull();
+  });
+
+  test('skipped by itself when Settings say so, with a note', async () => {
+    const t = setup({defaults: {markers: {intro: 'auto', credits: 'off'}}});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, 61);
+    expect(m.currentTime).toBe(120);
+    expect(t.c.getState().note).toBe('Skipped intro');
+    await advance(2000);
+    expect(t.c.getState().note).toBeNull();
+    await playTo(m, 1310);
+    expect(t.c.getState().upNext).toBeNull(); // credits off
+  });
+
+  test('Skip credits on the last episode ends it', async () => {
+    const t = setup({answer: (id, req) => answer(id, req, {next: null})});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, 1310);
+    expect(t.c.getState().segment?.type).toBe('credits');
+    t.c.skipSegment();
+    expect(t.states()).toContain('ended');
+    expect(t.c.getState().finished).toBe(true);
+  });
+});
+
+describe('subtitles', () => {
+  test('as Settings say, drawn from the WebVTT; Off carries on to the next episode', async () => {
+    const t = setup({defaults: {subtitles: {mode: 'always', codes: ['en', 'eng']}}});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    expect(t.c.getState().subtitle?.id).toBe('s3');
+    expect(t.api.text).toHaveBeenCalledWith(EN.url);
+    await playTo(m, 5.5);
+    expect(t.c.getState().cues.map(c => c.lines[0][0].text)).toEqual(['Hello there']);
+    await playTo(m, 7.5);
+    expect(t.c.getState().cues).toEqual([]);
+
+    const choices = t.c.subtitleChoices();
+    expect(choices.map(c => [c.key, c.checked ?? false])).toEqual([
+      ['off', false],
+      ['s3', true],
+      ['s4', false],
+      ['s5', false],
+    ]);
+    expect(choices.find(c => c.key === 's5')?.detail).toBe('burned in');
+    choices.find(c => c.key === 'off')!.pick();
+    expect(t.c.getState()).toMatchObject({subtitle: null, cues: []});
+    t.c.playNext();
+    await flush();
+    expect(t.c.getState().item?.id).toBe(11);
+    expect(t.c.getState().subtitle).toBeNull();
+  });
+
+  test('a picture track is burned in by the server; a text one after it drops that', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    t.media().started();
+    t.c
+      .subtitleChoices()
+      .find(c => c.key === 's5')!
+      .pick();
+    await flush();
+    expect(t.lastRequest().burnSubtitle).toBe(5);
+    expect(t.c.subtitleChoices().find(c => c.key === 's5')?.checked).toBe(true);
+    t.c
+      .subtitleChoices()
+      .find(c => c.key === 's4')!
+      .pick();
+    await flush();
+    expect(t.lastRequest().burnSubtitle).toBeNull();
+    expect(t.c.getState().subtitle?.id).toBe('s4');
+  });
+
+  test("subtitles that won't load: a note, and none drawn", async () => {
+    const t = setup({defaults: {subtitles: {mode: 'always', codes: ['en', 'eng']}}});
+    t.api.text.mockRejectedValueOnce(new Error('404'));
+    await t.c.start();
+    await flush();
+    expect(t.c.getState().note).toMatch(/subtitles/);
+    await playTo(t.media(), 6);
+    expect(t.c.getState().cues).toEqual([]);
+  });
+});
+
+describe('menus', () => {
+  test('another sound track is asked of the server, from where it is', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    m.currentTime = 333;
+    const audio = t.c.audioChoices();
+    expect(audio.map(a => [a.key, a.checked])).toEqual([
+      ['1', true],
+      ['2', false],
+    ]);
+    audio[1].pick();
+    await flush();
+    expect(t.lastRequest().audioIndex).toBe(2);
+    m.emit('loadedmetadata');
+    expect(m.currentTime).toBe(333);
+  });
+
+  test('a quality is kept for the place and asked for', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    t.media().started();
+    const q = t.c.qualityChoices();
+    expect(q.map(x => x.key)).toEqual(['original', '4m-720']);
+    q[1].pick();
+    await flush();
+    expect(await t.deps.prefs.quality(true)).toBe('4m-720');
+    expect(t.lastRequest().quality).toBe('4m-720');
+    expect(t.c.getState().qualityLabel).toBe('720p · 4 Mbps');
+  });
+
+  test('chapters: on to the next with its name, back to the start of this one', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    m.currentTime = 400;
+    t.c.skipChapter(true);
+    expect(m.currentTime).toBe(900);
+    expect(t.c.getState().note).toBe('Chapter 3 of 3 · End');
+    m.currentTime = 950;
+    t.c.skipChapter(false);
+    expect(m.currentTime).toBe(900);
+    t.c.skipChapter(true);
+    expect(t.c.getState().note).toBe('This is the last chapter');
+  });
+
+  test('winding stays inside the film', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    m.currentTime = 5;
+    t.c.seekBy(-10);
+    expect(m.currentTime).toBe(0);
+    m.currentTime = 1395;
+    t.c.seekBy(10);
+    expect(m.currentTime).toBe(1399);
+  });
+});
+
+describe('the background', () => {
+  test('let go in the background, carried on from there in front', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const first = t.media();
+    first.started();
+    first.currentTime = 500;
+    await t.c.background();
+    expect(t.states().slice(-1)).toEqual(['paused']);
+    expect(t.deps.releaseMedia).toHaveBeenCalledWith(first);
+    expect(t.c.getState().playing).toBe(false);
+    await t.c.foreground();
+    await flush();
+    const second = t.media();
+    expect(second).not.toBe(first);
+    expect(second.src).toContain('/api/stream/10');
+    second.emit('loadedmetadata');
+    expect(second.currentTime).toBe(500);
+  });
+
+  test('sent to the background while still starting: starts again where it was going to', async () => {
+    const t = setup({startAt: 250});
+    await t.c.start();
+    await t.c.background();
+    await flush();
+    await t.c.foreground();
+    await flush();
+    t.media().emit('loadedmetadata');
+    expect(t.media().currentTime).toBe(250);
+  });
+
+  test('the surface handle goes to each new player', async () => {
+    const t = setup();
+    t.c.setSurface('surface-1');
+    await t.c.start();
+    await flush();
+    expect(t.media().surface).toBe('surface-1');
+    await t.c.background();
+    await t.c.foreground();
+    await flush();
+    expect(t.media().surface).toBe('surface-1');
+  });
+});

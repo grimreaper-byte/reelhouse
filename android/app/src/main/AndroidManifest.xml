@@ -29,12 +29,15 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Reelhouse">
+        <!-- Picture-in-picture: a player's button shrinks it into a small window over other apps (ui/player/Pip.kt);
+             the size changes that brings are among configChanges, so nothing is recreated. -->
         <activity
             android:name=".MainActivity"
             android:banner="@drawable/tv_banner"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTop"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

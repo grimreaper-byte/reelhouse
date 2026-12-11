@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -81,6 +82,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import app.reelhouse.android.R
 import app.reelhouse.android.container
 import app.reelhouse.android.data.model.Programme
 import app.reelhouse.android.ui.common.LocalRemoteDevice
@@ -88,6 +90,12 @@ import app.reelhouse.android.ui.common.startFocus
 import app.reelhouse.android.ui.components.Button
 import app.reelhouse.android.ui.components.OutlinedButton
 import app.reelhouse.android.ui.player.ImmersiveLandscape
+import app.reelhouse.android.ui.player.PipBounds
+import app.reelhouse.android.ui.player.PipButton
+import app.reelhouse.android.ui.player.pipSource
+import app.reelhouse.android.ui.player.rememberInPip
+import app.reelhouse.android.ui.player.rememberPip
+import app.reelhouse.android.ui.player.rememberPipShape
 import app.reelhouse.android.ui.theme.Palette
 import app.reelhouse.android.ui.theme.PressRipple
 import kotlinx.coroutines.delay
@@ -115,6 +123,30 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
     val buttonFocus = remember { FocusRequester() }
     var atButtons by remember { mutableStateOf(false) }
     var keys by remember { mutableIntStateOf(0) } // each press holds off hiding the controls
+
+    // Picture-in-picture on a phone or tablet, for a TV channel (not radio): only from the button in the top bar's corner
+    // (ui/player/Pip.kt). While small, the picture alone; the window's buttons change channel, and play or pause.
+    val inPip = rememberInPip()
+    var playerBounds by remember { mutableStateOf<PipBounds?>(null) }
+    val enterPip = rememberPip(
+        inPip, rememberPipShape(vm.player), playerBounds,
+        buttons = listOf(
+            PipButton("previous", R.drawable.ic_pip_previous, "Previous channel"),
+            if (ui.playing) {
+                PipButton("pause", R.drawable.ic_pip_pause, "Pause")
+            } else {
+                PipButton("play", R.drawable.ic_pip_play, "Play")
+            },
+            PipButton("next", R.drawable.ic_pip_next, "Next channel"),
+        ),
+    ) { button ->
+        when (button) {
+            "previous" -> vm.zap(-1)
+            "next" -> vm.zap(1)
+            "play" -> vm.player.play()
+            "pause" -> vm.player.pause()
+        }
+    }?.takeIf { !ui.radio }
 
     if (!ui.radio) ImmersiveLandscape()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
@@ -182,7 +214,7 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
                 }
             },
             onRelease = { it.player = null },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().pipSource { playerBounds = it },
         )
         if (ui.radio) {
             RadioScreen(
@@ -226,18 +258,24 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
                     }
                 },
             )
-            AnimatedVisibility(controls || !ui.playing, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            AnimatedVisibility(!inPip && (controls || !ui.playing), enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                 TvControls(
                     ui, clock, timeOf,
                     onBack = onBack, onQuality = { picking = true }, onPrevious = { vm.zap(-1) }, onNext = { vm.zap(1) },
                     onPlayPause = vm::togglePlay, onLive = vm::goLive, buttonFocus = buttonFocus,
+                    onPip = enterPip?.let { enter ->
+                        {
+                            controls = false
+                            enter()
+                        }
+                    },
                 )
             }
         }
         if (ui.loading && ui.error == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Palette.Accent)
         }
-        ui.error?.let { error ->
+        ui.error?.takeIf { !inPip }?.let { error ->
             Surface(color = Color.Black.copy(alpha = 0.85f), shape = RoundedCornerShape(16.dp), modifier = Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(24.dp)) {
                 Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(ui.errorTitle ?: "Can’t play this channel", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -251,7 +289,7 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
         }
     }
 
-    if (picking) {
+    if (picking && !inPip) {
         QualityDialog(ui, onPick = { id -> picking = false; if (id != ui.quality) vm.setQuality(id) }, onDismiss = { picking = false })
     }
 }
@@ -269,9 +307,10 @@ private fun TvControls(
     onPlayPause: () -> Unit,
     onLive: () -> Unit,
     buttonFocus: FocusRequester,
+    onPip: (() -> Unit)? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
-        TopBar(ui, onBack, onQuality, Modifier.align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent))))
+        TopBar(ui, onBack, onQuality, Modifier.align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent))), onPip)
         if (!ui.loading || ui.playing) PlayButtons(ui, onPrevious, onNext, onPlayPause, buttonFocus, Modifier.align(Alignment.Center))
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -331,7 +370,7 @@ private fun RadioScreen(
 }
 
 @Composable
-private fun TopBar(ui: LivePlayerViewModel.Ui, onBack: () -> Unit, onQuality: () -> Unit, modifier: Modifier = Modifier) {
+private fun TopBar(ui: LivePlayerViewModel.Ui, onBack: () -> Unit, onQuality: () -> Unit, modifier: Modifier = Modifier, onPip: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = if (ui.radio) "Back to Radio" else "Back to the guide", tint = Color.White)
@@ -340,6 +379,8 @@ private fun TopBar(ui: LivePlayerViewModel.Ui, onBack: () -> Unit, onQuality: ()
         if (ui.qualities.size > 1) {
             IconButton(onClick = onQuality) { Icon(Icons.Filled.Settings, contentDescription = "Quality", tint = Color.White) }
         }
+        // In the corner: the channel shrinks into a small window over other apps (phones and tablets, TV channels only).
+        onPip?.let { IconButton(onClick = it) { Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Picture-in-picture", tint = Color.White) } }
     }
 }
 

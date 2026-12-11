@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,12 +13,13 @@ import app.reelhouse.android.data.pairing.PairingLink
 import app.reelhouse.android.data.pairing.PendingPairLink
 import app.reelhouse.android.ui.BootScreen
 import app.reelhouse.android.ui.ReelhouseRoot
+import app.reelhouse.android.ui.drawBehindSystemBars
 import app.reelhouse.android.ui.theme.ReelhouseTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        drawBehindSystemBars(window)
         if (savedInstanceState == null) takePairingLink(intent)
         setContent {
             ReelhouseTheme {

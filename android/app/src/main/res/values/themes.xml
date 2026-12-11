@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark, like the web app; Compose draws everything, this only colours the window while the app starts. -->
+    <!-- Dark, like the web app; Compose draws everything, this only colours the window while the app starts. The app
+         draws behind the system bars (ui/EdgeToEdge.kt), and their colours are set here, per Android version, rather
+         than in code: Android 15 deprecated the code for it, and Google Play warns about it. Android 15 and later make
+         the bars clear themselves. Each version's theme is whole (one in a values-vNN folder replaces this one).
+         Android 7.1 to 9: a clear status bar; a dark scrim behind the navigation bar's buttons. -->
     <style name="Theme.Reelhouse" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/navigation_scrim</item>
     </style>
 </resources>

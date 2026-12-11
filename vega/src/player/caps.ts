@@ -1,0 +1,93 @@
+// What this TV plays itself, in the names Reelhouse's playback decision uses (server/transcode/profile.js); anything
+// else the server converts. As android/.../data/playback/DeviceCaps.kt, but asked of Vega's Media Capabilities
+// (decodingInfo), which isn't always right: the emulator says yes to HEVC it can't play. The player's fallbacks (an
+// error, or no picture in 3 s → converted) cover that.
+
+import {Caps} from '../api/types';
+
+/** Containers Vega's player reads in URL mode (MKV and MP4 checked in the spike). Never AVI (the server converts). */
+export const CONTAINERS = ['mp4', 'mkv', 'webm', 'ts'];
+
+/** Sound every Vega device decodes (Amazon's media-player requirements). */
+const ALWAYS_AUDIO = ['aac', 'mp3', 'flac', 'opus'];
+
+/** A codec in the server's names and how decodingInfo is asked about it. */
+interface Check {
+  name: string;
+  video?: {contentType: string; width: number; height: number; bitrate: number; framerate: number};
+  audio?: {contentType: string; channels: string; bitrate: number; samplerate: number};
+}
+
+export const CHECKS: Check[] = [
+  {name: 'hevc', video: {contentType: 'video/mp4; codecs="hvc1.1.6.L120.90"', width: 1920, height: 1080, bitrate: 8e6, framerate: 24}},
+  {name: 'hevc10', video: {contentType: 'video/mp4; codecs="hvc1.2.4.L150.90"', width: 3840, height: 2160, bitrate: 2e7, framerate: 24}},
+  {name: 'av1', video: {contentType: 'video/mp4; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 8e6, framerate: 24}},
+  {name: 'vp9', video: {contentType: 'video/webm; codecs="vp9"', width: 1920, height: 1080, bitrate: 8e6, framerate: 24}},
+  {name: 'ac3', audio: {contentType: 'audio/mp4; codecs="ac-3"', channels: '6', bitrate: 640_000, samplerate: 48_000}},
+  {name: 'eac3', audio: {contentType: 'audio/mp4; codecs="ec-3"', channels: '6', bitrate: 640_000, samplerate: 48_000}},
+  {name: 'dts', audio: {contentType: 'audio/mp4; codecs="dtsc"', channels: '6', bitrate: 1_536_000, samplerate: 48_000}},
+];
+
+/** The capabilities for what decodingInfo said yes to (pure, tested). */
+export function capsFrom(supported: ReadonlySet<string>): Caps {
+  const video = ['h264'];
+  for (const v of ['hevc', 'hevc10', 'av1', 'vp9']) if (supported.has(v)) video.push(v);
+  const audio = [...ALWAYS_AUDIO];
+  for (const a of ['ac3', 'eac3', 'dts']) if (supported.has(a)) audio.push(a);
+  return {
+    containers: CONTAINERS,
+    video,
+    audio,
+    // URL mode lists no sound tracks to switch between: another than the file's default comes converted.
+    audioTracks: false,
+    // H.264 copied into the server's segments (the sound or the file converted around it) plays like any HLS.
+    copyVideo: ['h264'],
+    mse: false,
+    nativeHls: true,
+  };
+}
+
+export type DecodingInfo = (config: object) => Promise<{supported: boolean}>;
+
+let cached: Promise<Caps> | null = null;
+
+/** This TV's capabilities, asked once (a check that fails counts as no). */
+export function deviceCaps(decodingInfo: DecodingInfo): Promise<Caps> {
+  if (!cached) {
+    cached = (async () => {
+      const yes = new Set<string>();
+      for (const c of CHECKS) {
+        const config = {
+          type: 'file',
+          ...(c.video ? {video: {...c.video, hasAlphaChannel: false}} : {}),
+          ...(c.audio ? {audio: {...c.audio, spatialRendering: false}} : {}),
+        };
+        try {
+          if ((await decodingInfo(config)).supported) yes.add(c.name);
+        } catch {
+          // not supported, as far as this TV says
+        }
+      }
+      return capsFrom(yes);
+    })();
+  }
+  return cached;
+}
+
+/** For the tests. */
+export function forgetCaps(): void {
+  cached = null;
+}
+
+/** The decodingInfo question for a file's picture at its own size (a 4K film may be too big for an HD stick). */
+export function pictureConfig(codec: string | null | undefined, width: number | null | undefined, height: number | null | undefined): object | null {
+  const types: Record<string, string> = {
+    h264: 'video/mp4; codecs="avc1.640028"',
+    hevc: 'video/mp4; codecs="hvc1.1.6.L150.90"',
+    av1: 'video/mp4; codecs="av01.0.12M.08"',
+    vp9: 'video/webm; codecs="vp9"',
+  };
+  const contentType = codec ? types[codec] : undefined;
+  if (!contentType || !width || !height || width <= 0 || height <= 0) return null;
+  return {type: 'file', video: {contentType, width, height, bitrate: 8e6, framerate: 24, hasAlphaChannel: false}};
+}
