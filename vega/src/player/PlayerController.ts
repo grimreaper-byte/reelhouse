@@ -42,6 +42,7 @@ import {
   usableMarkers,
 } from './logic';
 import {Cue, cuesAt, parseVtt} from './vtt';
+import {RemoteCommand, RemoteControls, RemoteVolume} from '../remote/remote';
 
 /** The part of Vega's VideoPlayer the controller uses (an HTMLMediaElement). */
 export interface MediaElement {
@@ -51,6 +52,8 @@ export interface MediaElement {
   readonly paused: boolean;
   readonly ended: boolean;
   readonly error: {code: number; message?: string} | null;
+  /** 0–1 (the phone remote's volume). */
+  volume?: number;
   /** The picture's size once the player knows it (Vega: from its "resize" event). */
   readonly videoWidth?: number;
   play(): void;
@@ -149,6 +152,9 @@ const DEFAULTS_WAIT_MS = 5_000;
 export const STALL_SPINNER_MS = 1500;
 export const STALL_MS = 20000;
 export const METADATA_WAIT_MS = 4_000;
+/** A jump in a file played as it is that hasn't got this near after this many ticks of playing: it never will. */
+const SEEK_CHECK_TICKS = 12; // 3 s
+const SEEK_SLACK_S = 5;
 
 const ERROR_WORDS: Record<number, string> = {
   1: 'it was stopped',
@@ -205,6 +211,11 @@ export class PlayerController {
   private generation = 0;
   /** Where to go once the new source's length is known (seconds of the film). */
   private pendingSeek: number | null = null;
+  /**
+   * A jump in a file played as it is, until it's seen to have got there. Vega can't jump around in some files (seen
+   * with an MKV with bytes after its end): it says nothing that the app hears and plays on from where it was.
+   */
+  private seekCheck: {target: number; ticks: number} | null = null;
   /** Waiting for the length to seek before playing (a start from a point). */
   private playOnMetadata = false;
   private startTimer: ReturnType<typeof setTimeout> | null = null;
@@ -216,6 +227,11 @@ export class PlayerController {
   private recovering = false;
   private closed = false;
   private suspendedAt: number | null = null;
+  /**
+   * Where the film is while no player has it (the background, and starting again after it, until the new source is
+   * set): the new player's own time is 0 until then, and a stop or Try again in that moment must not take that.
+   */
+  private heldAt: number | null = null;
   /** Where the item being opened starts (seconds). */
   private openedAt = 0;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
@@ -223,6 +239,8 @@ export class PlayerController {
   private countdownTimer: ReturnType<typeof setInterval> | null = null;
   private noteTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly handlers: [string, () => void][];
+  /** The volume as the phone remote sets it, given to each new player. */
+  private readonly volume = new RemoteVolume();
 
   constructor(private readonly deps: PlayerDeps, itemId: number, private readonly startAt: number) {
     this.itemId = itemId;
@@ -300,6 +318,7 @@ export class PlayerController {
       for (const [type, h] of this.handlers) media.addEventListener(type, h);
       if (this.surface) media.setSurfaceHandle?.(this.surface);
       this.media = media;
+      this.applyVolume();
       return true;
     } catch (e) {
       this.set({loading: false, error: `The player couldn't start: ${errorText(e)}`});
@@ -355,6 +374,7 @@ export class PlayerController {
     if (this.closed || this.suspendedAt != null || !this.media) return;
     // Where it was; still starting, where it was going to start.
     this.suspendedAt = this.pendingSeek ?? (this.info ? this.filmPosition() : this.openedAt);
+    this.heldAt = this.suspendedAt;
     const started = this.info != null && !this.state.loading;
     this.generation++; // a start in progress is dropped
     if (started && !this.endedReported) this.report('paused');
@@ -362,13 +382,16 @@ export class PlayerController {
     this.set({playing: false, buffering: false});
   }
 
-  /** Back in the foreground: a new player, carrying on from where it was. */
+  /**
+   * Back in the foreground: a new player, carrying on from where it was. Up next at the very end stays as it was (its
+   * countdown waited while the app was away); Up next at the credits plays the credits on, counting again.
+   */
   async foreground(): Promise<void> {
     const at = this.suspendedAt;
     if (this.closed || at == null) return;
     this.suspendedAt = null;
     if (!(await this.makeMedia())) return;
-    if (this.state.upNext != null || this.state.finished) return;
+    if (this.state.finished || (this.state.upNext != null && !this.state.upNextFromCredits)) return;
     if (this.state.item) await this.play(at);
     else await this.open(this.itemId, at);
   }
@@ -382,6 +405,9 @@ export class PlayerController {
     const sameItem = id === this.itemId && this.info != null;
     this.itemId = id;
     this.openedAt = at;
+    // Opened while the app is away: it starts from here once it's back.
+    if (this.suspendedAt != null) this.suspendedAt = at;
+    this.heldAt = this.suspendedAt != null ? at : null;
     this.info = null;
     this.audioIndex = null;
     this.burnSubtitle = null;
@@ -458,12 +484,16 @@ export class PlayerController {
     const sameItem = this.info != null;
     this.info = res;
     this.markers = usableMarkers(res.markers, res.duration);
+    // Moved meanwhile (the phone remote, while it started again after the background): from there instead.
+    const from = this.heldAt ?? at;
+    this.heldAt = null;
     this.log(
       `playing item ${this.itemId} ${res.mode} at ${res.quality}${
         res.reasons?.length ? ` (${res.reasons.join(', ')})` : ''
-      } from ${Math.round(at)} s`,
+      } from ${Math.round(from)} s`,
     );
-    this.pendingSeek = at > 0 ? at : null;
+    this.pendingSeek = from > 0 ? from : null;
+    this.seekCheck = null;
     this.pictureExpected = res.mode !== 'hls' && res.video != null;
     this.pictureShown = false;
     this.watch = new PictureWatch(3);
@@ -484,7 +514,7 @@ export class PlayerController {
       error: null,
       finished: false,
       duration: res.duration ?? this.state.duration,
-      position: Math.floor(at),
+      position: Math.floor(from),
       qualityLabel: this.qualities.find(q => q.id === res.quality)?.label ?? null,
     });
     this.pickSubtitles(res, sameItem);
@@ -561,7 +591,7 @@ export class PlayerController {
     this.retries++;
     switch (recovery) {
       case 'convert':
-        this.convertInstead(at, false);
+        this.convertInstead(at, 'play');
         break;
       case 'reconnect':
         this.reconnect(at).catch(() => {});
@@ -605,13 +635,20 @@ export class PlayerController {
     this.reconnect(at).catch(() => {});
   }
 
-  /** The TV can't play the file as it is ([noPicture]: sound but no picture): the server converts it instead. */
-  private convertInstead(at: number, noPicture: boolean): void {
+  /**
+   * The TV can't play the file as it is (or show its picture, or jump around in it): the server converts it instead,
+   * from [at].
+   */
+  private convertInstead(at: number, why: 'play' | 'picture' | 'seek'): void {
     this.forced = true;
     this.pictureExpected = false;
-    this.set({
-      status: `This TV can't ${noPicture ? "show this file's picture" : 'play the file as it is'}; converting…`,
-    });
+    this.seekCheck = null;
+    const cant = {
+      play: 'play the file as it is',
+      picture: "show this file's picture",
+      seek: 'jump around in this file as it is',
+    }[why];
+    this.set({status: `This TV can't ${cant}; converting…`});
     this.restart(at);
   }
 
@@ -631,7 +668,23 @@ export class PlayerController {
     else if (stall === 'moving' && this.state.buffering) this.set({buffering: false});
     else if (stall === 'stalled') this.onStalled();
     this.watchPicture(media);
+    this.checkSeek(media);
     this.checkSegment(t);
+  }
+
+  /** A jump that hasn't got there after 3 s of playing, the player's time still far from it: converted from there. */
+  private checkSeek(media: MediaElement): void {
+    const c = this.seekCheck;
+    if (!c || media.paused || media.ended || this.state.loading || this.state.buffering || this.recovering) return;
+    if (++c.ticks < SEEK_CHECK_TICKS) return;
+    this.seekCheck = null;
+    if (Math.abs(media.currentTime - c.target) <= SEEK_SLACK_S) return;
+    this.log(
+      `a jump to ${Math.round(c.target)} s in item ${this.itemId} didn't get there (at ${media.currentTime.toFixed(
+        1,
+      )} s) -> convert`,
+    );
+    this.convertInstead(c.target, 'seek');
   }
 
   /** A file played as it is: its first seconds watched for frames, and converted if none come. */
@@ -659,7 +712,7 @@ export class PlayerController {
           media.videoWidth ?? '?'
         }, at ${media.currentTime.toFixed(1)} s) -> convert`,
       );
-      this.convertInstead(this.filmPosition(), true);
+      this.convertInstead(this.filmPosition(), 'picture');
     }
   }
 
@@ -670,13 +723,29 @@ export class PlayerController {
     return this.info?.mode === 'hls' ? this.info.timelineStart ?? 0 : 0;
   }
 
+  /** Where the film is; while it's starting from a point, that point (the player's own time is 0 until it gets there). */
   private filmPosition(): number {
+    if (this.heldAt != null) return this.heldAt;
+    if (this.pendingSeek != null && this.state.loading) return this.pendingSeek;
     const t = this.media?.currentTime ?? 0;
     return Math.max(0, (Number.isFinite(t) ? t : 0) + this.timeShift());
   }
 
   private seekFilm(t: number): void {
-    if (this.media) this.media.currentTime = Math.max(0, t - this.timeShift());
+    // No player has the film yet, or it's still starting from a point: it starts from this one instead.
+    if (this.heldAt != null) {
+      this.heldAt = Math.max(0, t);
+      return;
+    }
+    if (this.pendingSeek != null && this.state.loading) {
+      this.pendingSeek = Math.max(0, t);
+      return;
+    }
+    if (!this.media) return;
+    const to = Math.max(0, t - this.timeShift());
+    this.media.currentTime = to;
+    // A file played as it is: watched until it gets there.
+    this.seekCheck = this.info != null && this.info.mode !== 'hls' ? {target: to, ticks: 0} : null;
   }
 
   private duration(): number | null {
@@ -756,6 +825,8 @@ export class PlayerController {
     let left = UP_NEXT_SECONDS;
     this.set({upNext: next, countdown: left, upNextFromCredits: fromCredits});
     this.countdownTimer = setInterval(() => {
+      // It waits while the app is away (no player then: the next episode would start unseen).
+      if (this.suspendedAt != null) return;
       const m = this.media;
       if (this.state.upNextFromCredits && m && m.paused && !m.ended) return;
       left--;
@@ -992,6 +1063,121 @@ export class PlayerController {
         this.restart();
       },
     }));
+  }
+
+  // ---------- the phone remote ----------
+
+  /**
+   * Does a phone's command: null when done, else what went wrong (shown on the phone). Reports at once, so the phone
+   * shows the change rather than waiting for the next report.
+   */
+  remoteCommand(c: RemoteCommand): string | null {
+    if (!this.info && c.type !== 'next' && c.type !== 'previous') return 'Nothing is playing yet';
+    const m = this.media;
+    let now: PlayState | null = null; // what it's doing now, when the command decides it
+    switch (c.type) {
+      case 'pause':
+        m?.pause();
+        now = 'paused';
+        break;
+      case 'resume':
+        m?.play();
+        now = 'playing';
+        break;
+      case 'seek':
+        if (c.position == null) return 'No position';
+        this.seekTo(Math.max(0, c.position));
+        return null; // reported there
+      case 'skip':
+        if (c.seconds == null) return 'No skip';
+        this.seekBy(c.seconds);
+        this.reportForPhone(null);
+        return null;
+      case 'next':
+      case 'previous': {
+        if (c.itemId == null) return 'No episode to go to';
+        this.stopUpNext();
+        this.open(c.itemId, 0).catch(() => {});
+        return null;
+      }
+      // The phone picks from what this player offered (remoteControls): a place in the lists the menus show.
+      case 'audio': {
+        const id = /^a(\d+)$/.exec(c.track ?? '');
+        const choice = id ? this.audioChoices()[Number(id[1])] : undefined;
+        if (!choice) return "That sound track isn't here any more";
+        choice.pick();
+        break;
+      }
+      case 'subtitle': {
+        const subs = this.subtitleChoices();
+        const k = c.track == null ? 0 : Number(c.track.replace(/^s/, ''));
+        if (!Number.isInteger(k) || (c.track != null && k < 1)) return 'No such subtitles';
+        const choice = subs[k];
+        if (!choice) return "Those subtitles aren't here any more";
+        choice.pick();
+        break;
+      }
+      case 'volume':
+        if (c.level == null) return 'No volume';
+        this.volume.setPercent(c.level);
+        this.applyVolume();
+        break;
+      case 'mute':
+        this.volume.setMuted(c.muted === true);
+        this.applyVolume();
+        break;
+      // The Skip button here (Skip intro; at the credits, the next episode or the end of this one).
+      case 'skip-segment': {
+        const seg = this.state.segment;
+        if (!seg) return "There's nothing to skip right now";
+        if (c.segment != null && c.segment !== seg.type) return 'That has already ended';
+        this.skipSegment();
+        return null;
+      }
+      default:
+        return "This TV doesn't know that one yet";
+    }
+    this.reportForPhone(now);
+    return null;
+  }
+
+  /** Reported at once after a phone's command, unless it's still starting (its position isn't known yet). */
+  private reportForPhone(now: PlayState | null): void {
+    if (!this.info || this.state.loading) return;
+    this.report(now ?? (this.media?.paused ? 'paused' : 'playing'));
+  }
+
+  /**
+   * What the phone may change while this plays: the sound and subtitle choices the menus show (ids: their places,
+   * "a0"…, and "s1"… after Off), the volume, and the Skip button showing. Null before it has started.
+   */
+  remoteControls(): RemoteControls | null {
+    if (!this.info) return null;
+    const audio = this.audioChoices();
+    const subs = this.subtitleChoices();
+    const audioAt = audio.findIndex(a => a.checked);
+    const subAt = subs.findIndex(x => x.checked);
+    const seg = this.state.segment;
+    return {
+      audio: audio.map((a, k) => ({id: `a${k}`, label: a.label})),
+      audioId: audioAt >= 0 ? `a${audioAt}` : null,
+      subtitles: subs.slice(1).map((x, k) => ({id: `s${k + 1}`, label: x.detail ? `${x.label} (${x.detail})` : x.label})),
+      subtitleId: subAt > 0 ? `s${subAt}` : null,
+      volume: this.volume.percent(),
+      muted: this.volume.muted,
+      canPause: true,
+      segment: seg ? {type: seg.type, next: seg.type === 'credits' && !!this.info.next} : null,
+    };
+  }
+
+  private applyVolume(): void {
+    const m = this.media;
+    if (!m) return;
+    try {
+      m.volume = this.volume.value();
+    } catch {
+      // a player without a volume: the phone's slider does nothing
+    }
   }
 
   // ---------- reporting ----------

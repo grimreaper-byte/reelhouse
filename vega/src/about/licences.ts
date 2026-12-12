@@ -1,0 +1,103 @@
+// Settings → Open-source licences (the Android app's ui/settings/OpenSourceLibraries.kt): Reelhouse's own licence, then
+// every open-source project built into the app. React and React Native come with Vega OS, which runs the app on its
+// own copies, and are listed as the app is written on them. test/licences.test.ts checks every package the app
+// depends on is listed here or among Amazon's.
+
+export interface OpenSourceProject {
+  name: string;
+  copyright: string;
+  /** All MIT so far: the licence's text is MIT_LICENCE under the project's copyright line. */
+  licence: 'MIT License';
+  url: string;
+  /** The npm packages it stands for. */
+  covers: string[];
+  note?: string;
+}
+
+/** Reelhouse's own licence (the repository's LICENSE). */
+export const REELHOUSE: OpenSourceProject = {
+  name: 'Reelhouse',
+  copyright: 'Copyright (c) 2026 grimreaper-byte',
+  licence: 'MIT License',
+  url: 'https://github.com/grimreaper-byte/reelhouse',
+  covers: [],
+};
+
+export const OPEN_SOURCE: OpenSourceProject[] = [
+  {
+    name: 'React',
+    copyright: 'Copyright (c) Meta Platforms, Inc. and affiliates.',
+    licence: 'MIT License',
+    url: 'https://react.dev',
+    covers: ['react'],
+  },
+  {
+    name: 'React Native',
+    copyright: 'Copyright (c) Meta Platforms, Inc. and affiliates.',
+    licence: 'MIT License',
+    url: 'https://reactnative.dev',
+    covers: ['react-native', '@react-native/js-polyfills'],
+    note: 'React Native and its JavaScript polyfills.',
+  },
+  {
+    name: 'Babel runtime',
+    copyright: 'Copyright (c) 2014-present Sebastian McKenzie and other contributors',
+    licence: 'MIT License',
+    url: 'https://babeljs.io',
+    covers: ['@babel/runtime'],
+  },
+  {
+    name: 'base64-js',
+    copyright: 'Copyright (c) 2014 Jameson Little',
+    licence: 'MIT License',
+    url: 'https://github.com/beatgammit/base64-js',
+    covers: ['base64-js'],
+  },
+  {
+    name: 'EventEmitter3',
+    copyright: 'Copyright (c) 2014 Arnout Kazemier',
+    licence: 'MIT License',
+    url: 'https://github.com/primus/eventemitter3',
+    covers: ['eventemitter3'],
+  },
+  {
+    name: 'React Native Async Storage',
+    copyright: 'Copyright (c) 2015-present, Facebook, Inc.',
+    licence: 'MIT License',
+    url: 'https://github.com/react-native-async-storage/async-storage',
+    covers: [],
+    note: "Amazon's Vega version of it is built into the app.",
+  },
+  {
+    name: 'React Native Device Info',
+    copyright: 'Copyright (c) 2015 Rebecca Hughes',
+    licence: 'MIT License',
+    url: 'https://github.com/react-native-device-info/react-native-device-info',
+    covers: [],
+    note: "Amazon's Vega version of it is built into the app.",
+  },
+];
+
+/** Amazon's own packages for Vega: not open source (Amazon's Program Materials License), so said once, not listed. */
+export const AMAZON_PACKAGES = '@amazon-devices/';
+export const AMAZON_NOTE =
+  "The app also uses Amazon's Vega packages (the player, storage, device info and the Vega platform), which are " +
+  "Amazon's, under its Program Materials License, and aren't open source.";
+
+/** The MIT License's text under a project's copyright line. */
+export function mitLicence(copyright: string): string {
+  return `${copyright}\n\n${MIT_BODY}`;
+}
+
+const MIT_BODY =
+  'Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated ' +
+  'documentation files (the "Software"), to deal in the Software without restriction, including without limitation ' +
+  'the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and ' +
+  'to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\n' +
+  'The above copyright notice and this permission notice shall be included in all copies or substantial portions of ' +
+  'the Software.\n\n' +
+  'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ' +
+  'THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE ' +
+  'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF ' +
+  'CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS ' +
+  'IN THE SOFTWARE.';

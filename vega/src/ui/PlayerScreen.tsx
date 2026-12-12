@@ -4,7 +4,7 @@
 // Left and Right wind. Back puts away what's on top (a menu, the controls, the Skip button), then leaves.
 
 import {FocusManager, useKeplerAppStateManager, useTVEventHandler} from '@amazon-devices/react-native-kepler';
-import {decodingInfo, KeplerVideoSurfaceView, VideoPlayer} from '@amazon-devices/react-native-w3cmedia';
+import {decodingInfo, KeplerVideoSurfaceView} from '@amazon-devices/react-native-w3cmedia';
 import React, {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {ActivityIndicator, findNodeHandle, Pressable, StyleSheet, Text, View} from 'react-native';
 import {Item} from '../api/types';
@@ -13,13 +13,17 @@ import {BACK_SCREEN, useBack} from '../focus/useBack';
 import {useNav} from '../nav/Nav';
 import {deviceCaps, DecodingInfo, pictureConfig} from '../player/caps';
 import {playbackSummary, segmentLabel, usableChapters, usableMarkers} from '../player/logic';
-import {MediaElement, MenuChoice, PlayerController, PlayerState} from '../player/PlayerController';
+import {MenuChoice, PlayerController, PlayerState} from '../player/PlayerController';
+import {vegaMedia} from '../player/vegaMedia';
 import {Cue} from '../player/vtt';
+import {awaitRoute} from '../connection/awaitRoute';
 import {useServices} from '../services';
 import {ChoiceMenu} from './components/ChoiceMenu';
+import {CardButton, ControlButton, ErrorBox, Shade} from './components/PlayerParts';
 import {Icon, IconName} from './components/Icon';
 import {episodeLabel, formatPosition} from './format';
 import {Palette, Type} from './theme';
+import {usePhoneRemote} from './usePhoneRemote';
 
 const SKIP_BACK_S = 10;
 const SKIP_FORWARD_S = 30;
@@ -60,21 +64,7 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
           prefs: services.playerPrefs,
           atHome: () => services.connection.current.route?.kind === 'home',
           awaitRoute: timeoutMs => awaitRoute(services.connection, timeoutMs),
-          createMedia: async () => {
-            const player = new VideoPlayer();
-            // The remote's play and pause buttons and Alexa go to this player (Vega Media Controls).
-            try {
-              await player.setMediaControlFocus(componentInstance);
-            } catch (e) {
-              log(`no media control focus: ${String(e)}`);
-            }
-            await player.initialize();
-            player.autoplay = false;
-            return player as unknown as MediaElement;
-          },
-          releaseMedia: async media => {
-            await (media as unknown as VideoPlayer).deinitialize();
-          },
+          ...vegaMedia(componentInstance, log),
           log,
         },
         id,
@@ -85,6 +75,7 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
     [],
   );
   const s = useSyncExternalStore(controller.subscribe, controller.getState);
+  usePhoneRemote(controller);
 
   useEffect(() => {
     controller.start().catch(e => log(`start failed: ${String(e)}`));
@@ -307,33 +298,6 @@ const Surface = React.memo(function Surface({controller}: {controller: PlayerCon
   );
 });
 
-/** Waits for the connection to find a route (asking it to look again), up to a time. */
-function awaitRoute(
-  connection: {
-    baseUrl: string | null;
-    reconnect(): Promise<void>;
-    subscribe(l: (s: {phase: string}) => void): () => void;
-  },
-  timeoutMs: number,
-): Promise<boolean> {
-  if (connection.baseUrl) return Promise.resolve(true);
-  connection.reconnect().catch(() => {});
-  return new Promise(resolve => {
-    let unsubscribe: () => void = () => {};
-    const timer = setTimeout(() => {
-      unsubscribe();
-      resolve(!!connection.baseUrl);
-    }, timeoutMs);
-    unsubscribe = connection.subscribe(state => {
-      if (state.phase === 'connected' && connection.baseUrl) {
-        clearTimeout(timer);
-        unsubscribe();
-        resolve(true);
-      }
-    });
-  });
-}
-
 // ---------- pieces ----------
 
 /** The cues showing, drawn by the app: at the bottom (above the controls while they show), or at the top. */
@@ -489,20 +453,6 @@ function Controls({
   );
 }
 
-/** Darkening behind a bar, in bands (no gradients here): strongest at the screen's edge. */
-function Shade({from}: {from: 'top' | 'bottom'}) {
-  // Faint layers, each reaching a little further from the edge: their steps are too small to see.
-  return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {SHADE_LAYERS.map(reach => (
-        <View key={reach} style={[styles.band, {height: `${reach}%`}, from === 'top' ? {top: 0} : {bottom: 0}]} />
-      ))}
-    </View>
-  );
-}
-
-const SHADE_LAYERS = [100, 92, 84, 76, 68, 60, 52, 44, 36, 28, 20, 12];
-
 function SeekBar({s, focusable, nodeRef}: {s: PlayerState; focusable: boolean; nodeRef: (node: View | null) => void}) {
   const [focused, setFocused] = useState(false);
   const d = s.duration ?? 0;
@@ -552,54 +502,6 @@ interface ButtonSpec {
   text?: string;
 }
 
-function ControlButton({
-  icon,
-  label,
-  onPress,
-  preferred = false,
-  big = false,
-  text,
-  focusable,
-  nodeRef,
-  onFocus,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  preferred?: boolean;
-  big?: boolean;
-  text?: string;
-  focusable: boolean;
-  nodeRef: (node: View | null) => void;
-  onFocus: () => void;
-}) {
-  const [focused, setFocused] = useState(false);
-  const color = focused ? Palette.accentText : Palette.text;
-  return (
-    <Pressable
-      ref={nodeRef}
-      focusable={focusable}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hasTVPreferredFocus={preferred}
-      onFocus={() => {
-        setFocused(true);
-        onFocus();
-      }}
-      onBlur={() => setFocused(false)}
-      onPress={onPress}
-      style={[
-        styles.control,
-        big && styles.controlBig,
-        text ? styles.controlText : null,
-        focused && styles.controlFocused,
-      ]}>
-      <Icon name={icon} size={big ? 30 : 24} color={color} />
-      {text ? <Text style={[styles.controlLabel, {color}]}>{text}</Text> : null}
-    </Pressable>
-  );
-}
-
 /** Skip intro / Skip credits at the bottom right. Not focusable: OK presses it while the controls are hidden. */
 function SkipButton({label, raised}: {label: string; raised: boolean}) {
   return (
@@ -638,56 +540,11 @@ function UpNext({
   );
 }
 
-function CardButton({
-  label,
-  icon,
-  onPress,
-  preferred = false,
-  filled = false,
-}: {
-  label: string;
-  icon?: IconName;
-  onPress: () => void;
-  preferred?: boolean;
-  filled?: boolean;
-}) {
-  const [focused, setFocused] = useState(false);
-  const color = focused ? Palette.accentText : Palette.text;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hasTVPreferredFocus={preferred}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      onPress={onPress}
-      style={[styles.cardButton, filled && styles.cardButtonFilled, focused && styles.controlFocused]}>
-      {icon ? <Icon name={icon} size={18} color={color} /> : null}
-      <Text style={[styles.cardButtonText, {color}]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function ErrorBox({text, onRetry, onBack}: {text: string; onRetry: () => void; onBack: () => void}) {
-  return (
-    <View style={styles.center}>
-      <View style={styles.errorBox}>
-        <Text style={styles.errorText}>{text}</Text>
-        <FocusGroup style={styles.errorButtons} hold={{left: true, right: true, up: true, down: true}}>
-          <CardButton label="Try again" onPress={onRetry} preferred filled />
-          <CardButton label="Back" onPress={onBack} />
-        </FocusGroup>
-      </View>
-    </View>
-  );
-}
-
 const EDGE = 32;
 
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: '#000'},
   center: {...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center'},
-  band: {position: 'absolute', left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.055)'},
   topBar: {position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: EDGE, paddingTop: 20, paddingBottom: 36},
   title: {color: '#fff', fontSize: Type.title, fontWeight: '700'},
   line: {color: 'rgba(255,255,255,0.75)', fontSize: Type.small, marginTop: 2},
@@ -720,19 +577,6 @@ const styles = StyleSheet.create({
   thumbFocused: {width: 18, height: 18, borderRadius: 9, marginLeft: -9, top: 5, backgroundColor: Palette.accent},
   buttons: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10},
   group: {flexDirection: 'row', alignItems: 'center'},
-  control: {
-    height: 44,
-    minWidth: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    marginRight: 10,
-  },
-  controlBig: {height: 56, minWidth: 56, borderRadius: 28},
-  controlText: {paddingHorizontal: 14},
-  controlFocused: {backgroundColor: Palette.accent},
-  controlLabel: {fontSize: Type.small, fontWeight: '600', marginLeft: 6},
   cues: {position: 'absolute', left: 60, right: 60, alignItems: 'center'},
   cuesBottom: {bottom: 34},
   cuesRaised: {bottom: 150},
@@ -773,18 +617,6 @@ const styles = StyleSheet.create({
   upNextLabel: {color: Palette.accent, fontSize: Type.small, fontWeight: '700'},
   upNextTitle: {color: Palette.text, fontSize: Type.body, fontWeight: '600', marginTop: 4},
   upNextButtons: {flexDirection: 'row', marginTop: 12},
-  cardButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 40,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    marginRight: 8,
-    borderWidth: 1,
-    borderColor: Palette.border,
-  },
-  cardButtonFilled: {backgroundColor: Palette.elevated3, borderColor: Palette.elevated3},
-  cardButtonText: {fontSize: Type.body, fontWeight: '600', marginLeft: 4},
   pill: {
     position: 'absolute',
     alignSelf: 'center',
@@ -796,13 +628,4 @@ const styles = StyleSheet.create({
   notePill: {top: 80},
   statusPill: {bottom: 110},
   pillText: {color: '#fff', fontSize: Type.small},
-  errorBox: {
-    maxWidth: 460,
-    padding: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(25,28,32,0.96)',
-    alignItems: 'center',
-  },
-  errorText: {color: Palette.text, fontSize: Type.body, textAlign: 'center', lineHeight: 22},
-  errorButtons: {flexDirection: 'row', marginTop: 16},
 });

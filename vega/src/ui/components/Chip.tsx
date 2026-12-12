@@ -1,7 +1,7 @@
 // A chip: a filter that's on or off (All, Unwatched…), or one that opens a menu (Genre ▾, Sort ▾), as the Android
 // app's FilterChips.
 
-import React, {useState} from 'react';
+import React, {useCallback, useState} from 'react';
 import {Pressable, StyleSheet, Text} from 'react-native';
 import {useFocusKey} from '../../focus/screenFocus';
 import {Palette, Type} from '../theme';
@@ -16,15 +16,25 @@ export interface ChipProps {
   focusKey?: string;
   first?: boolean;
   onFocus?: () => void;
+  /** The chip's view (a focus group's entry point). */
+  nodeRef?: (node: React.ElementRef<typeof Pressable> | null) => void;
 }
 
-export function Chip({label, selected, menu, onPress, focusKey, first, onFocus}: ChipProps) {
+export function Chip({label, selected, menu, onPress, focusKey, first, onFocus, nodeRef}: ChipProps) {
   const [focused, setFocused] = useState(false);
   const key = useFocusKey(focusKey, first);
+  const keyRef = key.ref;
+  const ref = useCallback(
+    (node: React.ElementRef<typeof Pressable> | null) => {
+      keyRef(node);
+      nodeRef?.(node);
+    },
+    [keyRef, nodeRef],
+  );
   const color = focused ? Palette.accentText : selected ? Palette.accent : Palette.textDim;
   return (
     <Pressable
-      ref={key.ref}
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{selected}}

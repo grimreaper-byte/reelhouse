@@ -68,3 +68,11 @@ describe('files', () => {
     expect(cuesAt([], 1)).toEqual([]);
   });
 });
+
+describe('damaged files', () => {
+  test('a character number past Unicode is left as it is, and the rest of the file still shows', () => {
+    expect(parseLine('Hi &#x110000; &#99999999; there')).toEqual([{text: 'Hi &#x110000; &#99999999; there'}]);
+    const cues = parseVtt('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOdd &#1114112;\n\n00:00:03.000 --> 00:00:04.000\nFine\n');
+    expect(cues.map(c => c.lines[0][0].text)).toEqual(['Odd &#1114112;', 'Fine']);
+  });
+});

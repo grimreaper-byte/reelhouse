@@ -9,8 +9,14 @@ export type Route =
   | {name: 'person'; person: string; fromItem?: number | null}
   | {name: 'search'}
   | {name: 'settings'}
+  /** Settings → Open-source licences. */
+  | {name: 'licences'}
+  /** Live TV's guide, or Radio's. */
+  | {name: 'guide'; radio: boolean}
   /** The player, over everything (the sidebar too): a film or episode from a position (seconds). */
-  | {name: 'player'; id: number; startAt: number};
+  | {name: 'player'; id: number; startAt: number}
+  /** The live player, over everything: a channel, or a radio station. */
+  | {name: 'live'; channel: string; radio: boolean};
 
 export interface Entry {
   /** Stays the same while the entry is on the stack, so its screen keeps its state. */
@@ -34,6 +40,7 @@ export function initialStack(): Stack {
 /** The same sidebar destination (a library is known by its id, not its name, which can change). */
 export function sameDestination(a: Route, b: Route): boolean {
   if (a.name === 'library' && b.name === 'library') return a.id === b.id;
+  if (a.name === 'guide' && b.name === 'guide') return a.radio === b.radio;
   return a.name === b.name;
 }
 
@@ -46,6 +53,10 @@ export function sameRoute(a: Route, b: Route): boolean {
       return b.name === 'item' && a.id === b.id;
     case 'player':
       return b.name === 'player' && a.id === b.id;
+    case 'guide':
+      return b.name === 'guide' && a.radio === b.radio;
+    case 'live':
+      return b.name === 'live' && a.channel === b.channel;
     case 'person':
       return b.name === 'person' && a.person === b.person && (a.fromItem ?? null) === (b.fromItem ?? null);
     default:
@@ -55,7 +66,7 @@ export function sameRoute(a: Route, b: Route): boolean {
 
 /** Whether the sidebar has an entry for this route. */
 export function isDestination(r: Route): boolean {
-  return r.name === 'home' || r.name === 'library' || r.name === 'settings';
+  return r.name === 'home' || r.name === 'library' || r.name === 'guide' || r.name === 'settings';
 }
 
 /**
@@ -76,6 +87,14 @@ export function push(stack: Stack, route: Route): Stack {
   return [...stack, entry(route)];
 }
 
+/** Opens a player from the phone remote: in place of the player on top, if one is open (else on top as usual). */
+export function openPlayer(stack: Stack, route: Route): Stack {
+  const top = stack[stack.length - 1];
+  const under = top && fullScreen(top.route) && stack.length > 1 ? stack.slice(0, -1) : stack;
+  // Always a new entry: the same film again from the phone (another start) starts afresh.
+  return [...under, entry(route)];
+}
+
 /** Back: the stack without its top, or null on the last screen (Home), where Back leaves the app. */
 export function back(stack: Stack): Stack | null {
   return stack.length <= 1 ? null : stack.slice(0, -1);
@@ -84,4 +103,9 @@ export function back(stack: Stack): Stack | null {
 /** The sidebar destination the screen on top belongs to (a film opened from Movies: Movies), else Home. */
 export function selectedIn(stack: Stack): Route {
   return stack.slice(1).find(e => isDestination(e.route))?.route ?? {name: 'home'};
+}
+
+/** Over the whole screen, the sidebar too: the players. */
+export function fullScreen(r: Route): boolean {
+  return r.name === 'player' || r.name === 'live';
 }

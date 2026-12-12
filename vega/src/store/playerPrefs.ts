@@ -24,11 +24,13 @@ export class PlayerPrefs {
     return v;
   }
 
-  async setQuality(atHome: boolean, id: string): Promise<void> {
+  /** Picked in the player or in Settings; null: back to the place's default (Settings → Automatic). */
+  async setQuality(atHome: boolean, id: string | null): Promise<void> {
     const k = key(atHome);
     this.memo.set(k, id);
     try {
-      await this.storage.setItem(k, id);
+      if (id == null) await this.storage.removeItem(k);
+      else await this.storage.setItem(k, id);
     } catch {
       // kept for this run of the app at least
     }

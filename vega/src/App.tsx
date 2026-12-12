@@ -14,6 +14,7 @@ export function App() {
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     services.store.load().finally(() => setLoaded(true));
+    services.start().catch(() => {});
   }, [services]);
   return (
     <ServicesContext.Provider value={services}>

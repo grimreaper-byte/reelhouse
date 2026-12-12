@@ -3,9 +3,16 @@
 
 import {joinUrl} from '../connection/addresses';
 import {ApiError, FetchFn, OfflineError, requestHeaders, requestJson, RequestOptions} from './http';
+import {RemoteControls} from '../remote/remote';
 import {
+  Channel,
   Genre,
+  GuideResponse,
+  LivePlayInfo,
+  LiveState,
+  NowNext,
   PlaybackInfo,
+  Programme,
   PlaybackRequest,
   PlayState,
   Quality,
@@ -181,6 +188,114 @@ export class ReelhouseApi {
     return base ? joinUrl(base, path) : null;
   }
 
+  // ---------- live TV (server/routes/livetv.js) ----------
+
+  /** The guide for [from, to) in epoch seconds (the server rounds from down to the half hour; a day at most). */
+  async guide(from: number, to: number): Promise<GuideResponse> {
+    const g = await this.get<Partial<GuideResponse>>(`/api/livetv/guide?from=${from}&to=${to}`);
+    return {
+      from: g.from ?? from,
+      to: g.to ?? to,
+      now: g.now ?? Math.floor(Date.now() / 1000),
+      channels: g.channels ?? [],
+      events: (g.events ?? []).map(withTitle),
+      canRecord: !!g.canRecord,
+      canRecordSeries: !!g.canRecordSeries,
+    };
+  }
+
+  async channels(): Promise<Channel[]> {
+    return (await this.get<{channels?: Channel[]}>('/api/livetv/channels')).channels ?? [];
+  }
+
+  async nowAndNext(channel: string): Promise<NowNext> {
+    const n = await this.get<NowNext>(`/api/livetv/channels/${encodeURIComponent(channel)}/now`);
+    return {now: n.now ? withTitle(n.now) : null, next: n.next ? withTitle(n.next) : null};
+  }
+
+  /**
+   * Starts a channel for this TV. previousSession: the channel being changed from, stopped by the server once the
+   * new one has started (so its tuner is free, and the change doesn't count as a second stream).
+   */
+  async playLive(channel: string, quality: string, previousSession: string | null): Promise<LivePlayInfo> {
+    const info = await this.call<LivePlayInfo>(`/api/livetv/play/${encodeURIComponent(channel)}`, {
+      method: 'POST',
+      body: {quality, ...(previousSession ? {previousSession} : {})},
+      timeoutMs: 60_000,
+    });
+    return {
+      ...info,
+      now: info.now ? withTitle(info.now) : null,
+      next: info.next ? withTitle(info.next) : null,
+    };
+  }
+
+  /** Whether a live stream's playlist has its first seconds yet (it answers 404 "Not ready" until then). */
+  async livePlaylistReady(path: string): Promise<boolean> {
+    const base = this.deps.base();
+    if (!base) throw new OfflineError();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    let status: number;
+    let text: string;
+    try {
+      const res = await this.deps.fetch(joinUrl(base, path), {headers: requestHeaders({}), signal: controller.signal});
+      if (res.ok) return true;
+      status = res.status;
+      text = await res.text().catch(() => '');
+    } finally {
+      clearTimeout(timer);
+    }
+    if (status === 404 && text.startsWith('Not ready')) return false;
+    throw new ApiError(status, text.trim() || `The live stream stopped (${status})`);
+  }
+
+  /** The live player's heartbeat (every 10 s): playing | paused | stopped (stopped frees the tuner at once). */
+  async liveProgress(playId: string, state: LiveState): Promise<void> {
+    await this.call('/api/livetv/progress', {method: 'POST', body: {playId, state}, timeoutMs: 10_000});
+  }
+
+  async record(eventId: number): Promise<{dvrUuid?: string | null}> {
+    return this.call('/api/livetv/record', {method: 'POST', body: {eventId}, timeoutMs: 30_000});
+  }
+
+  /** Every episode of a guide entry's show on its channel, from now on. already: this account had one. */
+  async recordSeries(eventId: number): Promise<{uuid?: string | null; already?: boolean}> {
+    return this.call('/api/livetv/series', {method: 'POST', body: {eventId}, timeoutMs: 30_000});
+  }
+
+  /** Ends a series recording: what it had scheduled goes; what's recording or recorded stays. */
+  async cancelSeries(uuid: string): Promise<void> {
+    await this.call(`/api/livetv/series/${encodeURIComponent(uuid)}/cancel`, {method: 'POST', timeoutMs: 30_000});
+  }
+
+  /**
+   * action: cancel (a scheduled recording; one a series recording made is skipped) | record (one that was skipped) |
+   * stop (one that's recording now).
+   */
+  async changeRecording(dvrUuid: string, action: 'cancel' | 'record' | 'stop'): Promise<void> {
+    await this.call(`/api/livetv/recordings/${encodeURIComponent(dvrUuid)}/${action}`, {
+      method: 'POST',
+      timeoutMs: 30_000,
+    });
+  }
+
+  // ---------- the phone remote (server/remote.js), this TV's side ----------
+
+  /** What this TV offers a phone now (its tracks and volume; null: nothing plays). */
+  async remoteStatus(controls: RemoteControls | null): Promise<void> {
+    await this.call('/api/remote/status', {method: 'POST', body: controls ?? {}, timeoutMs: 15_000});
+  }
+
+  /** This TV's answer to a phone's command (null problem: done). */
+  async remoteDone(commandId: string, problem: string | null): Promise<void> {
+    await this.call(`/api/remote/commands/${encodeURIComponent(commandId)}/done`, {
+      method: 'POST',
+      body: problem == null ? {ok: true} : {ok: false, problem},
+      timeoutMs: 15_000,
+    });
+  }
+
   // ---------- plumbing ----------
 
   /** A signed-in call over the current route. A 401 means this device was signed out at Reelhouse. */
@@ -198,4 +313,9 @@ export class ReelhouseApi {
   get<T>(path: string): Promise<T> {
     return this.call<T>(path);
   }
+}
+
+/** A guide entry with a title, as the Android app's model defaults it. */
+function withTitle(p: Programme): Programme {
+  return p.title ? p : {...p, title: 'Untitled'};
 }

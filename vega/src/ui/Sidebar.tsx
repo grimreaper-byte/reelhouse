@@ -1,7 +1,7 @@
 // The sidebar, as in the Android TV app (ui/Sidebar.kt) and the web app: Home, the libraries (in their order from
 // Settings → Libraries), then Settings at the bottom. A strip of icons beside every screen, opened out over the page
 // while the focus is in it. Left from a page's first column comes in at the page's own entry; Right or Back goes back
-// to where the page had the focus. Live TV and Radio come with the guide (Stage 5).
+// to where the page had the focus. Live TV and Radio (when this account may watch) sit at the bottom, above Settings.
 
 import {TVFocusGuideView} from '@amazon-devices/react-native-kepler';
 import React, {useEffect, useRef, useState} from 'react';
@@ -36,6 +36,9 @@ export interface SidebarProps {
   serverName: string;
   selected: Route;
   libraries: Library[];
+  /** This account may watch live TV (and radio stations, which Tvheadend has some of). */
+  liveTv?: boolean;
+  radio?: boolean;
   onPick: (route: Route) => void;
   /** Back, or Right out of it: to the page. */
   onLeave: () => void;
@@ -43,7 +46,7 @@ export interface SidebarProps {
   onEnter?: () => void;
 }
 
-export function Sidebar({serverName, selected, libraries, onPick, onLeave, onEnter}: SidebarProps) {
+export function Sidebar({serverName, selected, libraries, liveTv, radio, onPick, onLeave, onEnter}: SidebarProps) {
   const [expanded, setExpanded] = useState(false);
   const [entryNode, setEntryNode] = useState<React.ElementRef<typeof Pressable> | null>(null);
   const collapse = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -73,7 +76,7 @@ export function Sidebar({serverName, selected, libraries, onPick, onLeave, onEnt
     const lit = sameDestination(selected, route);
     return (
       <NavRow
-        key={route.name === 'library' ? `library-${route.id}` : route.name}
+        key={route.name === 'library' ? `library-${route.id}` : route.name === 'guide' ? `guide-${route.radio}` : route.name}
         icon={icon}
         label={label}
         lit={lit}
@@ -90,7 +93,12 @@ export function Sidebar({serverName, selected, libraries, onPick, onLeave, onEnt
 
   return (
     <View style={[styles.bar, {width: expanded ? FULL_WIDTH : RAIL_WIDTH}, expanded && styles.open]}>
-      <TVFocusGuideView style={styles.fill} destinations={entryNode ? [entryNode] : undefined}>
+      {/* Up and Down stay in it: Live TV and Radio are far below the libraries, and the page's cards are nearer. */}
+      <TVFocusGuideView
+        style={styles.fill}
+        destinations={entryNode ? [entryNode] : undefined}
+        trapFocusUp
+        trapFocusDown>
         <View style={styles.head}>
           <Image source={require('../assets/logo.png')} style={styles.logo} resizeMode="contain" />
           {expanded ? (
@@ -109,6 +117,8 @@ export function Sidebar({serverName, selected, libraries, onPick, onLeave, onEnt
           });
         })}
         <View style={styles.fill} />
+        {liveTv ? row({name: 'guide', radio: false}, 'tv', 'Live TV') : null}
+        {radio ? row({name: 'guide', radio: true}, 'radio', 'Radio') : null}
         {row({name: 'settings'}, 'settings', 'Settings')}
       </TVFocusGuideView>
     </View>

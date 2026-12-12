@@ -9,6 +9,7 @@
 #   scripts/box.sh run               build, then install and start it on the emulator (clears the app's data)
 #   scripts/box.sh install           build, then update it on the emulator and start it (keeps its data: the sign-in)
 #   scripts/box.sh launch | stop     start or stop the installed app (keeps its data)
+#   scripts/box.sh front             bring the app back to the front as it was (after KEY_HOMEPAGE)
 #   scripts/box.sh emu               start the emulator on the box's screen
 #   scripts/box.sh key KEY_DOWN ...  remote keys (KEY_UP/DOWN/LEFT/RIGHT, KEY_ENTER, KEY_BACK, KEY_HOMEPAGE ...)
 #   scripts/box.sh text "abc"        type text into the focused text box
@@ -57,6 +58,7 @@ case "${1:-}" in
       vega device install-app --packagePath $VPKG 2>&1 | tail -1 && vega device launch-app --appName $APP_ID 2>&1 | tail -1" ;;
   launch) on_box "vega device launch-app --appName $APP_ID 2>&1 | tail -2" ;;
   stop) on_box "vega device terminate-app --appName $APP_ID 2>&1 | tail -2" ;;
+  front) on_box "\$(vega which vda) shell 'vlcm launch-app pkg://$APP_ID' 2>&1 | tail -1" ;;
   emu)
     on_box "DISPLAY=:0 XAUTHORITY=/run/user/\$(id -u)/gdm/Xauthority vega virtual-device start -t 300 2>&1 | tail -3" ;;
   key) shift; on_box "~/vega-setup/vvd.sh key $*" ;;

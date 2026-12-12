@@ -1,3 +1,4 @@
+import {ApiError} from '../src/api/http';
 import {Item, ItemDetails, MeResponse, PlaybackInfo, PlaybackRequest, SubtitleTrack} from '../src/api/types';
 import {DEFAULT_QUALITIES} from '../src/player/logic';
 import {
@@ -17,6 +18,7 @@ class FakeMedia implements MediaElement {
   paused = true;
   ended = false;
   error: {code: number; message?: string} | null = null;
+  volume = 1;
   frames = 1;
   surface: string | null = null;
   private listeners = new Map<string, Set<() => void>>();
@@ -384,6 +386,84 @@ describe('trouble', () => {
     for (let s = 0; s <= 5; s += 0.25) await playTo(m, s);
     expect(t.api.playback).toHaveBeenCalledTimes(1);
   });
+
+  // Vega can't jump around in some files played as they are (seen with an MKV with bytes after its end): it says
+  // nothing the app hears and plays on from where it was, so a resume started from the beginning.
+  test("a resume point the file can't be jumped to: converted from there, not played from the beginning", async () => {
+    const t = setup({startAt: 600});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.emit('loadedmetadata');
+    expect(m.currentTime).toBe(600);
+    m.currentTime = 0; // it never got there
+    m.emit('playing');
+    for (let s = 0; s <= 2.5; s += 0.25) await playTo(m, s);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    for (let s = 2.75; s <= 3.5; s += 0.25) await playTo(m, s);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().forceTranscode).toBe(true);
+    expect(m.src).toContain('/api/hls/sess10/');
+    m.emit('loadedmetadata');
+    expect(m.currentTime).toBe(600);
+  });
+
+  test("winding on in a file that can't be jumped around in: converted from where it was asked to go", async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, 100);
+    t.c.seekBy(10);
+    expect(m.currentTime).toBe(110);
+    for (let s = 100; s <= 103.5; s += 0.25) await playTo(m, s); // still where it was
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().forceTranscode).toBe(true);
+    m.emit('loadedmetadata');
+    expect(m.currentTime).toBe(110);
+  });
+
+  test('"seeked", but it plays on from where it was: converted all the same', async () => {
+    const t = setup({startAt: 600});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.emit('loadedmetadata');
+    m.currentTime = 0;
+    m.emit('seeked');
+    m.emit('playing');
+    for (let s = 0; s <= 3.5; s += 0.25) await playTo(m, s);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().forceTranscode).toBe(true);
+  });
+
+  test('jumps that get there: no conversion, "seeked" or not', async () => {
+    const t = setup({startAt: 600});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    for (let s = 600; s <= 605; s += 0.25) await playTo(m, s); // no "seeked", but the time is there
+    t.c.seekBy(30);
+    expect(m.currentTime).toBe(635);
+    m.emit('seeked');
+    for (let s = 635; s <= 640; s += 0.25) await playTo(m, s);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
+
+  test('paused after a jump: not converted while paused', async () => {
+    const t = setup({startAt: 600});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.emit('loadedmetadata');
+    m.currentTime = 0;
+    m.emit('playing');
+    t.c.togglePlay();
+    await advance(10_000);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Up next', () => {
@@ -673,6 +753,91 @@ describe('the background', () => {
     expect(t.media().currentTime).toBe(250);
   });
 
+  test('Up next at the end waits in the background; back in front the next episode starts from its beginning', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    m.currentTime = 1400;
+    m.ended = true;
+    m.paused = true;
+    m.emit('ended');
+    await advance(3000);
+    await t.c.background();
+    await advance(20_000);
+    expect(t.api.item).not.toHaveBeenCalledWith(11); // nothing starts while the app is away
+    await t.c.foreground();
+    await flush();
+    expect(t.c.getState()).toMatchObject({upNext: E2, countdown: 7});
+    await advance(7000);
+    expect(t.api.playback).toHaveBeenLastCalledWith(11, expect.anything());
+    t.media().emit('loadedmetadata');
+    expect(t.media().currentTime).toBe(0);
+    expect(t.c.getState().position).toBe(0);
+  });
+
+  test('Up next at the credits, then the background: back in front the credits play on, and it counts again', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, 1310);
+    expect(t.c.getState().upNextFromCredits).toBe(true);
+    await t.c.background();
+    await advance(20_000);
+    expect(t.api.item).not.toHaveBeenCalledWith(11);
+    await t.c.foreground();
+    await flush();
+    const again = t.media();
+    expect(again).not.toBe(m);
+    expect(again.src).toContain('/api/stream/10');
+    again.emit('loadedmetadata');
+    expect(again.currentTime).toBe(1310);
+    again.paused = false;
+    again.emit('playing');
+    await advance(1000);
+    expect(t.c.getState().upNext?.id).toBe(11);
+    expect(t.c.getState().countdown).toBeLessThan(10);
+  });
+
+  test('leaving while it starts again after the background: the stop is reported where it was, not at 0', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const first = t.media();
+    first.started();
+    first.currentTime = 500;
+    await t.c.background();
+    // This time the server takes its time to answer.
+    t.api.playback.mockImplementationOnce(() => new Promise<PlaybackInfo>(() => {}));
+    t.c.foreground().catch(() => {});
+    await flush();
+    await t.c.close();
+    const last = t.api.progress.mock.calls[t.api.progress.mock.calls.length - 1] as unknown[];
+    expect(last[3]).toBe('stopped');
+    expect(last[1]).toBe(500);
+  });
+
+  test('a failed start after the background: Try again carries on from where it was, not the beginning', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const first = t.media();
+    first.started();
+    first.currentTime = 500;
+    await t.c.background();
+    t.api.playback.mockRejectedValueOnce(new ApiError(503, 'Reelhouse is busy'));
+    await t.c.foreground();
+    await flush();
+    expect(t.c.getState().error).toBe('Reelhouse is busy');
+    t.c.retry();
+    await flush();
+    t.media().emit('loadedmetadata');
+    expect(t.media().currentTime).toBe(500);
+  });
+
   test('the surface handle goes to each new player', async () => {
     const t = setup();
     t.c.setSurface('surface-1');
@@ -683,5 +848,139 @@ describe('the background', () => {
     await t.c.foreground();
     await flush();
     expect(t.media().surface).toBe('surface-1');
+  });
+});
+
+describe('the phone remote', () => {
+  const cmd = (type: string, extra: object = {}) => ({id: 'c', type, ...extra});
+
+  async function playing() {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    t.media().started();
+    await playTo(t.media(), 30);
+    return t;
+  }
+
+  test('before it has started: nothing to control yet, and nothing offered', () => {
+    const t = setup();
+    expect(t.c.remoteCommand(cmd('pause'))).toBe('Nothing is playing yet');
+    expect(t.c.remoteControls()).toBeNull();
+  });
+
+  test("offers the menus' sound tracks and subtitles, the volume and the Skip button", async () => {
+    const t = await playing();
+    expect(t.c.remoteControls()).toEqual({
+      audio: [
+        {id: 'a0', label: expect.any(String)},
+        {id: 'a1', label: expect.any(String)},
+      ],
+      audioId: 'a0',
+      subtitles: [
+        {id: 's1', label: expect.any(String)},
+        {id: 's2', label: expect.any(String)},
+        {id: 's3', label: expect.stringContaining('(burned in)')},
+      ],
+      subtitleId: null,
+      volume: 100,
+      muted: false,
+      canPause: true,
+      segment: null,
+    });
+    await playTo(t.media(), 65);
+    expect(t.c.remoteControls()?.segment).toEqual({type: 'intro', next: false});
+    await playTo(t.media(), 1310);
+    expect(t.c.remoteControls()?.segment).toEqual({type: 'credits', next: true});
+  });
+
+  test('pause and resume, reported at once', async () => {
+    const t = await playing();
+    expect(t.c.remoteCommand(cmd('pause'))).toBeNull();
+    expect(t.media().paused).toBe(true);
+    expect(t.states().pop()).toBe('paused');
+    expect(t.c.remoteCommand(cmd('resume'))).toBeNull();
+    expect(t.media().paused).toBe(false);
+    expect(t.states().pop()).toBe('playing');
+  });
+
+  test('to a point, and on or back', async () => {
+    const t = await playing();
+    t.c.remoteCommand(cmd('seek', {position: 600}));
+    expect(t.media().currentTime).toBe(600);
+    t.c.remoteCommand(cmd('skip', {seconds: -30}));
+    expect(t.media().currentTime).toBe(570);
+    expect(t.c.remoteCommand(cmd('seek'))).toBe('No position');
+  });
+
+  test('the sound track and subtitles by what was offered; Off is no track', async () => {
+    const t = await playing();
+    t.c.remoteCommand(cmd('subtitle', {track: 's1'}));
+    await flush();
+    expect(t.c.getState().subtitle?.id).toBe('s3');
+    expect(t.c.remoteControls()?.subtitleId).toBe('s1');
+    t.c.remoteCommand(cmd('subtitle', {track: null}));
+    expect(t.c.getState().subtitle).toBeNull();
+    expect(t.c.remoteCommand(cmd('subtitle', {track: 's9'}))).toBe("Those subtitles aren't here any more");
+    t.c.remoteCommand(cmd('audio', {track: 'a1'}));
+    await flush();
+    expect(t.lastRequest().audioIndex).toBe(2);
+    expect(t.c.remoteCommand(cmd('audio', {track: 'a7'}))).toBe("That sound track isn't here any more");
+  });
+
+  test('the volume, kept for the next player (after the background, the next episode)', async () => {
+    const t = await playing();
+    t.c.remoteCommand(cmd('volume', {level: 40}));
+    expect(t.media().volume).toBeCloseTo(0.4);
+    t.c.remoteCommand(cmd('mute', {muted: true}));
+    expect(t.media().volume).toBe(0);
+    expect(t.c.remoteControls()).toMatchObject({volume: 40, muted: true});
+    t.c.remoteCommand(cmd('mute', {muted: false}));
+    t.c.remoteCommand(cmd('next', {itemId: E2.id}));
+    await flush();
+    expect(t.api.playback.mock.calls.pop()?.[0]).toBe(E2.id);
+    expect(t.media().volume).toBeCloseTo(0.4);
+  });
+
+  test("Skip, only while the phone's button is the one showing", async () => {
+    const t = await playing();
+    expect(t.c.remoteCommand(cmd('skip-segment', {segment: 'intro'}))).toBe("There's nothing to skip right now");
+    await playTo(t.media(), 65);
+    expect(t.c.remoteCommand(cmd('skip-segment', {segment: 'credits'}))).toBe('That has already ended');
+    expect(t.c.remoteCommand(cmd('skip-segment', {segment: 'intro'}))).toBeNull();
+    expect(t.media().currentTime).toBe(120);
+  });
+
+  test('while it starts from a point: no report at 0, a seek moves the start, a new sound track keeps the point', async () => {
+    const t = setup({startAt: 600});
+    await t.c.start();
+    await flush();
+    expect(t.c.getState().loading).toBe(true);
+    const reports = t.api.progress.mock.calls.length;
+    t.c.remoteCommand(cmd('subtitle', {track: 's1'}));
+    expect(t.api.progress.mock.calls.length).toBe(reports);
+    t.c.remoteCommand(cmd('seek', {position: 900}));
+    t.media().started();
+    expect(t.media().currentTime).toBe(900);
+
+    const u = setup({startAt: 600});
+    await u.c.start();
+    await flush();
+    u.c.remoteCommand(cmd('audio', {track: 'a1'}));
+    await flush();
+    u.media().started();
+    expect(u.media().currentTime).toBe(600); // started again from the point, not from 0
+  });
+
+  test('a sound track needs its id: none is not the first one', async () => {
+    const t = await playing();
+    expect(t.c.remoteCommand(cmd('audio', {track: null}))).toBe("That sound track isn't here any more");
+    expect(t.c.remoteCommand(cmd('audio', {track: 'a'}))).toBe("That sound track isn't here any more");
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
+
+  test("one it doesn't know", async () => {
+    const t = await playing();
+    expect(t.c.remoteCommand(cmd('rewind-time'))).toBe("This TV doesn't know that one yet");
   });
 });

@@ -3,12 +3,17 @@
 import AsyncStorage from '@amazon-devices/react-native-async-storage__async-storage';
 import {getModel} from '@amazon-devices/react-native-device-info';
 import {createContext, useContext, useEffect, useState} from 'react';
+import {requestHeaders} from './api/http';
 import {ReelhouseApi} from './api/reelhouse';
 import {ConnectionManager, ConnectionState} from './connection/connection';
 import {deviceNameFrom} from './deviceName';
+import {LiveUpdates} from './events/liveUpdates';
+import {xhrStream} from './events/xhrStream';
 import {Pairer} from './pairing/pairer';
+import {liveStreamQuery, RemoteReceiver} from './remote/remote';
 import {PlayerPrefs} from './store/playerPrefs';
 import {ProfileStore, ServerProfile} from './store/profileStore';
+import {RemotePrefs} from './store/remotePrefs';
 
 export interface Services {
   store: ProfileStore;
@@ -17,6 +22,14 @@ export interface Services {
   deviceName: string;
   pairer(): Pairer;
   playerPrefs: PlayerPrefs;
+  /** The phone remote's switches (Settings). */
+  remotePrefs: RemotePrefs;
+  /** Reelhouse's live update stream (the phone remote's commands come down it). */
+  live: LiveUpdates;
+  /** The phone remote, this TV's side: commands for Root and the player on screen. */
+  receiver: RemoteReceiver;
+  /** Starts what runs beside the screens (the live update stream), once the stored settings are read. */
+  start(): Promise<void>;
   /** Shown on the sign-in screen once: why this device is signed out (e.g. it was signed out at Reelhouse). */
   notice: {text: string | null};
 }
@@ -38,14 +51,43 @@ export function createServices(): Services {
     },
   });
   // Made before the profile is read, so reading it starts the first connection.
-  connection = new ConnectionManager(store, api);
+  const conn = new ConnectionManager(store, api);
+  connection = conn;
+  const remotePrefs = new RemotePrefs(AsyncStorage);
+  const live = new LiveUpdates({
+    openStream: xhrStream,
+    connection: conn,
+    headers: () => {
+      const token = store.profile?.token;
+      return token ? requestHeaders({token}) : null;
+    },
+    query: () => liveStreamQuery(remotePrefs.current.target, remotePrefs.current.shared),
+    log: line => console.info(`Reelhouse events: ${line}`),
+  });
+  const receiver = new RemoteReceiver(api, () => remotePrefs.current.target);
+  // Commands only while a phone may control this TV (a stream opened before the switch went off may still bring one).
+  live.subscribe(e => {
+    if (!remotePrefs.current.target) return;
+    if (e.kind === 'remote') receiver.received(e.command);
+    else if (e.kind === 'remote-hello') receiver.hello();
+  });
+  // The switches change what the stream says about this TV: it's opened again.
+  remotePrefs.subscribe(() => live.refresh());
+  let started: Promise<void> | null = null;
   return {
     store,
     api,
-    connection,
+    connection: conn,
     deviceName,
     pairer: () => new Pairer(api, deviceName),
     playerPrefs: new PlayerPrefs(AsyncStorage),
+    remotePrefs,
+    live,
+    receiver,
+    start: () =>
+      (started ??= remotePrefs.load().then(() => {
+        live.start();
+      })),
     notice,
   };
 }

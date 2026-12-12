@@ -50,12 +50,14 @@ export interface IconProps {
   color?: string;
   /** The recording TV's red spot, drawn over the icon whatever its colour: [x, y, radius] on its 24x24 grid. */
   spot?: [number, number, number];
+  /** Upside down (chevronDown as an up arrow). */
+  flip?: boolean;
 }
 
-export function Icon({name, size = 24, color = Palette.textDim, spot}: IconProps) {
+export function Icon({name, size = 24, color = Palette.textDim, spot, flip}: IconProps) {
   const k = size / 24;
   return (
-    <View style={{width: size, height: size}}>
+    <View style={[{width: size, height: size}, flip && styles.flip]}>
       <Image source={ICONS[name]} style={{width: size, height: size, tintColor: color}} />
       {spot ? (
         <View
@@ -77,4 +79,5 @@ export function Icon({name, size = 24, color = Palette.textDim, spot}: IconProps
 
 const styles = StyleSheet.create({
   spot: {position: 'absolute', backgroundColor: Palette.danger},
+  flip: {transform: [{rotate: '180deg'}]},
 });

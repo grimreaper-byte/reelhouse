@@ -10,7 +10,6 @@ import {useConnection, useProfile, useServices} from '../services';
 import {Avatar, ChannelCard, LandscapeCard, PosterCard} from './components/Cards';
 import {CardRow, CenteredMessage, EDGE, Loading} from './components/Common';
 import {IconButton} from './components/IconButton';
-import {useToast} from './components/Toast';
 import {Palette} from './theme';
 import {useLoad} from './useLoad';
 
@@ -74,7 +73,6 @@ export function HomeScreen() {
 
 function HubRow({hub, first}: {hub: Hub; first: boolean}) {
   const nav = useNav();
-  const toast = useToast();
   return (
     <CardRow
       title={hub.title}
@@ -91,7 +89,7 @@ function HubRow({hub, first}: {hub: Hub; first: boolean}) {
               channel={channel}
               focusKey={focusKey}
               first={isFirst}
-              onPress={() => toast(`${channel.name}: Live TV comes in a later version of this app.`)}
+              onPress={() => nav.push({name: 'live', channel: channel.uuid, radio: !!channel.radio})}
             />
           );
         }

@@ -1,4 +1,16 @@
-import {back, goTo, initialStack, isDestination, push, Route, sameDestination, sameRoute, selectedIn, Stack} from '../src/nav/stack';
+import {
+  back,
+  fullScreen,
+  goTo,
+  initialStack,
+  isDestination,
+  push,
+  Route,
+  sameDestination,
+  sameRoute,
+  selectedIn,
+  Stack,
+} from '../src/nav/stack';
 
 const names = (s: Stack) => s.map(e => e.route.name);
 const movies: Route = {name: 'library', id: 1, title: 'Movies'};
@@ -56,5 +68,22 @@ describe('the screen stack', () => {
     );
     expect(isDestination(film)).toBe(false);
     expect(isDestination({name: 'settings'})).toBe(true);
+  });
+
+  it('has Live TV and Radio as sidebar pages, with the live player over everything', () => {
+    const tv: Route = {name: 'guide', radio: false};
+    const radio: Route = {name: 'guide', radio: true};
+    const live: Route = {name: 'live', channel: 'one', radio: false};
+    expect(sameDestination(tv, radio)).toBe(false);
+    expect(sameDestination(tv, {name: 'guide', radio: false})).toBe(true);
+    const s = push(goTo(initialStack(), tv), live);
+    expect(names(s)).toEqual(['home', 'guide', 'live']);
+    expect(selectedIn(s)).toEqual(tv);
+    expect(names(goTo(s, radio))).toEqual(['home', 'guide']);
+    expect(goTo(s, radio)[1]).not.toBe(s[1]);
+    expect(push(s, {name: 'live', channel: 'one', radio: false})).toBe(s);
+    expect(fullScreen(live)).toBe(true);
+    expect(fullScreen({name: 'player', id: 1, startAt: 0})).toBe(true);
+    expect(fullScreen(tv)).toBe(false);
   });
 });

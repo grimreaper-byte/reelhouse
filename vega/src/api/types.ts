@@ -98,6 +98,73 @@ export interface Channel {
   icon?: string | null;
 }
 
+// ---------- live TV (server/routes/livetv.js; LiveTvModels.kt) ----------
+
+/**
+ * Scheduled or recording in Tvheadend. state: scheduled | recording | skipped | completed | failed; canChange: whether
+ * this account may cancel or stop it (its own; any, for an admin); series: the series recording that made it.
+ */
+export interface Dvr {
+  uuid: string;
+  state?: string;
+  canChange?: boolean;
+  series?: string | null;
+}
+
+/** One guide entry (publicEvent); times in epoch seconds. The API fills in a missing title. */
+export interface Programme {
+  id: number;
+  channel: string;
+  start: number;
+  stop: number;
+  title: string;
+  subtitle?: string | null;
+  summary?: string | null;
+  description?: string | null;
+  season?: number | null;
+  episode?: number | null;
+  episodeLabel?: string | null;
+  /** ETSI EN 300 468 content types, e.g. 0x14 (comedy). */
+  genre?: number[];
+  genreName?: string | null;
+  dvr?: Dvr | null;
+}
+
+/** GET /api/livetv/guide: [from, to) with every channel and what's on them. */
+export interface GuideResponse {
+  from: number;
+  to: number;
+  now: number;
+  channels: Channel[];
+  events: Programme[];
+  canRecord?: boolean;
+  /** This account may set series recordings. */
+  canRecordSeries?: boolean;
+}
+
+/** GET /api/livetv/channels/<uuid>/now */
+export interface NowNext {
+  now?: Programme | null;
+  next?: Programme | null;
+}
+
+/** POST /api/livetv/play/<uuid>: the live stream started for this TV. */
+export interface LivePlayInfo {
+  playId: string;
+  /** /api/live/<playId>/index.m3u8 (the session id is the key; it needs no sign-in). */
+  url: string;
+  radio?: boolean;
+  channel?: Channel | null;
+  /** What it's converted at, and the qualities worth offering for this channel. */
+  quality?: string | null;
+  qualities?: string[];
+  now?: Programme | null;
+  next?: Programme | null;
+}
+
+/** The live player's heartbeat: stopped frees Tvheadend's tuner at once. */
+export type LiveState = 'playing' | 'paused' | 'stopped';
+
 export interface CastMember {
   name: string;
   role?: string | null;
