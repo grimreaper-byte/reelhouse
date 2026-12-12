@@ -16,7 +16,11 @@ export async function androidTab(ctx) {
       h('p.hint', { style: { margin: 0 } },
         'Each person pairs their phone from ', h('a', { href: '/settings/account' }, 'Your account → Apps and devices'),
         ' (Pair the Reelhouse app), or you make the code for them in ', h('a', { href: '/settings/users' }, 'Users'), ' (the link button next to each person): scan the QR code in the app. Away from home the app uses the app tunnel, set up in ',
-        h('a', { href: '/settings/remote' }, 'Remote access'), '.')),
+        h('a', { href: '/settings/remote' }, 'Remote access'), '.'),
+      h('p.hint', { style: { margin: '8px 0 0' } },
+        'A TV box such as a Fire TV has no camera: on it, choose ', h('strong', 'Sign in with your phone'),
+        ' and approve the code it shows in the app on a phone (Settings → Sign in a TV) or in ',
+        h('a', { href: '/settings/account' }, 'Your account'), ' → Sign in a TV.')),
   );
 }
 

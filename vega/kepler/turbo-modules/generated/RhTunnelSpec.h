@@ -40,6 +40,10 @@ public:
   virtual std::string status() = 0;
   virtual void stop() = 0;
   virtual void stopAfter(double ms) = 0;
+  virtual com::amazon::kepler::turbomodule::Promise discover(double waitMs) = 0;
+  virtual std::string handoffStart(std::string name) = 0;
+  virtual std::string handoffTake() = 0;
+  virtual void handoffStop() = 0;
 };
 
 } // namespace RhTunnelTurboModule

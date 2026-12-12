@@ -63,7 +63,17 @@ package (through a `replace` to `../mobile`) in a small C interface, `RhGenerate
 `RhStart`, `RhSetEndpoint`, `RhRebind`, `RhStatus`, `RhStop`, each answering JSON (`{"error": …}` on failure) that
 the caller gives back with `RhFree`, and `RhStopAfter(ms)`, which stops the tunnel later unless called off (a
 negative `ms`): Vega pauses an app's JavaScript in the background, timers included, so the app's "stop a minute
-after leaving the screen" is timed here. One tunnel runs at a time.
+after leaving the screen" is timed here. One tunnel runs at a time. The app calls `RhStatus`, `RhStopAfter`,
+`RhRebind` and `RhStop` on its JavaScript thread, so nothing slow happens under the lock they share: `RhSetEndpoint`
+looks the endpoint's name up before taking it. The package's own tests (`rhtunnel_test.go`) need cgo, so they run on
+a Linux machine with a C compiler (the Vega build machine: `go test .` in `tunnel/vega`, dependencies vendored).
+
+Two more parts are there because Vega's JavaScript has no sockets of its own: `discover/` (`RhDiscover(waitMs)`)
+broadcasts "reelhouse-discover v1" to UDP 8484 and answers the servers that replied, for **Sign in with your phone**;
+`handoff/` (`RhHandoffStart(name)`, `RhHandoffTake`, `RhHandoffStop`) is the TV's side of **Pair with your phone
+(away from home)**, as the Android app's `TvHandoff.kt`: it listens on the TV's home address for one `POST
+/pair-tv` sealed with AES-256-GCM under a key that only its QR code carries, for 10 minutes at most, and makes that
+QR code (the `reelhouse://pair-tv?a=…&k=…&n=…` text, as rows of modules, with `rsc.io/qr`).
 
 It's built with cgo as a C archive for each Vega architecture, with the clang and sysroots from Amazon's Vega SDK,
 on the Ubuntu machine that has the SDK. `vega/scripts/tunnel.sh` does all three (and `vega/scripts/box.sh` sends it

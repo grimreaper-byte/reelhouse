@@ -68,6 +68,43 @@ class Pairer(
         return profile(res, base, listOf(base), res.tunnel?.let { StoredTunnel.from(it, own.first) }, null)
     }
 
+    /**
+     * A TV asks [base] for a code to show (server/devicecodes.js), sending a tunnel key made here (the private half
+     * stays on this device).
+     */
+    suspend fun startTvCode(base: String): TvCodeWait {
+        val own = runCatching { keys.newKeyPair() }.getOrNull()
+        val res = redeem { api.startTvCode(base, deviceName, own?.second) }
+        return TvCodeWait(
+            base = base,
+            code = res.code,
+            poll = res.poll,
+            // On this device's clock: a TV's clock may be far from the server's (expiresAt is the server's).
+            expiresAt = now() + (if (res.expiresIn > 0) res.expiresIn.coerceAtMost(3600) else 600) * 1000L,
+            intervalMs = res.interval.coerceIn(1, 30) * 1000L,
+            serverName = res.server?.name,
+            privateKey = own?.first,
+        )
+    }
+
+    /**
+     * Whether the TV's code has been approved: its stored profile once it has, null while it waits. Throws
+     * [TvCodeExpired] when the code ran out (or Reelhouse restarted): ask for a new one.
+     */
+    suspend fun checkTvCode(wait: TvCodeWait): ServerProfile? {
+        val res = redeem { api.pollTvCode(wait.base, wait.poll) }
+        return when (res.status) {
+            "waiting" -> null
+            "approved" -> {
+                val token = res.token ?: throw PairingException("Reelhouse sent no sign-in")
+                val user = res.user ?: throw PairingException("Reelhouse sent no sign-in")
+                val tunnel = res.tunnel?.let { t -> wait.privateKey?.let { StoredTunnel.from(t, it) } }
+                profile(SignInResponse(token, user, tunnel = null, server = res.server), wait.base, listOf(wait.base), tunnel, wait.serverName)
+            }
+            else -> throw TvCodeExpired()
+        }
+    }
+
     /** Signs in with a username and password (no tunnel: that needs pairing). */
     suspend fun signIn(address: String, username: String, password: String): ServerProfile {
         val base = reachable(address)
@@ -75,7 +112,8 @@ class Pairer(
         return profile(res, base, listOf(base), null, null)
     }
 
-    private suspend fun reachable(address: String): String {
+    /** [address] as a base URL, once Reelhouse answers there; throws a [PairingException] saying why not. */
+    suspend fun reachable(address: String): String {
         val base = try {
             normalizeAddress(address)
         } catch (e: IllegalArgumentException) {
@@ -85,7 +123,7 @@ class Pairer(
         return base
     }
 
-    private suspend fun redeem(block: suspend () -> SignInResponse): SignInResponse = try {
+    private suspend fun <T> redeem(block: suspend () -> T): T = try {
         block()
     } catch (e: ApiException) {
         throw PairingException(e.message ?: "Reelhouse refused the sign-in")
@@ -119,3 +157,16 @@ class Pairer(
 }
 
 class PairingException(message: String) : Exception(message)
+
+/** A TV's code waiting to be approved on a phone ([Pairer.startTvCode]); [poll] and [privateKey] stay on the TV. */
+data class TvCodeWait(
+    val base: String,
+    val code: String,
+    val poll: String,
+    val expiresAt: Long,
+    val intervalMs: Long,
+    val serverName: String?,
+    val privateKey: String?,
+)
+
+class TvCodeExpired : Exception("The code ran out")

@@ -9,7 +9,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.reelhouse.android.AppContainer
 import app.reelhouse.android.BuildConfig
+import app.reelhouse.android.data.pairing.Discovery
+import app.reelhouse.android.data.pairing.FoundServer
 import app.reelhouse.android.data.pairing.HandoffCrypto
+import app.reelhouse.android.data.pairing.Pairer
+import app.reelhouse.android.data.pairing.TvCodeExpired
+import app.reelhouse.android.data.pairing.TvCodeWait
 import app.reelhouse.android.data.pairing.PairTvLink
 import app.reelhouse.android.data.pairing.PairingException
 import app.reelhouse.android.data.pairing.PairingLink
@@ -27,7 +32,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 class PairViewModel(private val c: AppContainer) : ViewModel() {
-    enum class Mode { Choose, Scan, Code, Password, FromPhone }
+    enum class Mode { Choose, Scan, Code, Password, FromPhone, Looking, Servers, TvAddress, TvCode }
 
     /** The code a TV shows for a phone to scan ([Mode.FromPhone]): its reelhouse://pair-tv link and when it runs out. */
     data class TvCode(val link: String, val expiresAt: Long)
@@ -42,8 +47,20 @@ class PairViewModel(private val c: AppContainer) : ViewModel() {
     private var handoff: TvHandoff? = null
     private var handoffJob: Job? = null
 
+    /** "Sign in with your phone": the Reelhouses that answered on this network ([Mode.Servers]). */
+    var servers by mutableStateOf<List<FoundServer>>(emptyList())
+        private set
+    /** The code this TV shows ([Mode.TvCode]), until a phone approves it. */
+    var tvWait by mutableStateOf<TvCodeWait?>(null)
+        private set
+    /** What [Mode.Looking] says it's doing. */
+    var looking by mutableStateOf("")
+        private set
+    private var tvJob: Job? = null
+
     fun show(m: Mode) {
         if (m != Mode.FromPhone) stopFromPhone()
+        if (m != Mode.TvCode && m != Mode.Looking) stopTvCode()
         error = null
         mode = m
     }
@@ -96,8 +113,99 @@ class PairViewModel(private val c: AppContainer) : ViewModel() {
             delay(HANDOFF_MS)
             stopFromPhone()
             mode = Mode.Choose
-            error = "The code ran out after 10 minutes. Choose Pair with your phone to show a new one."
+            error = "The code ran out after 10 minutes. Choose Pair with your phone (away from home) to show a new one."
         }
+    }
+
+    /**
+     * "Sign in with your phone" (server/devicecodes.js): looks for Reelhouse on this network, then shows its code
+     * for a phone (or the web app) to approve. With several, asks which; with none, asks for the address.
+     */
+    fun signInWithPhone() {
+        stopFromPhone()
+        stopTvCode()
+        error = null
+        looking = "Looking for Reelhouse on this network…"
+        mode = Mode.Looking
+        tvJob = viewModelScope.launch {
+            val found = Discovery.lookOrNone()
+            when (found.size) {
+                0 -> {
+                    mode = Mode.TvAddress
+                    error = "Reelhouse didn't answer on this network. Type its address instead."
+                }
+                1 -> showTvCode(found[0].base, found[0].name)
+                else -> {
+                    servers = found
+                    mode = Mode.Servers
+                }
+            }
+        }
+    }
+
+    /**
+     * Asks Reelhouse at [address] for a code and shows it until a phone approves it, then signs in. A code that
+     * runs out is replaced by a new one, for as long as the screen shows.
+     */
+    fun showTvCode(address: String, name: String? = null) {
+        stopTvCode()
+        error = null
+        looking = name?.let { "Asking $it for a code…" } ?: "Asking Reelhouse for a code…"
+        mode = Mode.Looking
+        tvJob = viewModelScope.launch {
+            val pairer = c.pairer()
+            val base = try {
+                withContext(Dispatchers.IO) { pairer.reachable(address) }
+            } catch (e: PairingException) {
+                mode = Mode.TvAddress
+                error = e.message
+                return@launch
+            }
+            while (true) {
+                val wait = try {
+                    withContext(Dispatchers.IO) { pairer.startTvCode(base) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    mode = Mode.TvAddress
+                    error = when (e) {
+                        is PairingException -> e.message
+                        is IOException -> "Reelhouse couldn't be reached: ${e.message ?: "network error"}"
+                        else -> "Reelhouse didn't give a code: ${e.message ?: e.javaClass.simpleName}"
+                    }
+                    return@launch
+                }
+                tvWait = wait
+                mode = Mode.TvCode
+                val profile = waitForApproval(pairer, wait) ?: continue // ran out: a new code
+                c.notice.value = null
+                c.store.save(profile) // the app switches to Home on its own
+                return@launch
+            }
+        }
+    }
+
+    /** The profile once approved; null when the code ran out. Network hiccups are waited out. */
+    private suspend fun waitForApproval(pairer: Pairer, wait: TvCodeWait): ServerProfile? {
+        while (System.currentTimeMillis() < wait.expiresAt + 5_000) {
+            delay(wait.intervalMs)
+            try {
+                withContext(Dispatchers.IO) { pairer.checkTvCode(wait) }?.let { return it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: TvCodeExpired) {
+                return null
+            } catch (_: Exception) {
+                // try again at the next look
+            }
+        }
+        return null
+    }
+
+    fun stopTvCode() {
+        tvJob?.cancel()
+        tvJob = null
+        tvWait = null
     }
 
     private fun fromPhone(message: TvHandoffMessage) {
@@ -116,6 +224,7 @@ class PairViewModel(private val c: AppContainer) : ViewModel() {
 
     override fun onCleared() {
         stopFromPhone()
+        stopTvCode()
     }
 
     private fun run(message: String, block: suspend () -> ServerProfile) {

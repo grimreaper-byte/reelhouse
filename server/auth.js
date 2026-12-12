@@ -321,6 +321,30 @@ export function clientIp(req) {
   return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
 }
 
+// What a reverse proxy adds to say whom it forwards a request for.
+const FORWARDED_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'true-client-ip'];
+let untrustedProxySeen = 0;
+
+/**
+ * Whether a request came through a reverse proxy that Reelhouse isn't set to trust (Settings → Server → Behind a
+ * reverse proxy): it then sees the proxy's address, not the device's, so where the device is isn't known. A proxy on
+ * the same machine (or the home network) would otherwise make everyone coming from the internet look as if they were
+ * at home. The app tunnel's own proxy sends none of these headers.
+ */
+export function viaUntrustedProxy(req) {
+  // Trusted only once the running server does (the setting takes effect at a restart): until then the address is
+  // still the proxy's.
+  if ((getSetting('trustProxy') && req?.app?.get('trust proxy')) || !req?.headers) return false;
+  if (!FORWARDED_HEADERS.some((name) => req.headers[name])) return false;
+  untrustedProxySeen = Date.now();
+  return true;
+}
+
+/** When a request last came through a reverse proxy Reelhouse doesn't trust; 0: none since it started. */
+export function untrustedProxySeenAt() {
+  return untrustedProxySeen;
+}
+
 export function isPrivateIp(ip) {
   if (!ip) return false;
   if (ip === '::1' || ip.startsWith('127.')) return true;

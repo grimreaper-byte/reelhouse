@@ -26,6 +26,8 @@ import {
   SearchResults,
   ServerInfo,
   SignInResponse,
+  TvCodePoll,
+  TvCodeStarted,
   TunnelSettings,
 } from './types';
 
@@ -74,6 +76,27 @@ export class ReelhouseApi {
     return requestJson(this.deps.fetch, joinUrl(base, '/api/auth/pair'), {
       method: 'POST',
       body: publicKey ? {code, device, publicKey} : {code, device},
+      timeoutMs: 20_000,
+    });
+  }
+
+  /**
+   * "Sign in with your phone" (server/devicecodes.js): asks for a code to show. publicKey: this TV's own app tunnel
+   * key, as with pair().
+   */
+  startTvCode(base: string, device: string, publicKey: string | null = null): Promise<TvCodeStarted> {
+    return requestJson(this.deps.fetch, joinUrl(base, '/api/auth/tv-code'), {
+      method: 'POST',
+      body: publicKey ? {device, publicKey} : {device},
+      timeoutMs: 20_000,
+    });
+  }
+
+  /** Whether the code has been approved on a phone yet. */
+  pollTvCode(base: string, poll: string): Promise<TvCodePoll> {
+    return requestJson(this.deps.fetch, joinUrl(base, '/api/auth/tv-code/poll'), {
+      method: 'POST',
+      body: {poll},
       timeoutMs: 20_000,
     });
   }

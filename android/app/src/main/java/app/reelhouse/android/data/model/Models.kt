@@ -58,6 +58,38 @@ data class PairingCreated(val id: String, val link: String, val expiresAt: Long 
 @Serializable
 data class PairingStatus(val status: String, val device: String? = null)
 
+/** POST /api/auth/tv-code: the code a TV shows, and the secret it asks about it with. */
+@Serializable
+data class TvCodeStarted(
+    val code: String,
+    val poll: String,
+    val expiresAt: Long = 0,
+    /** Seconds the code lasts: counted on this device's clock, which may not agree with the server's. */
+    val expiresIn: Int = 0,
+    val interval: Int = 2,
+    val server: ServerName? = null,
+)
+
+/** POST /api/auth/tv-code/poll: waiting | expired | approved (with the TV's sign-in). */
+@Serializable
+data class TvCodePoll(
+    val status: String,
+    val token: String? = null,
+    val user: User? = null,
+    val tunnel: TunnelSettings? = null,
+    val server: ServerName? = null,
+)
+
+/** GET /api/me/tv-codes: a TV waiting to be approved; [home]: it's on the home network. */
+@Serializable
+data class WaitingTv(val id: String, val code: String, val device: String, val home: Boolean = false, val expiresAt: Long = 0)
+
+@Serializable
+data class WaitingTvs(val tvs: List<WaitingTv> = emptyList())
+
+@Serializable
+data class ApprovedTv(val tv: WaitingTv)
+
 /** POST /api/auth/pair and POST /api/auth/device. */
 @Serializable
 data class SignInResponse(

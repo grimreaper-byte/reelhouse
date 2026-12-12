@@ -5,7 +5,7 @@
 
 namespace RhTunnelTurboModule {
 
-// Calls that can wait on the network (start, setEndpoint: a name is looked up) answer a Promise from a thread of
+// Calls that can wait on the network (start, setEndpoint: a name is looked up; discover) answer a Promise from a thread of
 // their own, as Amazon asks; the rest answer straight away.
 class RhTunnel : public RhTunnelSpec {
  public:
@@ -20,6 +20,10 @@ class RhTunnel : public RhTunnelSpec {
   std::string status() override;
   void stop() override;
   void stopAfter(double ms) override;
+  com::amazon::kepler::turbomodule::Promise discover(double waitMs) override;
+  std::string handoffStart(std::string name) override;
+  std::string handoffTake() override;
+  void handoffStop() override;
 };
 
 }  // namespace RhTunnelTurboModule

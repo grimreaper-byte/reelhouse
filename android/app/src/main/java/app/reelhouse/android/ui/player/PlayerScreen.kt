@@ -162,7 +162,10 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
 
     ImmersiveLandscape()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
-    LaunchedEffect(ui.finished) { if (ui.finished) onBack() }
+    // At the end, back to the page it came from; in the small window, only once it's full size again (expanded, or the
+    // app opened after the window was closed): the window kept its last picture rather than showing that page tiny,
+    // whose buttons don't work there.
+    LaunchedEffect(ui.finished, inPip) { if (ui.finished && !inPip) onBack() }
     BackHandler {
         when {
             remote && controls && ui.error == null -> view?.hideController()

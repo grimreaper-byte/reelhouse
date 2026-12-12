@@ -52,8 +52,11 @@ Reelhouse hands out the add-on itself, at `http://<your server>:8484/kodi/`. In 
 2. **Settings → File manager → Add source:** enter the address above (the one you open Reelhouse at, plus `/kodi/`)
    and name it `Reelhouse`.
 3. **Add-ons → Install from zip file → Reelhouse →** `plugin.video.reelhouse-<version>.zip`.
-4. Open **Add-ons → Video add-ons → Reelhouse → Sign in to Reelhouse…** and enter the Reelhouse address, your
-   username and your password.
+4. Open **Add-ons → Video add-ons → Reelhouse → Sign in to Reelhouse…** and choose **Sign in with your phone**
+   (since 0.18.0): the add-on finds Reelhouse on the home network (or asks for its address) and shows a code.
+   Approve it in the Reelhouse app on a phone (**Settings → Sign in a TV**) or in a web browser (**Settings → Your
+   account → Sign in a TV**), and Kodi signs in within a few seconds. Or choose **Sign in with a username and
+   password** and enter the Reelhouse address, your username and your password.
 
 The first sync starts right away; your movies and shows then appear under Movies and TV Shows. To update the
 add-on later, repeat step 3 with the newer zip: Kodi keeps the add-on's settings and sign-in.
@@ -166,6 +169,9 @@ yet.
 - Kodi's **Clean library** and **Update library** leave the synced items alone; removals come from Reelhouse.
 - The phone remote waits for whatever Kodi is opening to start before it opens the next thing: Kodi quits if two
   items open at once (its "two concurrent busy dialogs" error), so Next pressed twice quickly takes a moment.
+- Sign in with your phone finds Reelhouse by asking the home network on UDP port 8484, which reaches Reelhouse
+  installed on Windows or Linux, or in Docker with host networking. Otherwise, or when Kodi is on another network,
+  type Reelhouse's address when the add-on asks for it, then approve the code by typing it on the phone.
 - Signing in again replaces this Kodi's earlier sign-in. Kodi gets a new entry under Apps and devices, and the old
   one is signed out.
 - Don't also add your media folders to Kodi as a normal video source: you'd get every title twice.
@@ -196,6 +202,7 @@ from Reelhouse's event stream (`/api/events`), and every reconnect runs a quick 
 | `resources/lib/syncdb.py` | The add-on's own record of synced items (Reelhouse ID → Kodi ID, checksum) |
 | `resources/lib/service.py` | Background service: syncing, live updates, progress and watched reporting |
 | `resources/lib/plugin.py` | The add-on menu, sign-in/out and playback (films, episodes and live TV channels) |
+| `resources/lib/discovery.py`, `tvsignin.py` | Sign in with your phone: finding Reelhouse on the network (a broadcast to UDP 8484), then showing a code until a phone approves it |
 | `resources/lib/live_osd.py` | Reelhouse's own player controls while a live channel plays (`reelhouse-live-osd.xml`): the programme's times and progress, channel changes, record, pausing through InputStream FFmpeg Direct |
 | `tests/` | Tests against a real Kodi 21 database schema, a fake server and stand-ins for Kodi's Python modules (`kodistubs.py`) |
 

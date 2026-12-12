@@ -2,7 +2,7 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { requireAdmin } from '../auth.js';
+import { requireAdmin, untrustedProxySeenAt } from '../auth.js';
 import {
   APP_DEFAULT_KEYS, CREDITS_MODES, INTRO_MODES, MASK, SUBTITLE_MODES, appDefaults, getSetting, publicSettings, stripMasked, updateSettings,
 } from '../settings.js';
@@ -48,6 +48,8 @@ router.use(requireAdmin);
 router.get('/settings', (req, res) => {
   res.json({
     settings: publicSettings(),
+    // Requests came through a reverse proxy while "Behind a reverse proxy" is off: Settings → Server says so.
+    untrustedProxySeen: untrustedProxySeenAt() > 0,
     options: {
       encoders: HW_ENCODERS, qualities: QUALITIES, ddnsProviders: DDNS_PROVIDERS, languages: LANGUAGES, subtitleModes: SUBTITLE_MODES,
       introModes: INTRO_MODES, creditsModes: CREDITS_MODES,

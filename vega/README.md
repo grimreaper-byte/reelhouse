@@ -6,7 +6,14 @@ for Vega app (TypeScript), with the same package name as the Android app, so it 
 listing as a Vega release.
 
 **Status: in development, not in the Appstore yet.** Done so far:
-- sign in with a pairing code (from the web app's **Settings → Pair a device**) or a username and password;
+- sign in with your phone: the TV finds Reelhouse on the home network (or asks for its address) and shows a code to
+  approve in the Reelhouse app on a phone (**Settings → Sign in a TV**) or in a web browser (**Settings → Your
+  account → Sign in a TV**); or with a pairing code (from the web app's **Settings → Pair a device**), or a username
+  and password;
+- pair with your phone (away from home): the TV shows a QR code, the Reelhouse app on a phone on the same Wi-Fi scans
+  it (**Settings → Sign in a TV → Away from home? Scan the TV's QR code**) and sends the TV a pairing for its account,
+  encrypted with a key only the QR code carries; the TV pairs through the app tunnel when Reelhouse isn't on its
+  network (as in a hotel or at a friend's), with the tunnel key Reelhouse made for that pairing;
 - a sidebar, Home's rows, libraries (sort, filter, genre), film, show, season and episode pages, people, and search;
 - the player: films and episodes play as they are when the TV can (MP4, MKV, WebM, MPEG-TS) and are converted by the
   server when it can't (or when it shows no picture, or can't jump to a point in the file); resume, progress reports,
@@ -34,17 +41,17 @@ listing as a Vega release.
   looking again every so often.
 - The app tunnel, as in the Android app: away from home the TV reaches Reelhouse through Reelhouse's own WireGuard
   tunnel, built into the app, so Reelhouse needs no HTTPS address, no web port and no password sign-in from outside.
-  Pair the TV with a code **at home** while **Settings → Remote access → Reelhouse app tunnel** is on: the TV makes
-  its own key, sends Reelhouse only the public half, and keeps its private key to itself. Settings shows whether it's
-  set up and, while it's in use, its last handshake and how much has come through it. The tunnel stops a minute
-  after the app leaves the screen (back sooner, it carries on), and when the TV is signed out (which also removes
-  its key in Reelhouse).
+  It needs **Settings → Remote access → Reelhouse app tunnel** on. Signed in **at home** (with your phone or a code),
+  the TV makes its own key, sends Reelhouse only the public half, and keeps its private key to itself; paired away
+  from home (Pair with your phone (away from home)), it keeps the key Reelhouse made for that pairing. Settings shows
+  whether it's set up and, while it's in use, its last handshake and how much has come through it. The tunnel stops a
+  minute after the app leaves the screen (back sooner, it carries on), and when the TV is signed out (which also
+  removes its key in Reelhouse).
 
 Still to come: Amazon's own tests on a real stick, and the Appstore release.
 Managing recordings (the Android app's Manage Recordings) and Requests come later.
 
-Differences from the Android app on a Fire TV: no pairing from a phone (the TV pairs with a code typed in, so a TV
-that should use the app tunnel pairs once at home); no downloads.
+Differences from the Android app on a Fire TV: no downloads.
 
 ## Building
 
@@ -88,7 +95,7 @@ both.
 | Server API | `src/api` (`http.ts`: headers, time limits and errors; `reelhouse.ts`: the calls; `types.ts`) |
 | Reaching Reelhouse | `src/connection` (home addresses first, then the app tunnel, then web ones; looks again while offline; runs the tunnel while it's the way in) |
 | The app tunnel | `src/tunnel` (`tunnel.ts`: what's kept and what a running tunnel offers; `goTunnel.ts`: the Go library's answers), the native module `src/turbo-modules/RhTunnel.ts` → `kepler/turbo-modules/RhTunnel.cpp` (with `generated/` from Amazon's codegen), `kepler/AutoLinkInit.cpp`, `CMakeLists.txt`, `react-native.config.js`; the Go side is `../tunnel/vega` |
-| Sign-in | `src/pairing`, `src/store/profileStore.ts`, `src/ui/SignInScreen.tsx` |
+| Sign-in | `src/pairing` (`pairer.ts`: pairing codes, passwords, TV codes and whole pairing links; `tvSignIn.ts`: Sign in with your phone's steps; `discovery.ts`: finding Reelhouse on the network through the Go library's `RhDiscover`; `qrPairing.ts`: Pair with your phone (away from home), with `handoff.ts` (the Go library's listener, `RhHandoff*`) and `pairingLink.ts` (reading `reelhouse://pair?d=…`)), `src/store/profileStore.ts`, `src/ui/SignInScreen.tsx`, `src/ui/components/QrCode.tsx` |
 | Focus and Back | `src/focus` (each screen remembers its focused item; `FocusGroup` holds the focus at a row's ends; `useBack` levels) |
 | Screens | `src/nav` (a stack of screens, all kept mounted), `src/ui` |
 | The player | `src/player`: `PlayerController.ts` (playback, recovery, Up next, Skip intro, menus), `logic.ts` (pure rules ported from the Android app's `PlayerLogic.kt`), `caps.ts` (what the TV plays, in the server's terms), `vtt.ts`; the screen is `src/ui/PlayerScreen.tsx` |
@@ -135,7 +142,17 @@ Vega facts learned along the way (the emulator, Vega SDK 2.0):
   arrive), while its native threads run on: the tunnel kept sending keepalives, but a one-minute `setTimeout` never
   fired. So the minute after leaving the screen is timed in Go (`stopAfter`), and the app checks on coming back
   whether the tunnel is still running.
-- After changing `src/turbo-modules/RhTunnel.ts`, make the C++ spec again on the Ubuntu machine:
+- Vega's JavaScript has no UDP sockets, so finding Reelhouse on the network is done in Go
+  (`../tunnel/vega/discover`, exported as `RhDiscover`): a broadcast to UDP 8484 and every answer within 1.5 s. The
+  emulator's network doesn't pass broadcasts out, so there nothing answers and the TV asks for the address; the same
+  broadcast from the Ubuntu machine itself reaches Reelhouse.
+- Nor can it listen on TCP, but a Vega app's native code can, and others on the network can connect to it: so
+  Pair with your phone (away from home) listens in Go (`../tunnel/vega/handoff`, exported as `RhHandoffStart`,
+  `RhHandoffTake` and `RhHandoffStop`), on a port the system picks, for one pairing or 10 minutes, and draws its QR
+  code there too (with `rsc.io/qr`); the app looks every second whether the pairing has come. On the emulator the
+  TV is 10.0.2.16 behind the emulator's own network, so a test from outside needs the emulator console's `redir add
+  tcp:<port>:<port>` on the Ubuntu machine, and the "phone" sends to 127.0.0.1 there.
+- After changing `src/turbo-modules/RhTunnel.ts`, make the C++ spec again (it runs here on Windows too):
   `npx keplerscript-turbomodule-api codegen src/turbo-modules/RhTunnel.ts -o <empty folder> --new --namespace
   RhTunnelTurboModule`, then copy its `generated/` over `kepler/turbo-modules/generated/` (it also writes starting
   versions of `RhTunnel.h`/`.cpp`, which aren't wanted).

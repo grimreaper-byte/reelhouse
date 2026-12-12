@@ -4,7 +4,10 @@ module reelhouse/tunnel/vega
 
 go 1.26.0
 
-require reelhouse/tunnel/mobile v0.0.0
+require (
+	reelhouse/tunnel/mobile v0.0.0
+	rsc.io/qr v0.2.0
+)
 
 require (
 	github.com/google/btree v1.1.2 // indirect

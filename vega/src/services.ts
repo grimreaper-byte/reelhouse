@@ -10,6 +10,8 @@ import {deviceNameFrom} from './deviceName';
 import {LiveUpdates} from './events/liveUpdates';
 import {xhrStream} from './events/xhrStream';
 import {Pairer} from './pairing/pairer';
+import {Looker, nativeLooker} from './pairing/discovery';
+import {Handoff, nativeHandoff} from './pairing/handoff';
 import {liveStreamQuery, RemoteReceiver} from './remote/remote';
 import {PlayerPrefs} from './store/playerPrefs';
 import {ProfileStore, ServerProfile} from './store/profileStore';
@@ -26,6 +28,10 @@ export interface Services {
   pairer(): Pairer;
   /** The app tunnel (the Go library), or null when its native module isn't there. */
   tunnelEngine: TunnelEngine | null;
+  /** Looks for Reelhouse on the home network (the Go library), or null without its native module. */
+  looker: Looker | null;
+  /** Listens for a phone's pairing ("Pair with your phone (away from home)"; the Go library), or null without it. */
+  handoff: Handoff | null;
   playerPrefs: PlayerPrefs;
   /** The phone remote's switches (Settings). */
   remotePrefs: RemotePrefs;
@@ -88,6 +94,8 @@ export function createServices(): Services {
     deviceName,
     pairer: () => new Pairer(api, deviceName, Date.now, tunnelEngine),
     tunnelEngine,
+    looker: nativeLooker(RhTunnelModule),
+    handoff: nativeHandoff(RhTunnelModule),
     playerPrefs: new PlayerPrefs(AsyncStorage),
     remotePrefs,
     live,

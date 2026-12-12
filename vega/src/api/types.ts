@@ -35,6 +35,26 @@ export interface SignInResponse {
   server?: {name?: string; version?: string} | null;
 }
 
+/** POST /api/auth/tv-code (server/devicecodes.js): the code a TV shows, and the secret it asks about it with. */
+export interface TvCodeStarted {
+  code: string;
+  poll: string;
+  expiresAt?: number;
+  /** Seconds the code lasts: counted on the TV's clock, which may not agree with the server's. */
+  expiresIn?: number;
+  interval?: number;
+  server?: {id?: string; name?: string; version?: string} | null;
+}
+
+/** POST /api/auth/tv-code/poll: waiting | expired | approved (once, with the TV's sign-in). */
+export interface TvCodePoll {
+  status: 'waiting' | 'expired' | 'approved' | string;
+  token?: string;
+  user?: User;
+  tunnel?: TunnelSettings | null;
+  server?: {name?: string; version?: string} | null;
+}
+
 /** A device's app tunnel settings, as Reelhouse sends them: never the device's private key (tunnel/README.md). */
 export interface TunnelSettings {
   /** host:port of Reelhouse's WireGuard endpoint (a dynamic DNS name, usually). */

@@ -4,7 +4,7 @@ import { get, run, all } from '../db.js';
 import {
   hashPassword, verifyPassword, validatePassword, validateUsername, createSession, destroySession,
   destroyOtherSessions, setSessionCookie, clearSessionCookie, requireUser, requireAdmin, userCount, loadUser, clientIp,
-  isPrivateIp, ipInCidr, loginBlocked, recordLoginFailure, clearLoginFailures, listDevices, removeDevice,
+  isPrivateIp, ipInCidr, viaUntrustedProxy, loginBlocked, recordLoginFailure, clearLoginFailures, listDevices, removeDevice,
 } from '../auth.js';
 import { appDefaults, getSetting, serverId } from '../settings.js';
 import { appInfo } from '../android.js';
@@ -12,6 +12,7 @@ import { VERSION } from '../version.js';
 import { tunnelClientAddress } from '../remote/tunnel-identity.js';
 import { cleanupPeers, peerLastHandshake, syncPeers, refreshTunnelStatus } from '../remote/apptunnel.js';
 import { createPairing, redeemPairing, pairingStatus, cancelPairing, currentTunnelSettings, isWireGuardKey } from '../pairing.js';
+import { startTvCode, pollTvCode, waitingTvCodes, approveTvCode, TvCodeError } from '../devicecodes.js';
 import { logger } from '../lib/log.js';
 import { saveAvatar, removeAvatar, avatarPath, AvatarError, MAX_AVATAR_BYTES } from '../avatars.js';
 import { liveTvChanged, accessChanged } from '../events.js';
@@ -29,9 +30,11 @@ function networkInfo(req) {
   const ip = clientIp(req);
   const wgSubnet = getSetting('wireguard').subnet;
   const viaWireguard = getSetting('wireguard').enabled && ipInCidr(ip, wgSubnet);
-  // App tunnel addresses are private too, but the device is away from home.
+  // App tunnel addresses are private too, but the device is away from home; through a proxy Reelhouse doesn't
+  // trust, the address is the proxy's, so where the device is isn't known.
   const viaTunnel = !!tunnelClientAddress(req);
-  return { ip, local: isPrivateIp(ip) && !viaWireguard && !viaTunnel, wireguard: viaWireguard, tunnel: viaTunnel };
+  const proxied = !viaTunnel && viaUntrustedProxy(req);
+  return { ip, local: isPrivateIp(ip) && !viaWireguard && !viaTunnel && !proxied, wireguard: viaWireguard, tunnel: viaTunnel };
 }
 
 // Stable for this install and safe to show: apps compare it to tell their Reelhouse from another server that happens
@@ -53,6 +56,10 @@ router.post('/setup', async (req, res) => {
   if (userCount() > 0) return res.status(409).json({ error: 'Setup has already been completed' });
   if (!isPrivateIp(clientIp(req)) || tunnelClientAddress(req)) {
     return res.status(403).json({ error: 'Initial setup must be done from the local network' });
+  }
+  if (viaUntrustedProxy(req)) {
+    // Through a reverse proxy anyone on the internet would look local: the first account is made straight.
+    return res.status(403).json({ error: 'Initial setup must be done from the local network: open Reelhouse at its home address, not through a reverse proxy' });
   }
   const { username, password } = req.body || {};
   const err = validateUsername(username) || validatePassword(password);
@@ -129,6 +136,45 @@ router.delete('/me/devices/:id', requireUser, (req, res) => {
   if (!removeDevice(req.user.id, req.params.id)) return res.status(404).json({ error: 'No such device' });
   cleanupPeers(); // its app tunnel key goes with it
   res.json({ ok: true });
+});
+
+// Signing in a TV by approving it on a phone or in the web app (server/devicecodes.js). The TV asks for a code, shows
+// it and asks every couple of seconds; the phone lists the TVs waiting on its network, or takes a typed code.
+function tvCodeError(res, err) {
+  if (err instanceof TvCodeError) return res.status(err.status).json({ error: err.message });
+  throw err;
+}
+
+router.post('/auth/tv-code', (req, res) => {
+  try {
+    res.json({ ...startTvCode(req, { device: req.body?.device, publicKey: req.body?.publicKey ?? null }), server: { id: serverId(), name: getSetting('serverName'), version: VERSION } });
+  } catch (err) {
+    tvCodeError(res, err);
+  }
+});
+
+router.post('/auth/tv-code/poll', async (req, res) => {
+  const result = await pollTvCode(req, req.body?.poll);
+  if (result.status !== 'approved') return res.json(result);
+  res.json({ ...result, server: { name: getSetting('serverName'), version: VERSION } });
+});
+
+router.get('/me/tv-codes', requireUser, (req, res) => res.json({ tvs: waitingTvCodes(req) }));
+
+router.post('/me/tv-codes/approve', requireUser, (req, res) => {
+  const id = req.body?.id ? String(req.body.id) : null;
+  // A typed code can be guessed at, so wrong ones count as failed sign-ins (per person, not per address).
+  const key = `tv-code:${req.user.id}`;
+  const wait = id ? 0 : loginBlocked(key);
+  if (wait) return res.status(429).json({ error: `Too many wrong codes. Try again in ${Math.ceil(wait / 60)} minute(s).` });
+  try {
+    const tv = approveTvCode(req.user, req, { id, code: req.body?.code });
+    if (!id) clearLoginFailures(key);
+    res.json({ tv });
+  } catch (err) {
+    if (!id && err instanceof TvCodeError && err.status === 404) recordLoginFailure(key);
+    tvCodeError(res, err);
+  }
 });
 
 // Pairing the Reelhouse app: a one-time code (and QR code) for a phone to sign in with, through the app tunnel if

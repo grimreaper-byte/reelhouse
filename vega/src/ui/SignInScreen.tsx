@@ -1,18 +1,23 @@
-// Pairing this TV with Reelhouse (android/.../ui/pair/PairScreen.kt, the TV's ways): a code made in Reelhouse on
-// a computer or phone, typed in with Reelhouse's address, or a username and password. No QR code (no camera) and
-// no "pair from your phone" (a Vega app can't listen for the phone).
+// Pairing this TV with Reelhouse (android/.../ui/pair/PairScreen.kt, the TV's ways): "Sign in with your phone" (it
+// finds Reelhouse on the network and shows a code to approve on a phone: src/pairing/tvSignIn.ts), "Pair with your
+// phone (away from home)" (it shows a QR code for a phone to scan and send a pairing to: src/pairing/qrPairing.ts), a
+// code made in Reelhouse on a computer or phone, typed in with Reelhouse's address, or a username and password. No
+// scanning a QR code here: a TV has no camera.
 
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Image, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useBack} from '../focus/useBack';
 import {cleanCode, codeReady, PairingError} from '../pairing/pairer';
+import {QrPairing, QrPairingStep} from '../pairing/qrPairing';
+import {TvSignIn, TvSignInStep} from '../pairing/tvSignIn';
 import {ServerProfile} from '../store/profileStore';
 import {useServices} from '../services';
 import {FocusButton} from './components/FocusButton';
+import {QrCode} from './components/QrCode';
 import {TextField} from './components/TextField';
 import {FORM_WIDTH, Palette, Type} from './theme';
 
-type Mode = 'choose' | 'code' | 'password';
+type Mode = 'choose' | 'phone' | 'qr' | 'code' | 'password';
 
 export function SignInScreen() {
   const services = useServices();
@@ -30,13 +35,54 @@ export function SignInScreen() {
     services.notice.text = null; // shown once
   }, [services]);
 
+  // "Sign in with your phone": its steps, while it runs.
+  const [step, setStep] = useState<TvSignInStep | null>(null);
+  const tv = useRef<TvSignIn | null>(null);
+  if (!tv.current) {
+    tv.current = new TvSignIn(services.pairer, services.looker, p => services.store.save(p), setStep);
+  }
+  useEffect(() => () => tv.current?.cancel(), []);
+
+  // "Pair with your phone (away from home)": its steps, while it shows.
+  const [qrStep, setQrStep] = useState<QrPairingStep | null>(null);
+  const qr = useRef<QrPairing | null>(null);
+  if (!qr.current) {
+    qr.current = new QrPairing(
+      services.handoff,
+      services.pairer,
+      p => services.store.save(p),
+      setQrStep,
+      services.deviceName,
+    );
+  }
+  useEffect(() => () => qr.current?.cancel(), []);
+
   const show = (m: Mode) => {
     setError(null);
+    if (m !== 'phone') {
+      tv.current?.cancel();
+      setStep(null);
+    }
+    if (m !== 'qr') {
+      qr.current?.cancel();
+      setQrStep(null);
+    }
     setMode(m);
+  };
+
+  const withPhone = () => {
+    show('phone');
+    void tv.current?.start();
+  };
+
+  const withQr = () => {
+    show('qr');
+    qr.current?.start();
   };
 
   useBack(() => {
     if (busy || mode === 'choose') return busy !== null; // while busy, Back waits; on the first screen it leaves
+    if (mode === 'qr' && (qrStep?.kind === 'pairing' || qrStep?.kind === 'paired')) return true; // pairing: it waits
     show('choose');
     return true;
   });
@@ -55,8 +101,7 @@ export function SignInScreen() {
   };
 
   const pair = () => run('Pairing with Reelhouse…', () => services.pairer().pairWithCode(address, code));
-  const signIn = () =>
-    run('Signing in…', () => services.pairer().signIn(address, username, password));
+  const signIn = () => run('Signing in…', () => services.pairer().signIn(address, username, password));
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -74,12 +119,36 @@ export function SignInScreen() {
         {mode === 'choose' ? (
           <>
             <Text style={styles.dim}>
-              In Reelhouse on a computer or phone, open Your account → Apps and devices → Pair the Reelhouse app. Then
-              type Reelhouse's address and the code shown under the QR code.
+              At home, this TV shows a code to approve in the Reelhouse app on your phone (or in Reelhouse's Settings in
+              a web browser). Away from home, it shows a QR code for your phone to scan. Or type a pairing code made in
+              Reelhouse: Your account → Apps and devices → Pair the Reelhouse app.
             </Text>
-            <FocusButton label="Type the code" first onPress={() => show('code')} style={styles.wide} />
+            <FocusButton label="Sign in with your phone" first onPress={withPhone} style={styles.wide} />
+            <FocusButton
+              label="Pair with your phone (away from home)"
+              variant="outlined"
+              onPress={withQr}
+              style={styles.wide}
+            />
+            <FocusButton
+              label="Type a pairing code"
+              variant="outlined"
+              onPress={() => show('code')}
+              style={styles.wide}
+            />
             <FocusButton label="Sign in with a password instead" variant="text" onPress={() => show('password')} />
           </>
+        ) : mode === 'phone' ? (
+          <PhoneSteps
+            step={step}
+            address={address}
+            setAddress={setAddress}
+            onAddress={() => void tv.current?.useAddress(address)}
+            onServer={srv => void tv.current?.useAddress(srv.base, srv.name)}
+            onBack={() => show('choose')}
+          />
+        ) : mode === 'qr' ? (
+          <QrSteps step={qrStep} onAgain={withQr} onBack={() => show('choose')} />
         ) : mode === 'code' ? (
           <>
             <Text style={styles.dim}>
@@ -152,7 +221,142 @@ export function SignInScreen() {
   );
 }
 
-function AddressField({value, onChange, busy}: {value: string; onChange: (v: string) => void; busy: boolean}) {
+/** "Sign in with your phone", step by step. */
+function PhoneSteps({
+  step,
+  address,
+  setAddress,
+  onAddress,
+  onServer,
+  onBack,
+}: {
+  step: TvSignInStep | null;
+  address: string;
+  setAddress: (v: string) => void;
+  onAddress: () => void;
+  onServer: (s: {base: string; name: string}) => void;
+  onBack: () => void;
+}) {
+  if (!step || step.kind === 'looking' || step.kind === 'signedIn') {
+    return (
+      <>
+        <View style={styles.busy}>
+          <ActivityIndicator color={Palette.accent} style={styles.spinner} />
+          <Text style={styles.busyText}>{step?.kind === 'looking' ? step.message : 'Signing in…'}</Text>
+        </View>
+        <FocusButton label="Back" variant="text" first onPress={onBack} />
+      </>
+    );
+  }
+  if (step.kind === 'servers') {
+    return (
+      <>
+        <Text style={styles.dim}>More than one Reelhouse answered on this network. Which one?</Text>
+        {step.servers.map((srv, i) => (
+          <FocusButton
+            key={srv.id}
+            label={`${srv.name} (${srv.base.replace(/^http:\/\//, '')})`}
+            variant="outlined"
+            first={i === 0}
+            onPress={() => onServer(srv)}
+            style={styles.wide}
+          />
+        ))}
+        <FocusButton label="Back" variant="text" onPress={onBack} />
+      </>
+    );
+  }
+  if (step.kind === 'address') {
+    return (
+      <>
+        <Text style={styles.dim}>
+          Type Reelhouse's address (as you'd type it in a web browser at home). This TV then shows a code to approve on
+          your phone.
+        </Text>
+        <AddressField
+          value={address}
+          onChange={setAddress}
+          busy={false}
+          onSubmit={() => address.trim() && onAddress()}
+        />
+        <FocusButton label="Show the code" onPress={onAddress} disabled={!address.trim()} style={styles.wide} />
+        <FocusButton label="Back" variant="text" onPress={onBack} />
+        {step.error ? <Text style={styles.error}>{step.error}</Text> : null}
+      </>
+    );
+  }
+  return (
+    <>
+      <Text style={styles.dim}>
+        On your phone, open Reelhouse → Settings → Sign in a TV, and approve this code. Or in a web browser: Reelhouse's
+        Settings → Your account → Sign in a TV.
+      </Text>
+      <Text style={styles.tvCode} accessibilityLabel={`Code ${step.wait.code.split('').join(' ')}`}>
+        {step.wait.code}
+      </Text>
+      <View style={[styles.busy, styles.waiting]}>
+        <ActivityIndicator color={Palette.accent} style={styles.spinner} />
+        <Text style={styles.busyText}>Waiting for your phone · {step.wait.serverName ?? 'Reelhouse'}</Text>
+      </View>
+      <FocusButton label="Back" variant="text" first onPress={onBack} />
+    </>
+  );
+}
+
+/** "Pair with your phone (away from home)", step by step. */
+function QrSteps({step, onAgain, onBack}: {step: QrPairingStep | null; onAgain: () => void; onBack: () => void}) {
+  if (!step || step.kind === 'pairing' || step.kind === 'paired') {
+    const from = step?.kind === 'pairing' && step.from ? ` (sent from ${step.from})` : '';
+    return (
+      <View style={styles.busy}>
+        <ActivityIndicator color={Palette.accent} style={styles.spinner} />
+        <Text style={styles.busyText}>
+          {step?.kind === 'paired' ? 'Signing in…' : step ? `Pairing with Reelhouse${from}…` : 'Making a code…'}
+        </Text>
+      </View>
+    );
+  }
+  if (step.kind === 'showing') {
+    return (
+      <>
+        <Text style={styles.dim}>
+          With your phone on the same Wi-Fi as this TV, open Reelhouse on the phone → Settings → Sign in a TV → Away
+          from home? Scan the TV's QR code, and scan this. Your phone pairs the TV with its Reelhouse, through the app
+          tunnel.
+        </Text>
+        <QrCode rows={step.qr} maxSize={180} label="QR code for pairing this TV from your phone" />
+        <View style={styles.lines}>
+          <Text style={[styles.busyText, styles.centred]}>Waiting for your phone</Text>
+          <Text style={[styles.busyText, styles.centred]}>The code works for 10 minutes</Text>
+          <ActivityIndicator color={Palette.accent} style={styles.under} />
+        </View>
+        <FocusButton label="Back" variant="text" first onPress={onBack} />
+      </>
+    );
+  }
+  return (
+    <>
+      <Text style={styles.error}>
+        {step.kind === 'expired' ? 'The code ran out after 10 minutes. Show a new one to try again.' : step.error}
+      </Text>
+      <View style={styles.gap} />
+      <FocusButton label="Show a new code" first onPress={onAgain} style={styles.wide} />
+      <FocusButton label="Back" variant="text" onPress={onBack} />
+    </>
+  );
+}
+
+function AddressField({
+  value,
+  onChange,
+  busy,
+  onSubmit,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  busy: boolean;
+  onSubmit?: () => void;
+}) {
   return (
     <TextField
       label="Reelhouse address"
@@ -163,7 +367,8 @@ function AddressField({value, onChange, busy}: {value: string; onChange: (v: str
       keyboardType="url"
       autoCapitalize="none"
       autoCorrect={false}
-      returnKeyType="next"
+      returnKeyType={onSubmit ? 'done' : 'next'}
+      onSubmitEditing={onSubmit}
       first
     />
   );
@@ -181,7 +386,7 @@ const styles = StyleSheet.create({
   wide: {alignSelf: 'stretch', marginBottom: 8},
   busy: {flexDirection: 'row', alignItems: 'center', marginTop: 14},
   spinner: {marginRight: 10},
-  busyText: {color: Palette.textDim, fontSize: Type.body},
+  busyText: {color: Palette.textDim, fontSize: Type.body, flexShrink: 1}, // a long line wraps inside the column
   notice: {
     alignSelf: 'stretch',
     backgroundColor: Palette.elevated2,
@@ -191,4 +396,11 @@ const styles = StyleSheet.create({
   },
   noticeText: {color: Palette.text, fontSize: Type.body},
   error: {color: Palette.danger, fontSize: Type.body, textAlign: 'center', marginTop: 14},
+  waiting: {marginTop: 4, marginBottom: 18},
+  // The QR code's two lines, centred, with the dots under them.
+  lines: {alignSelf: 'stretch', alignItems: 'center', marginTop: 8, marginBottom: 10},
+  centred: {textAlign: 'center'},
+  under: {marginTop: 8},
+  gap: {height: 18},
+  tvCode: {color: Palette.accent, fontSize: 64, fontWeight: '700', letterSpacing: 10, marginVertical: 12},
 });

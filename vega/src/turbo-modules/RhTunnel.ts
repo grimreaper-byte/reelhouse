@@ -24,6 +24,21 @@ export interface RhTunnel extends KeplerTurboModule {
    * in Go, as Vega pauses the app's JavaScript (and its timers) in the background.
    */
   stopAfter: (ms: number) => void;
+  /**
+   * Looks for Reelhouse on the home network for waitMs milliseconds (Vega's JavaScript has no UDP):
+   * [{"from", "text"}], the answers as they came; src/pairing/discovery.ts reads them.
+   */
+  discover: (waitMs: number) => Promise<string>;
+  /**
+   * "Pair with your phone (away from home)": listens on the home network for a phone's pairing, sealed with a key
+   * only the QR code carries (src/pairing/qrPairing.ts): {"address", "qr" (the code's rows, '1' dark),
+   * "expiresInMs"}, or {"error"}.
+   */
+  handoffStart: (name: string) => string;
+  /** {"state": "waiting"}, {"state": "arrived", "link", "from"} (once), or {"state": "closed"}. */
+  handoffTake: () => string;
+  /** Stops listening. */
+  handoffStop: () => void;
 }
 
 /** null where the module isn't there (tests, or a build without it). */

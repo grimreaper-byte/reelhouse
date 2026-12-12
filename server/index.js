@@ -17,6 +17,7 @@ import { startUpnp, removeUpnp } from './remote/upnp.js';
 import { startCertRenewal, onCertChange } from './remote/tls.js';
 import { writeServerConfigFile } from './remote/wireguard.js';
 import { startAppTunnel, stopAppTunnel } from './remote/apptunnel.js';
+import { startDiscovery, stopDiscovery } from './remote/discovery.js';
 import { lanAddresses } from './remote/net.js';
 import { logger } from './lib/log.js';
 import { COMMIT, VERSION } from './version.js';
@@ -98,6 +99,7 @@ onCertChange(() => void reloadCertificate());
 startCertRenewal();
 writeServerConfigFile();
 startAppTunnel(getSetting('port'));
+void startDiscovery(); // TVs looking for Reelhouse on the home network (UDP 8484)
 
 setInterval(pruneSessions, 6 * 3600 * 1000).unref();
 
@@ -115,6 +117,7 @@ async function shutdown(signal) {
   stopAllLiveSessions();
   await Promise.race([stopMarkerAnalysis(), new Promise((r) => setTimeout(r, 3000))]);
   stopAppTunnel();
+  stopDiscovery();
   await Promise.race([removeUpnp(), new Promise((r) => setTimeout(r, 3000))]);
   await stopListeners();
   closeDb();

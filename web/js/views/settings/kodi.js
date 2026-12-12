@@ -59,8 +59,10 @@ function installPanel(addon, sourceUrl, addresses) {
       h('li', 'In Kodi, open ', h('strong', 'Settings → System → Add-ons'), ' and turn on ', h('strong', 'Unknown sources'), ' (Kodi asks you to confirm).'),
       h('li', 'Open ', h('strong', 'Settings → File manager → Add source'), ', enter ', code(sourceUrl), ' and name it ', code('Reelhouse'), '.'),
       h('li', 'Go to ', h('strong', 'Add-ons → Install from zip file → Reelhouse'), ' and choose ', code(addon.fileName), '.'),
-      h('li', 'Open ', h('strong', 'Add-ons → Video add-ons → Reelhouse → Sign in to Reelhouse…'), ' and enter ', code(home),
-        ', then the username and password of the person whose library this Kodi should show.'),
+      h('li', 'Open ', h('strong', 'Add-ons → Video add-ons → Reelhouse → Sign in to Reelhouse…'), ' and choose ',
+        h('strong', 'Sign in with your phone'), ': Kodi shows a code, to approve in the Reelhouse app on the phone of the person whose library this Kodi should show (',
+        h('strong', 'Settings → Sign in a TV'), ') or here under ', h('a', { href: '/settings/account' }, 'Your account'), ' → ', h('strong', 'Sign in a TV'),
+        '. If Kodi doesn\'t find Reelhouse, enter ', code(home), '. Or choose ', h('strong', 'Sign in with a username and password'), '.'),
     ),
     h('p.hint', 'The first sync starts straight away; the movies and shows then appear under Movies and TV Shows. To update the add-on later, repeat step 3 with the newer zip: Kodi keeps its settings and sign-in.'),
   );

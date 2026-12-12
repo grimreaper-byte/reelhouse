@@ -287,3 +287,31 @@ msgstr ""
 msgctxt "#30151"
 msgid "Skipped intro"
 msgstr ""
+
+msgctxt "#30152"
+msgid "Sign in with your phone"
+msgstr ""
+
+msgctxt "#30153"
+msgid "Sign in with a username and password"
+msgstr ""
+
+msgctxt "#30154"
+msgid "Looking for Reelhouse on this network…"
+msgstr ""
+
+msgctxt "#30155"
+msgid "Reelhouse didn't answer on this network. Type its address"
+msgstr ""
+
+msgctxt "#30156"
+msgid "Which Reelhouse?"
+msgstr ""
+
+msgctxt "#30157"
+msgid "On your phone, open Reelhouse → Settings → Sign in a TV and approve this code. Or in a web browser: Reelhouse's Settings → Your account → Sign in a TV."
+msgstr ""
+
+msgctxt "#30158"
+msgid "Code: [B]%s[/B]"
+msgstr ""

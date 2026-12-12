@@ -6,7 +6,8 @@ WireGuard app, no VPN slot, and nothing else on the device goes through it. The 
 server: see its [privacy policy](../PRIVACY.md).
 
 Status: milestones 1–5 are done. You can:
-- pair the app (QR code, link, typed code or password), and pair a TV from a phone (since 0.14.0);
+- pair the app (QR code, link, typed code or password); sign a TV in at home with a code approved on a phone (since
+  0.20.0), and pair one away from home by QR code from a phone (since 0.14.0);
 - browse Home, libraries (sort, filter, genre), movie, show, season and episode pages, and search;
 - get around with a sidebar, as in the web app (since 0.1.11): a strip of icons on a tablet or a phone held sideways
   (☰ or a mouse slides it out, the pin keeps it open), a drawer from Home's ☰ on a phone held upright; each library
@@ -227,12 +228,20 @@ Install on a phone with USB or wireless debugging turned on: `adb install -r app
 3. In the app: **Scan the QR code**. At home, you can also type the code with Reelhouse's address. Away from the
    server, **Copy a link to send** in the same window makes a link for email or a message: tapped on the phone, a page
    on Reelhouse's website hands it to the app as a `reelhouse://pair` link (the app asks first, then pairs).
-4. On a TV (no camera): **Pair with your phone** shows a QR code (`reelhouse://pair-tv?a=<address:port>&k=<key>&n=
-   <name>`) and listens on the home network for 10 minutes. On a paired phone, **Settings → Pair a TV** scans it
+4. On a TV (no camera), at home: **Sign in with your phone** broadcasts `reelhouse-discover v1` to UDP 8484 and
+   waits 1.5 s for answers (`data/pairing/Discovery.kt`), takes the one Reelhouse that answers (or asks which, or
+   for the address), and shows a code from `POST /api/auth/tv-code`, sent with the public half of a tunnel key it
+   made. It asks `POST /api/auth/tv-code/poll` every 2 seconds. On a paired phone, **Settings → Sign in a TV** lists
+   the TVs waiting on the same network (`GET /api/me/tv-codes`) and approves one, or a typed code
+   (`POST /api/me/tv-codes/approve`); the TV's next poll brings its sign-in and tunnel settings
+   (`Pairer.startTvCode`/`checkTvCode`). A code that runs out after 10 minutes is replaced by a new one.
+5. On a TV, away from home: **Pair with your phone (away from home)** shows a QR code
+   (`reelhouse://pair-tv?a=<address:port>&k=<key>&n=<name>`) and listens on the network for 10 minutes. On a paired
+   phone, **Settings → Sign in a TV → Away from home? Scan the TV's QR code** scans it
    (or the camera app opens it), asks first, makes a pairing (`POST /api/me/pairings`) and posts its link to the TV
    sealed with the key (AES-256-GCM); the TV pairs as with a scanned code, and the phone follows the pairing until
-   it's used. The phone only sends to addresses on a home network. Debug builds offer Pair with your phone on
-   every device, for trying it on an emulator (`data/pairing/TvHandoff.kt`).
+   it's used. The phone only sends to addresses on a home network. Debug builds offer both ways on every device, for
+   trying them on an emulator (`data/pairing/TvHandoff.kt`).
 
 The app shows how it's connected (At home, Tunnel, Web) at the top. Settings shows the details. Debug builds
 have **Always use the tunnel**, for testing the tunnel at home.

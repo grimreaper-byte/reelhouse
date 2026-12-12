@@ -3,7 +3,7 @@
 // own copies, and are listed as the app is written on them; the app tunnel's Go libraries are built into the app's
 // native part. test/licences.test.ts checks every package the app depends on is listed here or among Amazon's.
 
-import {APACHE_2, GO_BSD, GVISOR} from './licenceTexts';
+import {APACHE_2, GO_BSD, GVISOR, QR_BSD} from './licenceTexts';
 
 export type LicenceName =
   | 'MIT License'
@@ -20,6 +20,8 @@ export interface OpenSourceProject {
   /** The npm packages it stands for. */
   covers: string[];
   note?: string;
+  /** Its licence's whole text, where it isn't the usual one for its kind (licenceText). */
+  text?: string;
 }
 
 /** Reelhouse's own licence (the repository's LICENSE). */
@@ -117,6 +119,15 @@ export const OPEN_SOURCE: OpenSourceProject[] = [
     covers: [],
     note: 'Used by gVisor.',
   },
+  {
+    name: 'rsc.io/qr',
+    copyright: 'Copyright (c) 2009 The Go Authors',
+    licence: 'BSD 3-Clause License',
+    url: 'https://github.com/rsc/qr',
+    covers: [],
+    note: 'Makes the QR code a phone scans to pair this TV away from home.',
+    text: QR_BSD,
+  },
 ];
 
 /** Amazon's own packages for Vega: not open source (Amazon's Program Materials License), so said once, not listed. */
@@ -127,6 +138,7 @@ export const AMAZON_NOTE =
 
 /** The licence as the app shows it. */
 export function licenceText(project: OpenSourceProject): string {
+  if (project.text) return project.text;
   switch (project.licence) {
     case 'MIT License':
       return mitLicence(project.copyright);

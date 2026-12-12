@@ -30,6 +30,8 @@ class PairerTest {
     private val server = MockWebServer()
     private val pairBodies = CopyOnWriteArrayList<String>()
     private var pairStatus = 200
+    private val tvBodies = CopyOnWriteArrayList<String>()
+    private var tvStatus = "waiting"
     private lateinit var base: String
 
     private val tunnelAnswer = """{"endpoint":"203.0.113.9:51821","publicKey":"spub=","presharedKey":"psk=","address":"10.78.0.3","url":"http://10.78.0.1"}"""
@@ -43,6 +45,18 @@ class PairerTest {
                     pairBodies += request.body?.utf8().orEmpty()
                     if (pairStatus == 200) json(200, """{"token":"tok","user":{"id":1,"username":"dave"},"tunnel":$tunnelAnswer,"server":{"name":"Mock House"}}""")
                     else json(pairStatus, """{"error":"That pairing code is wrong, already used or expired."}""")
+                }
+                "/api/auth/tv-code" -> {
+                    tvBodies += request.body?.utf8().orEmpty()
+                    json(200, """{"code":"K7M-4QX","poll":"secret-poll","expiresAt":900000,"expiresIn":600,"interval":2,"server":{"id":"abc123","name":"Mock House","version":"0.1.0"}}""")
+                }
+                "/api/auth/tv-code/poll" -> {
+                    tvBodies += request.body?.utf8().orEmpty()
+                    when (tvStatus) {
+                        "approved" -> json(200, """{"status":"approved","token":"tv-tok","user":{"id":1,"username":"dave"},"tunnel":$tunnelAnswer,"server":{"name":"Mock House"}}""")
+                        "approved-no-tunnel" -> json(200, """{"status":"approved","token":"tv-tok","user":{"id":1,"username":"dave"},"tunnel":null}""")
+                        else -> json(200, """{"status":"$tvStatus"}""")
+                    }
                 }
                 "/api/auth/device" -> json(200, """{"token":"pw-tok","user":{"id":2,"username":"kid"},"server":{"name":"Mock House"}}""")
                 else -> json(404, """{"error":"Not found"}""")
@@ -158,5 +172,41 @@ class PairerTest {
         val p = pairer().signIn(base, "kid", "secret")
         assertEquals("pw-tok", p.token)
         assertNull(p.tunnel)
+    }
+
+    @Test
+    fun `a TV shows a code, sends only its public key, and signs in once a phone approves it`() = runTest {
+        // This device's clock is far from the server's (whose expiresAt is 900000): the code's life counts from here.
+        val p = pairer(now = 5_000_000)
+        val wait = p.startTvCode(base)
+        assertEquals("K7M-4QX", wait.code)
+        assertEquals(5_600_000L, wait.expiresAt)
+        assertEquals(2_000L, wait.intervalMs)
+        assertEquals("Mock House", wait.serverName)
+        val sent = AppJson.parseToJsonElement(tvBodies.single()).jsonObject
+        assertEquals("own-pub=", sent["publicKey"]?.jsonPrimitive?.content)
+        assertEquals("Test Phone", sent["device"]?.jsonPrimitive?.content)
+        assertFalse(tvBodies.single().contains("own-priv"))
+
+        assertNull(p.checkTvCode(wait)) // waiting
+        assertTrue(tvBodies.last().contains("secret-poll"))
+        tvStatus = "approved"
+        val profile = p.checkTvCode(wait)!!
+        assertEquals("tv-tok", profile.token)
+        assertEquals("dave", profile.user.username)
+        assertEquals("own-priv=", profile.tunnel?.privateKey)
+        assertEquals("10.78.0.3", profile.tunnel?.address)
+        assertEquals(listOf(base), profile.urls)
+        assertEquals("abc123", profile.serverId)
+    }
+
+    @Test
+    fun `a TV code that ran out says so, and an approval without the tunnel has none`() = runTest {
+        val p = pairer()
+        val wait = p.startTvCode(base)
+        tvStatus = "expired"
+        assertThrows(TvCodeExpired::class.java) { kotlinx.coroutines.runBlocking { p.checkTvCode(wait) } }
+        tvStatus = "approved-no-tunnel"
+        assertNull(p.checkTvCode(wait)!!.tunnel)
     }
 }

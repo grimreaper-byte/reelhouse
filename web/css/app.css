@@ -649,6 +649,21 @@ pre.code { background: var(--bg); border: 1px solid var(--border); border-radius
 .get-app summary { cursor: pointer; color: var(--accent); font-size: 14px; margin-bottom: 10px; }
 .pair-code { text-align: center; font: 600 28px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: 0.12em; margin: 0 0 4px; user-select: all; }
 .pair-links:empty { display: none; }
+.tv-waiting { display: grid; gap: 8px; margin: 12px 0; }
+.tv-waiting-row { display: flex; align-items: center; gap: 12px; background: var(--bg-elev2); border-radius: 8px; padding: 8px 8px 8px 14px; }
+.tv-waiting-name { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.tv-waiting-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-waiting-code { font-size: 20px; margin: 0; }
+.tv-waiting-none { text-align: center; padding: 8px 0; }
+.tv-code-form { display: grid; gap: 6px; margin-top: 8px; }
+.tv-code-row { display: flex; gap: 8px; }
+.tv-code-input { flex: 1; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; text-transform: uppercase; letter-spacing: 0.08em; }
+@media (max-width: 480px) {
+  .tv-waiting-row { flex-wrap: wrap; }
+  .tv-waiting-name { flex-basis: 100%; }
+  .tv-waiting-name strong { white-space: normal; }
+  .tv-waiting-code { flex: 1; text-align: left; }
+}
 .pair-links { display: grid; gap: 6px; margin: 4px 0 8px; }
 .pair-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--text-dim); background: var(--bg-elev2); border-radius: 6px; padding: 4px 4px 4px 12px; }
 .log-view { background: #0b0c0e; border: 1px solid var(--border); border-radius: 6px; padding: 12px; height: 420px; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; }

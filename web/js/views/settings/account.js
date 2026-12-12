@@ -6,6 +6,7 @@ import { render } from '../../router.js';
 import { AVATAR_TYPES, prepareAvatar, avatarContent } from '../../avatar.js';
 import { panel, textField, actionButton, checkField } from './form.js';
 import { pairingDialog } from './pairing.js';
+import { tvSignInDialog } from './tvsignin.js';
 import { remoteTargetOn, setRemoteTargetOn, remoteSharedOn, setRemoteSharedOn } from '../../remote-target.js';
 
 export async function accountTab(ctx) {
@@ -201,6 +202,8 @@ function devicesPanel(devices) {
       h('a', { href: addonPage, target: '_blank', rel: 'noopener' }, addonPage), '.'),
     list,
     h('div.panel-actions', { style: { marginTop: '16px' } },
-      actionButton('Pair the Reelhouse app', () => pairingDialog({ onPaired: refresh }), { icon: icon('link', 16) })),
+      actionButton('Pair the Reelhouse app', () => pairingDialog({ onPaired: refresh }), { icon: icon('link', 16) }),
+      // The TV signs in a moment after it's approved, when it next asks.
+      actionButton('Sign in a TV', () => tvSignInDialog({ onApproved: () => setTimeout(() => void refresh().catch(() => {}), 4000) }), { icon: icon('tv', 16) })),
   );
 }

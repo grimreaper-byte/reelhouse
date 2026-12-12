@@ -31,13 +31,21 @@ Only to the Reelhouse server you connect it to:
 - for the app tunnel, when you pair at home, the public half of a key made on the phone (the private half never leaves
   it). Paired away from home, the tunnel uses a key your server put in the pairing code.
 
-And only when you pair a TV from the phone (**Settings → Pair a TV**): a pairing code for your account, sent
-straight to that TV over your home network, encrypted with a key that only the TV's screen shows.
+And only when a TV signs in with your phone (**Sign in with your phone** on the TV, **Settings → Sign in a TV** on
+the phone): the TV first asks your home network where Reelhouse is (a short message any device on that network can
+see, carrying nothing about you), then sends the server that answered its name, with the public half of a key for the
+app tunnel made on the TV. The server shows that name with a short code to the people signed in to it from the same
+network, until one of them approves it or the code runs out after 10 minutes. Approving it on the phone signs that
+TV in to your account.
+
+And only when you pair a TV from the phone away from home (**Settings → Sign in a TV → Away from home? Scan the TV's
+QR code**): a pairing code for your account, sent straight to that TV over the Wi-Fi you share, encrypted with a key
+that only the TV's screen shows.
 
 What that server keeps is up to whoever runs it. Reelhouse's server keeps your watch history and resume points, and a
 log of what was played on which device, which its admins can see. The others with an account on that server see the
-films and shows you've watched lately in Watched by Others on their Home, with your name and picture, unless you switch
-that off (Your account → Show what I watch to others).
+films and shows you've watched lately in Watched by Others on their Home, with your name and picture, unless you
+switch that off (Your account → Show what I watch to others).
 
 ## What stays on your device
 
@@ -46,8 +54,9 @@ tablet or TV the app is on. They stay until you sign out, delete them, or uninst
 
 ## Camera
 
-Only to scan the pairing QR code your Reelhouse server shows, or a TV's code (Pair a TV). The picture is read on the
-phone and is not saved or sent anywhere. You can pair without the camera by typing the code instead.
+Only to scan the pairing QR code your Reelhouse server shows, or a TV's QR code (Sign in a TV, away from home). The
+picture is read on the phone and is not saved or sent anywhere. You can pair without the camera by typing the code
+instead.
 
 ## Your age (the app from Google Play only)
 
@@ -73,12 +82,15 @@ Only to show how downloads are going.
 
 Newer Fire TV sticks, such as the Fire TV Stick 4K Select, run Amazon's Vega OS, which can't run Android apps, so
 Reelhouse has a separate app for them on the Amazon Appstore. It connects only to your Reelhouse server too, and sends
-and keeps the same things as above, with less: it has no camera, downloads, notifications or age check, doesn't
-upload an account picture, and can't pair a TV or control your other devices. It has the app tunnel, as above: paired
-with a code at home, it sends your server the public half of a key made on the stick, and keeps the private half on
-the stick. Your phone can control it, as it can any Fire TV, and the server is told what it offers your phone, as
-above. Vega OS's own video player plays the videos on the stick. Signing out in its **Settings**, or uninstalling it,
-removes what it stored, the tunnel's keys included.
+and keeps the same things as above, with less: it has no camera, downloads, notifications or age check, doesn't upload
+an account picture, and can't sign in a TV or control your other devices. It signs in with your phone as above (or a
+code or password typed in), and has the app tunnel: signed in at home, it sends your server the public half of a key
+made on the stick, and keeps the private half on the stick. Away from home it shows a QR code for your phone to scan
+and listens on the Wi-Fi it's on until your phone sends it a pairing, as above (for 10 minutes at most); it then pairs
+through the tunnel with the key your server made for that pairing, and keeps it on the stick. Your phone can control
+it, as it can any Fire TV, and the server is told what it offers your phone, as above. Vega OS's own video player
+plays the videos on the stick. Signing out in its **Settings**, or uninstalling it, removes what it stored, the
+tunnel's keys included.
 
 ## Nothing else
 

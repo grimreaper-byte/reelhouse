@@ -270,6 +270,24 @@ test('only the same network: a phone away from home sees its devices where it is
   assert.equal(refused.data.error, "Holiday TV isn't on the same network as this phone.");
 });
 
+test('through a reverse proxy Reelhouse isn’t set to trust, nobody is on anyone’s network', async () => {
+  // A proxy on the same machine: everything comes from 127.0.0.1, and its X-Forwarded-For isn't believed.
+  updateSettings({ trustProxy: false });
+  try {
+    const phone = await signIn('dave', 'Pixel');
+    const homeTv = await signIn('dave', 'Home TV');
+    const proxiedTv = await signIn('dave', 'TV through the proxy');
+    await listen(homeTv, 'target=tv'); // straight, at home
+    await listen(proxiedTv, 'target=tv', { ip: '198.51.100.7' });
+    assert.deepEqual((await targets(phone)).map((t) => t.name), ['Home TV'], 'a phone straight at home');
+    assert.deepEqual(await targets(phone, { ip: '198.51.100.7' }), [], 'through the proxy: not at home, nor beside the TV');
+    const [home] = await targets(phone);
+    assert.equal((await command(phone, home.id, { type: 'pause' }, { ip: '198.51.100.9' })).status, 403);
+  } finally {
+    updateSettings({ trustProxy: true });
+  }
+});
+
 test('commands go down that one device’s stream, and its answer goes back to the phone that sent it', async () => {
   const phone = await signIn('dave', 'Pixel');
   const otherPhone = await signIn('dave', 'Tablet');

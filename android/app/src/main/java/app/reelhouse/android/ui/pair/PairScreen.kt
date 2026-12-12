@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +52,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.reelhouse.android.data.pairing.TvCodeWait
+import app.reelhouse.android.data.pairing.FoundServer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.reelhouse.android.BuildConfig
@@ -76,7 +84,7 @@ fun PairScreen() {
     LaunchedEffect(pendingTv) {
         if (pendingTv != null) {
             c.pendingPairTv.value = null
-            vm.error = "To pair a TV, pair this phone first. Then open Settings → Pair a TV and scan the TV's code."
+            vm.error = "To pair a TV, pair this phone first. Then open Settings → Sign in a TV and scan the TV's code."
         }
     }
 
@@ -163,11 +171,22 @@ fun PairScreen() {
             } else when (vm.mode) {
                 PairViewModel.Mode.Choose, PairViewModel.Mode.Scan -> ChooseWay(
                     onScan = ::startScan,
+                    onApprove = vm::signInWithPhone,
                     onPhone = { vm.startFromPhone(context) },
                     onCode = { vm.show(PairViewModel.Mode.Code) },
                     onPassword = { vm.show(PairViewModel.Mode.Password) },
                 )
                 PairViewModel.Mode.FromPhone -> vm.tvCode?.let { PhoneCode(it, onBack = { vm.show(PairViewModel.Mode.Choose) }) }
+                PairViewModel.Mode.Looking -> {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(12.dp))
+                    Text(vm.looking, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { vm.show(PairViewModel.Mode.Choose) }, modifier = Modifier.startFocus()) { Text("Back") }
+                }
+                PairViewModel.Mode.Servers -> ServerList(vm.servers, onPick = { vm.showTvCode(it.base, it.name) }, onBack = { vm.show(PairViewModel.Mode.Choose) })
+                PairViewModel.Mode.TvAddress -> TvAddressForm(onGo = { vm.showTvCode(it) }, onBack = { vm.show(PairViewModel.Mode.Choose) })
+                PairViewModel.Mode.TvCode -> vm.tvWait?.let { ApproveCode(it, onBack = { vm.show(PairViewModel.Mode.Choose) }) }
                 PairViewModel.Mode.Code -> CodeForm(onPair = vm::pairCode, onBack = { vm.show(PairViewModel.Mode.Choose) })
                 PairViewModel.Mode.Password -> PasswordForm(onSignIn = vm::signIn, onBack = { vm.show(PairViewModel.Mode.Choose) })
             }
@@ -181,7 +200,7 @@ fun PairScreen() {
 }
 
 @Composable
-private fun ChooseWay(onScan: () -> Unit, onPhone: () -> Unit, onCode: () -> Unit, onPassword: () -> Unit) {
+private fun ChooseWay(onScan: () -> Unit, onApprove: () -> Unit, onPhone: () -> Unit, onCode: () -> Unit, onPassword: () -> Unit) {
     val hasCamera = LocalContext.current.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     Text(
         if (hasCamera) {
@@ -202,21 +221,34 @@ private fun ChooseWay(onScan: () -> Unit, onPhone: () -> Unit, onCode: () -> Uni
             Text("Scan the QR code")
         }
         Spacer(Modifier.height(12.dp))
-        // Debug builds offer pairing from a phone everywhere, so it can be tried on an emulator (which has a camera).
+        // Debug builds offer the TV's ways everywhere, so they can be tried on an emulator (which has a camera).
         if (BuildConfig.DEBUG) {
-            OutlinedButton(onClick = onPhone, modifier = Modifier.fillMaxWidth(), height = 52.dp) {
+            OutlinedButton(onClick = onApprove, modifier = Modifier.fillMaxWidth(), height = 52.dp) {
                 Icon(Icons.Filled.Smartphone, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(10.dp))
-                Text("Pair with your phone")
+                Text("Sign in with your phone")
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = onPhone, modifier = Modifier.fillMaxWidth(), height = 52.dp) {
+                Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(10.dp))
+                Text("Pair with your phone (away from home)")
             }
             Spacer(Modifier.height(12.dp))
         }
     } else {
-        // A TV: no camera, and nothing to tap a link on. A phone signed in to Reelhouse scans this TV's code instead.
-        Button(onClick = onPhone, modifier = Modifier.startFocus().fillMaxWidth(), height = 52.dp) {
+        // A TV: no camera, and nothing to tap a link on. At home it shows a code to approve on a phone; away from
+        // home, a phone signed in to Reelhouse scans this TV's QR code and hands it a pairing over the Wi-Fi.
+        Button(onClick = onApprove, modifier = Modifier.startFocus().fillMaxWidth(), height = 52.dp) {
             Icon(Icons.Filled.Smartphone, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.size(10.dp))
-            Text("Pair with your phone")
+            Text("Sign in with your phone")
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = onPhone, modifier = Modifier.fillMaxWidth(), height = 52.dp) {
+            Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.size(10.dp))
+            Text("Pair with your phone (away from home)")
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -241,8 +273,8 @@ private fun PhoneCode(code: PairViewModel.TvCode, onBack: () -> Unit) {
     }
     val left = ((code.expiresAt - now) / 1000).coerceAtLeast(0)
     Text(
-        "On your phone, open Reelhouse → Settings → Pair a TV, and scan this code. The phone must be on the same " +
-            "Wi-Fi as this TV; the TV signs in to the account the phone uses.",
+        "On your phone, open Reelhouse → Settings → Sign in a TV → Away from home? Scan the TV's QR code, and scan " +
+            "this code. The phone must be on the same Wi-Fi as this TV; the TV signs in to the account the phone uses.",
         style = MaterialTheme.typography.bodyMedium,
         color = Palette.TextDim,
         textAlign = TextAlign.Center,
@@ -253,6 +285,72 @@ private fun PhoneCode(code: PairViewModel.TvCode, onBack: () -> Unit) {
     Text("Works for ${left / 60}:${(left % 60).toString().padStart(2, '0')}", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
     Spacer(Modifier.height(8.dp))
     TextButton(onClick = onBack, modifier = Modifier.startFocus()) { Text("Back") }
+}
+
+/** The code this TV shows for a phone (or the web app) to approve, while it waits. */
+@Composable
+private fun ApproveCode(wait: TvCodeWait, onBack: () -> Unit) {
+    Text(
+        "On your phone, open Reelhouse → Settings → Sign in a TV, and approve this code. Or in a web browser: " +
+            "Reelhouse's Settings → Your account → Sign in a TV.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = Palette.TextDim,
+        textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(24.dp))
+    Text(
+        wait.code,
+        style = MaterialTheme.typography.displayMedium,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 6.sp,
+        color = Palette.Accent,
+        modifier = Modifier.semantics { contentDescription = "Code ${wait.code.toList().joinToString(" ")}" },
+    )
+    Spacer(Modifier.height(16.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Spacer(Modifier.size(10.dp))
+        Text("Waiting for your phone · ${wait.serverName ?: "Reelhouse"}", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
+    }
+    Spacer(Modifier.height(16.dp))
+    TextButton(onClick = onBack, modifier = Modifier.startFocus()) { Text("Back") }
+}
+
+/** Several Reelhouses answered on this network: which one. */
+@Composable
+private fun ServerList(servers: List<FoundServer>, onPick: (FoundServer) -> Unit, onBack: () -> Unit) {
+    Text("More than one Reelhouse answered on this network. Which one?", style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim, textAlign = TextAlign.Center)
+    Spacer(Modifier.height(16.dp))
+    servers.forEachIndexed { i, s ->
+        OutlinedButton(onClick = { onPick(s) }, modifier = (if (i == 0) Modifier.startFocus() else Modifier).fillMaxWidth(), height = 56.dp) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(s.name)
+                Text(s.base.removePrefix("http://"), style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+    TextButton(onClick = onBack) { Text("Back") }
+}
+
+/** Nothing answered on this network: Reelhouse's address, typed, to show the code from. */
+@Composable
+private fun TvAddressForm(onGo: (String) -> Unit, onBack: () -> Unit) {
+    var address by rememberSaveable { mutableStateOf("") }
+    Text(
+        "Type Reelhouse's address (as you'd type it in a web browser at home). This TV then shows a code to approve on your phone.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = Palette.TextDim,
+        textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(16.dp))
+    AddressField(address) { address = it }
+    Spacer(Modifier.height(16.dp))
+    Button(onClick = { onGo(address) }, enabled = address.isNotBlank(), modifier = Modifier.fillMaxWidth(), height = 48.dp) {
+        Text("Show the code")
+    }
+    TextButton(onClick = onBack) { Text("Back") }
 }
 
 @Composable

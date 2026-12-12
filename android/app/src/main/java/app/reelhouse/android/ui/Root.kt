@@ -62,7 +62,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsKey : NavKey
 @Serializable data object LicencesKey : NavKey
 
-/** Settings → Pair a TV; [link]: a TV's reelhouse://pair-tv code already scanned with the camera app. */
+/** Settings → Sign in a TV; [link]: a TV's reelhouse://pair-tv code already scanned with the camera app. */
 @Serializable data class PairTvKey(val link: String? = null) : NavKey
 @Serializable data object DownloadsKey : NavKey
 @Serializable data object RequestsKey : NavKey
@@ -246,7 +246,7 @@ private fun SignedIn() {
         }
     }
 
-    // A TV's code scanned with the camera app: Pair a TV takes it from there.
+    // A TV's code scanned with the camera app: Sign in a TV takes it from there.
     val pendingTv by c.pendingPairTv.collectAsState()
     LaunchedEffect(pendingTv) {
         pendingTv?.let {

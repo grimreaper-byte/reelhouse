@@ -40,6 +40,8 @@ Everything runs on your own computer: no cloud accounts, no subscriptions, no pa
   from your own Reelhouse, on phones, tablets and TV boxes such as a Fire TV (driven with its remote)
 - A **Kodi add-on** that puts your movies and shows into Kodi's own library, with watched status and resume points
   kept in sync both ways
+- **[Signing in a TV](#signing-in-a-tv)** without typing a password: the TV shows a code, and you approve it in the
+  app on your phone or in a web browser
 - **[The app as a remote](#phone-remote)**: play a film, an episode or a live channel from your phone on Reelhouse
   open in a browser, in Kodi, or on the app on a TV box on the same network, and pause, skip, stop it or change its
   sound, subtitles and volume from the phone; a shared living-room TV can be used by everyone at home
@@ -128,7 +130,8 @@ docker compose up -d --build
   directly. Reelhouse notices, so pairing codes carry the server's home address, the Remote access page shows the
   host's addresses, and nothing needs publishing (HTTPS and the app tunnel's UDP port included). Automatic router
   setup (UPnP) needs it; otherwise forward ports on your router manually. If the guess is ever wrong, set
-  `REELHOUSE_HOST_NETWORK` to `1` or `0`.
+  `REELHOUSE_HOST_NETWORK` to `1` or `0`. TVs [signing in with a code](#signing-in-a-tv) find Reelhouse on the
+  network by themselves only with host networking; otherwise they type its address.
 - Finish the first-run setup before exposing the port to the internet.
 
 **In Portainer:** add a stack with the compose file above and your own full host paths, or use **Containers → Add
@@ -298,10 +301,12 @@ and only Reelhouse can be reached through it (not the rest of the machine).
    Tapped on the phone, it opens the app through a page on Reelhouse's website (`reelhouseapp.com/pair/`), which
    never sees the code: that's after the `#`. It works once and lasts a day, even after the pairing window is closed,
    which lists the links not used yet so you can call them back.
-   **A TV** (a Fire TV Stick, say) has no camera and nothing to tap a link on: on the TV choose **Pair with your
-   phone**, then on a phone already signed in open **Settings → Pair a TV** and scan the code the TV shows (since
-   app 0.14.0). The phone makes a pairing for its own account and sends it to the TV over the home network,
-   encrypted with a key only the TV's screen shows; the phone has to be on the same Wi-Fi as the TV.
+   **A TV** (a Fire TV Stick, say) has no camera and nothing to tap a link on. At home it signs in with a code
+   ([Signing in a TV](#signing-in-a-tv)) and gets its own tunnel key then. Away from home, choose **Pair with your
+   phone (away from home)** on the TV, then on a phone already signed in open **Settings → Sign in a TV → Away from
+   home? Scan the TV's QR code** and scan the code the TV shows (since app 0.14.0). The phone makes a pairing for its
+   own account and sends it to the TV over the network they share, encrypted with a key only the TV's screen shows;
+   the phone has to be on the same Wi-Fi as the TV.
 
 The paired devices are listed under the tunnel's settings in order of person, each with when it last connected (a
 date and time, or "connected now"). Since 0.29.0 that's remembered when Reelhouse restarts.
@@ -350,6 +355,13 @@ Certificates renew automatically.
 
 Your server is then at `https://yourname.duckdns.org:8443`. Use strong passwords: the sign-in page is on the internet.
 Logins are rate-limited.
+
+**Your own reverse proxy** (Caddy, nginx, Cloudflare Tunnel and the like) in front of Reelhouse: turn on **Settings →
+Server → Behind a reverse proxy** and restart Reelhouse, so it sees each device's own address. Until then it sees only
+the proxy's, so everyone coming through the proxy counts as away from home (since 0.30.0): a phone there isn't on the
+same network as a TV for [Signing in a TV](#signing-in-a-tv) or the phone remote, the web player picks its away from
+home quality, and the first account must be made at Reelhouse's home address. Settings → Server says when it has
+seen requests come through a proxy.
 
 **CGNAT**: some internet providers don't give you a public IP. Reelhouse warns you when it detects this. None of
 the ways in work then. Ask your ISP for a public IPv4 address, or use a relay such as Tailscale or Cloudflare Tunnel.
@@ -662,13 +674,38 @@ When Kodi starts, a notification says who it's signed in as (since add-on 0.5.0)
 
 Reelhouse serves the add-on at `http://<your server>:8484/kodi/`. In Kodi, turn on **Settings → System → Add-ons →
 Unknown sources**, add that address under **Settings → File manager → Add source**, then use **Add-ons → Install
-from zip file** and sign in from the add-on. Signed-in Kodi devices are listed under **Settings → Your account →
-Apps and devices**, where you can sign them out. Full guide: [kodi/README.md](kodi/README.md).
+from zip file** and sign in from the add-on, with a password or with a code you approve on your phone
+([Signing in a TV](#signing-in-a-tv), since add-on 0.18.0). Signed-in Kodi devices are listed under **Settings →
+Your account → Apps and devices**, where you can sign them out. Full guide: [kodi/README.md](kodi/README.md).
 
 Admins find all of this in **Settings → Kodi add-on**: what it does, the install steps with this server's address
 filled in, the signed-in Kodis, and the things to watch out for. Start with an empty Kodi library (a fresh install
 or a new profile): the add-on writes your titles into it, so ones Kodi already has from its own sources would show
 up twice. For the same reason, don't add your media folders to Kodi yourself.
+
+## Signing in a TV
+
+Typing a password with a TV remote is slow, so the Reelhouse app on a TV box (a Fire TV or another Android TV) and the
+Kodi add-on can sign in by showing a code that you approve on your phone (since 0.30.0):
+
+1. On the TV choose **Sign in with your phone** (in Kodi: the add-on's **Sign in to Reelhouse…**, then **Sign in with
+   your phone**). It looks for Reelhouse on the home network and shows a code such as `K7M-4QP`. If more than one
+   answers, it asks which; if none does, type Reelhouse's address as you would in a web browser at home.
+2. On a phone with the Reelhouse app, open **Settings → Sign in a TV**, or in a web browser **Settings → Your account
+   → Sign in a TV**. TVs waiting on the same network are listed with their codes: approve the one whose code matches.
+   A TV on another network isn't listed; type its code instead.
+3. The TV signs in to your account within a few seconds, with your watch history, and appears under **Apps and
+   devices**, where you can sign it out. With the app tunnel on, a Reelhouse app TV gets its own tunnel key too.
+
+A code lasts 10 minutes and works once, and only the TV that asked for it can collect the sign-in. Wrongly typed
+codes count as failed sign-ins: after 8 in a row, that person can't approve typed codes for 15 minutes.
+
+The TV finds Reelhouse by asking the home network on **UDP port 8484**. Reelhouse answers only addresses on a home
+network, with its name, its id and its port. That works for a Windows or Linux install (on Windows, allowing Node.js
+through the firewall when Reelhouse first starts covers it) and for Docker with host networking. In Docker's own
+network the question doesn't reach the container, so type the address on the TV. Away from home, the Reelhouse app
+on a TV pairs through the app tunnel instead
+([Option 1](#option-1-the-reelhouse-app-tunnel-if-you-only-use-android-devices-away-from-home)).
 
 ## Phone remote
 

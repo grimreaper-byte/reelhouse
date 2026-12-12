@@ -26,6 +26,10 @@ void RhTunnelSpec::aggregateMethods(MethodAggregator<KeplerTurboModule>& methodA
   methodAggregator.addMethod("status", &RhTunnelSpec::status);
   methodAggregator.addMethod("stop", &RhTunnelSpec::stop);
   methodAggregator.addMethod("stopAfter", &RhTunnelSpec::stopAfter);
+  methodAggregator.addMethod("discover", &RhTunnelSpec::discover);
+  methodAggregator.addMethod("handoffStart", &RhTunnelSpec::handoffStart);
+  methodAggregator.addMethod("handoffTake", &RhTunnelSpec::handoffTake);
+  methodAggregator.addMethod("handoffStop", &RhTunnelSpec::handoffStop);
 }
 
 } // namespace RhTunnelTurboModule

@@ -1,6 +1,5 @@
 package app.reelhouse.android.ui.settings
 
-import android.content.pm.PackageManager
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
@@ -54,6 +53,7 @@ import app.reelhouse.android.container
 import app.reelhouse.android.data.connection.Route
 import app.reelhouse.android.data.connection.RouteMode
 import app.reelhouse.android.data.tunnel.TunnelStatus
+import app.reelhouse.android.ui.common.LocalRemoteDevice
 import app.reelhouse.android.ui.common.formatSize
 import app.reelhouse.android.ui.components.ConnectionChip
 import app.reelhouse.android.ui.components.OutlinedButton
@@ -111,16 +111,17 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPairTv: () -> U
             Row2("Server", p.serverName)
             Row2("Signed in as", p.user.username)
             Row2("This device", p.deviceName)
-            // Signing in a TV (a Fire TV Stick, say) from here: it has no camera to scan Reelhouse's QR code with.
-            if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            // Signing in a TV (a Fire TV Stick, Kodi) from here: it has no camera to scan Reelhouse's QR code with,
+            // and typing a password with a remote is slow.
+            if (!LocalRemoteDevice.current) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = onPairTv) {
                     Icon(Icons.Filled.Tv, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
-                    Text("Pair a TV")
+                    Text("Sign in a TV")
                 }
                 Text(
-                    "Signs a TV in to this account: on the TV, choose Pair with your phone and scan its code.",
+                    "Signs a TV in to this account: on the TV, choose Sign in with your phone and approve its code here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Palette.TextDim,
                     modifier = Modifier.padding(top = 4.dp),

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, quote
 from urllib.request import urlopen
@@ -13,7 +14,7 @@ import xbmcgui
 import xbmcplugin
 import xbmcvfs
 
-from . import connection, skip, utils
+from . import connection, discovery, skip, tvsignin, utils
 from .api import Api, ApiError, PLAYS_EVERYTHING
 from .syncdb import SyncDb
 from .ui import model
@@ -96,6 +97,11 @@ def menu(handle):
 
 def sign_in():
     dialog = xbmcgui.Dialog()
+    way = dialog.select(string(30105), [string(30152), string(30153)])
+    if way == 0:
+        return sign_in_with_phone()
+    if way != 1:
+        return
     url = dialog.input(string(30100), utils.setting('server_url') or 'http://')
     if not url or url == 'http://':
         return
@@ -110,6 +116,55 @@ def sign_in():
     except ApiError as err:
         dialog.ok(string(30104), str(err))
         return
+    signed_in(api, result)
+
+
+def find_server(dialog):
+    """Reelhouse's address: the one answering on this network, the one picked of several, or typed."""
+    busy = xbmcgui.DialogProgress()
+    busy.create(string(30105), string(30154))
+    try:
+        found = discovery.look()
+    finally:
+        busy.close()
+    if len(found) == 1:
+        return found[0]['base']
+    if found:
+        pick = dialog.select(string(30156), ['{} ({})'.format(f['name'], f['base'][len('http://'):]) for f in found])
+        return found[pick]['base'] if pick >= 0 else None
+    url = dialog.input(string(30155), utils.setting('server_url') or 'http://')
+    return url if url and url != 'http://' else None
+
+
+def sign_in_with_phone():
+    """Shows a code to approve on a phone (resources/lib/tvsignin.py), then signs in with what Reelhouse hands over."""
+    dialog = xbmcgui.Dialog()
+    url = find_server(dialog)
+    if not url:
+        return
+    api = Api(url)
+    progress = xbmcgui.DialogProgress()
+    progress.create(string(30105), string(30157))
+    monitor = xbmc.Monitor()
+
+    def show(code, left):
+        progress.update(int(left * 100), '{}[CR][CR]{}'.format(string(30158) % code, string(30157)))
+
+    try:
+        result = tvsignin.wait_for_approval(api, utils.device_name(), show, progress.iscanceled,
+                                            monitor.waitForAbort, time.time)
+    except ApiError as err:
+        progress.close()
+        dialog.ok(string(30104), str(err))
+        return
+    progress.close()
+    if result:
+        api.token = result['token']
+        signed_in(api, result)
+
+
+def signed_in(api, result):
+    """Keeps a new sign-in (with a password or approved on a phone) and starts syncing."""
     # Signing in again replaces this Kodi's earlier sign-in, which would otherwise stay valid for a year.
     old_url, old_token = utils.setting('server_url'), utils.setting('device_token')
     if old_token and old_token != api.token:

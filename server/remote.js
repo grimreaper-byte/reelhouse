@@ -15,7 +15,7 @@
 //
 // Not to be confused with server/remote/, which is about reaching Reelhouse from outside (the tunnel, UPnP, HTTPS).
 import crypto from 'node:crypto';
-import { clientIp, isPrivateIp, ipInCidr, loadUser } from './auth.js';
+import { clientIp, isPrivateIp, ipInCidr, loadUser, viaUntrustedProxy } from './auth.js';
 import { getSetting } from './settings.js';
 import { tunnelClientAddress } from './remote/tunnel-identity.js';
 import { peerEndpoint, refreshTunnelStatus } from './remote/apptunnel.js';
@@ -53,12 +53,14 @@ let claims = 0;
 
 /**
  * Where a request came from, as networkOf needs it: through the app tunnel ({ tunnel: the device's tunnel address }),
- * through the admin's own WireGuard ({ wireguard: true }: nothing tells where that device is), or straight
- * ({ ip }: on the home network, or through the web address).
+ * through the admin's own WireGuard ({ wireguard: true }: nothing tells where that device is), through a reverse proxy
+ * Reelhouse isn't set to trust ({ proxied: true }: the address is the proxy's), or straight ({ ip }: on the home
+ * network, or through the web address).
  */
 export function whereFrom(req) {
   const tunnel = tunnelClientAddress(req);
   if (tunnel) return { tunnel };
+  if (viaUntrustedProxy(req)) return { proxied: true };
   const ip = clientIp(req);
   const wireguard = getSetting('wireguard');
   if (wireguard?.enabled && ipInCidr(ip, wireguard.subnet)) return { wireguard: true };
@@ -94,10 +96,10 @@ export function networkOfIp(ip) {
 
 /**
  * The network a device is on (see whereFrom): through the tunnel, where its tunnel traffic comes from; through the
- * admin's WireGuard, unknown (null, which never matches anything).
+ * admin's WireGuard or an untrusted proxy, unknown (null, which never matches anything).
  */
 export function networkOf(where) {
-  if (!where || where.wireguard) return null;
+  if (!where || where.wireguard || where.proxied) return null;
   return networkOfIp(where.tunnel ? peerEndpoint(where.tunnel) : where.ip);
 }
 

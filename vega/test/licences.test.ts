@@ -31,11 +31,15 @@ test("the other licences' texts are the Android app's", () => {
 
 test("the app tunnel's Go libraries are listed, each with its licence's text", () => {
   const names = OPEN_SOURCE.map(p => p.name);
-  expect(names).toEqual(expect.arrayContaining(['WireGuard (wireguard-go)', 'gVisor', 'Go', 'btree']));
+  expect(names).toEqual(expect.arrayContaining(['WireGuard (wireguard-go)', 'gVisor', 'Go', 'btree', 'rsc.io/qr']));
   for (const p of OPEN_SOURCE) {
     const text = licenceText(p);
     expect(text.length).toBeGreaterThan(500);
     if (p.licence !== 'BSD 3-Clause License') expect(text.startsWith(p.copyright)).toBe(true);
   }
   expect(licenceText(OPEN_SOURCE.find(p => p.name === 'Go')!)).toBe(GO_BSD);
+  // The QR code's library has its own text (the older wording, "Google Inc.").
+  const qr = licenceText(OPEN_SOURCE.find(p => p.name === 'rsc.io/qr')!);
+  expect(qr.startsWith('Copyright (c) 2009 The Go Authors. All rights reserved.')).toBe(true);
+  expect(qr).toContain('Neither the name of Google Inc. nor');
 });

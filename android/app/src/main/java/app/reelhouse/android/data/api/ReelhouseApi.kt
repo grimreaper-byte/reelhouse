@@ -2,7 +2,12 @@ package app.reelhouse.android.data.api
 
 import app.reelhouse.android.data.AppJson
 import app.reelhouse.android.data.joinUrl
+import app.reelhouse.android.data.model.ApprovedTv
 import app.reelhouse.android.data.model.Channel
+import app.reelhouse.android.data.model.TvCodePoll
+import app.reelhouse.android.data.model.TvCodeStarted
+import app.reelhouse.android.data.model.WaitingTv
+import app.reelhouse.android.data.model.WaitingTvs
 import app.reelhouse.android.data.model.ChannelsResponse
 import app.reelhouse.android.data.model.ErrorBody
 import app.reelhouse.android.data.model.GuideResponse
@@ -84,6 +89,17 @@ class ReelhouseApi(
             put("device", device)
             if (publicKey != null) put("publicKey", publicKey)
         }, SignInResponse.serializer(), 20_000)
+
+    /** A TV asks for a code to show (server/devicecodes.js); [publicKey]: its own app tunnel key. */
+    suspend fun startTvCode(base: String, device: String, publicKey: String?): TvCodeStarted =
+        call("POST", joinUrl(base, "/api/auth/tv-code"), buildJsonObject {
+            put("device", device)
+            if (publicKey != null) put("publicKey", publicKey)
+        }, TvCodeStarted.serializer(), 20_000)
+
+    /** Whether the TV's code has been approved on a phone yet. */
+    suspend fun pollTvCode(base: String, poll: String): TvCodePoll =
+        call("POST", joinUrl(base, "/api/auth/tv-code/poll"), buildJsonObject { put("poll", poll) }, TvCodePoll.serializer(), 20_000)
 
     suspend fun signIn(base: String, username: String, password: String, device: String): SignInResponse =
         call("POST", joinUrl(base, "/api/auth/device"), buildJsonObject {
@@ -295,6 +311,19 @@ class ReelhouseApi(
     suspend fun createPairing(): PairingCreated {
         val b = base() ?: throw OfflineException()
         return call("POST", joinUrl(b, "/api/me/pairings"), null, PairingCreated.serializer(), 30_000, signedIn = true)
+    }
+
+    /** TVs on this phone's network waiting to be signed in. */
+    suspend fun waitingTvs(): List<WaitingTv> = get("/api/me/tv-codes", WaitingTvs.serializer()).tvs
+
+    /** Signs a TV in to this account: one [waitingTvs] listed ([id]), or the [code] it shows. */
+    suspend fun approveTv(id: String? = null, code: String? = null): WaitingTv {
+        val b = base() ?: throw OfflineException()
+        val body = buildJsonObject {
+            if (id != null) put("id", id)
+            if (code != null) put("code", code)
+        }
+        return call("POST", joinUrl(b, "/api/me/tv-codes/approve"), body, ApprovedTv.serializer(), 20_000, signedIn = true).tv
     }
 
     /** waiting | used (with the device that used it) | expired. */
