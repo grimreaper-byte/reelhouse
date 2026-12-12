@@ -13,7 +13,8 @@ with gVisor's network stack, so neither touches the machine's network setup or n
 | `reelhouse-tunnel` (`main.go`) | The endpoint. Reelhouse starts it, gives it its key and the device list, and stops it. Inside the tunnel it answers HTTP on ports 80 and Reelhouse's own port and passes requests to Reelhouse. |
 | `tunnel-check` (`cmd/tunnel-check`) | A command-line client: pairs and calls Reelhouse through the tunnel the way the Android app does. Used by the end-to-end tests. |
 
-`mobile/` is the app's end of the tunnel, a library the Android app builds in with gomobile (see below).
+`mobile/` is the app's end of the tunnel, a library the Android app builds in with gomobile (see below). `vega/`
+is the same library as a C archive for the Vega OS app (see below).
 
 Turn the tunnel on in **Settings → Remote access → Reelhouse app tunnel**, forward its UDP port (51821) on the
 router, then pair phones from **Your account → Apps and devices**.
@@ -54,6 +55,32 @@ Package `rhtunnel` runs the device's end of the tunnel inside the Android app's 
 It's a Go module of its own, because gomobile needs a newer Go (1.26) than the server's endpoint does. It shares
 the parent module's WireGuard helpers through a `replace`. `go test ./...` in `mobile/` does a real WireGuard
 handshake against an in-process endpoint. The Android build (`android/`) runs `gomobile bind` itself.
+
+## The Vega OS app's library (`vega/`)
+
+Vega OS is Linux (glibc 2.35), not Android, so gomobile can't build for it. `vega/` wraps the same `rhtunnel`
+package (through a `replace` to `../mobile`) in a small C interface, `RhGenerateKeyPair`, `RhPublicKeyOf`,
+`RhStart`, `RhSetEndpoint`, `RhRebind`, `RhStatus`, `RhStop`, each answering JSON (`{"error": …}` on failure) that
+the caller gives back with `RhFree`, and `RhStopAfter(ms)`, which stops the tunnel later unless called off (a
+negative `ms`): Vega pauses an app's JavaScript in the background, timers included, so the app's "stop a minute
+after leaving the screen" is timed here. One tunnel runs at a time.
+
+It's built with cgo as a C archive for each Vega architecture, with the clang and sysroots from Amazon's Vega SDK,
+on the Ubuntu machine that has the SDK. `vega/scripts/tunnel.sh` does all three (and `vega/scripts/box.sh` sends it
+the source, its dependencies vendored, whenever it changes); by hand, for one:
+
+```bash
+cd tunnel/vega
+CC="<sdk>/VodkaClangLinux/…/bin/clang --target=arm-linux-gnueabihf --sysroot=<sdk>/VodkaSysrootArmv7/…/sysroot-armv7" \
+AR=<sdk>/VodkaClangLinux/…/bin/llvm-ar CGO_ENABLED=1 GOOS=linux GOARCH=arm GOARM=7 CGO_CFLAGS="-O2 -fPIC" \
+  go build -trimpath -buildmode=c-archive -ldflags="-s -w" -o out/armv7/librhtunnel.a .
+```
+
+(`x86_64-unknown-linux-gnu` with `GOARCH=amd64` for the emulator, `aarch64-linux-gnu` with `GOARCH=arm64` for
+64-bit sticks.) The Vega app's Turbo Module (`vega/kepler/turbo-modules/RhTunnel.cpp`) links the archive into its one
+shared library, which then needs only libc and Vega's own libraries and passes the Appstore's ABI check
+(`vpt validate`). The app uses the tunnel as the Android app does: home first, then the tunnel, then the web address
+(see [vega/README.md](../vega/README.md)).
 
 ## How it fits together
 

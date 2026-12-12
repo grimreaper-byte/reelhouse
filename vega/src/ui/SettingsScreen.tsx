@@ -10,6 +10,8 @@ import {useFocusKey, useScreen} from '../focus/screenFocus';
 import {useNav} from '../nav/Nav';
 import {DEFAULT_QUALITIES} from '../player/logic';
 import {useConnection, useProfile, useServices} from '../services';
+import {TunnelStatus} from '../tunnel/tunnel';
+import {connectionText, tunnelText} from './connectionText';
 import {APP_VERSION} from '../version';
 import {Avatar} from './components/Cards';
 import {ChoiceMenu} from './components/ChoiceMenu';
@@ -61,16 +63,21 @@ export function SettingsScreen() {
     };
   }, [services, screen?.active]);
 
+  // The tunnel's state, every 2 s while it's on screen.
+  const [tunnel, setTunnel] = useState<TunnelStatus | null>(null);
+  useEffect(() => {
+    if (!screen?.active) return;
+    const look = () => setTunnel(services.connection.tunnelStatus());
+    look();
+    const timer = setInterval(look, 2000);
+    return () => clearInterval(timer);
+  }, [services, screen?.active, conn.route?.kind]);
+
   const backTo = useCallback((key: string) => setTimeout(() => screen?.memory.focusKey(key), 0), [screen]);
 
   if (!profile) return null;
   const user = me?.user ?? profile.user;
-  const where =
-    conn.phase === 'connected' && conn.route
-      ? `${conn.route.kind === 'home' ? 'On the home network' : 'At its web address'}: ${conn.route.baseUrl}`
-      : conn.phase === 'offline'
-      ? conn.problem ?? "Reelhouse can't be reached"
-      : 'Looking for Reelhouse…';
+  const where = connectionText(conn, profile.tunnel?.url);
 
   const label = (id: string | null | undefined) => (id ? qualities.find(q => q.id === id)?.label ?? id : null);
   const remoteDefault = me?.defaults?.remoteQuality ?? 'original';
@@ -103,6 +110,7 @@ export function SettingsScreen() {
             <Text style={[styles.line, conn.phase === 'offline' && styles.problem]}>{where}</Text>
           </View>
           {meError ? <Text style={[styles.dim, styles.problem]}>{meError}</Text> : null}
+          <Text style={styles.dim}>{tunnelText(profile.tunnel ?? null, tunnel)}</Text>
           <FocusGroup style={styles.group}>
             <SettingRow
               label="Check the connection again"
@@ -200,7 +208,11 @@ export function SettingsScreen() {
       {confirmSignOut ? (
         <ConfirmBox
           title="Sign out?"
-          text={`This TV is signed out of ${profile.serverName}. You can pair it again any time.`}
+          text={
+            `This TV is signed out of ${profile.serverName}` +
+            (profile.tunnel ? ' and its app tunnel key is removed' : '') +
+            '. You can pair it again any time.'
+          }
           yes="Sign out"
           no="Cancel"
           onNo={() => {

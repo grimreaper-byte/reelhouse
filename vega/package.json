@@ -14,6 +14,7 @@
     "build": "npm-run-all build:release"
   },
   "dependencies": {
+    "@amazon-devices/keplerscript-turbomodule-api": "~1.2.5",
     "@amazon-devices/react-native-async-storage__async-storage": "~2.1.0",
     "@amazon-devices/react-native-device-info": "~2.1.9",
     "@amazon-devices/react-native-kepler": "~4.0.0",

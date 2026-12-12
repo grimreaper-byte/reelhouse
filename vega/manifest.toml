@@ -17,9 +17,6 @@ target = "2.0"
 [needs]
 
 [wants]
-[[wants.module]]
-id = "/com.amazon.kepler.net.net_manager@INetManager"
-
 # The media player's services (Amazon's media-player-setup page), and the system audio service: without it the
 # player logs "Missing the permissions needed to connect" for com.amazon.audio.system.
 [[wants.service]]

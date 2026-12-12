@@ -8,14 +8,15 @@ listing as a Vega release.
 **Status: in development, not in the Appstore yet.** Done so far:
 - sign in with a pairing code (from the web app's **Settings → Pair a device**) or a username and password;
 - a sidebar, Home's rows, libraries (sort, filter, genre), film, show, season and episode pages, people, and search;
-- the player: films and episodes play as they are when the TV can (MP4, MKV, WebM, MPEG-TS) and are converted by
-  the server when it can't (or when it shows no picture, or can't jump to a point in the file); resume, progress reports, audio tracks (switched by the server), subtitles (drawn by the
-  app, starting as the server's **Settings → Languages** says), quality, chapters, Skip intro and Up next. The
-  remote's Left and Right skip 10 seconds, OK pauses, Up or Down brings up the controls, and Back hides them, then
-  goes back to the page the film was started from. Leaving the app releases the player, and coming back plays on
-  from the same place (Up next's countdown waits meanwhile); unplugging the TV's HDMI pauses it (still to be tried on a real stick).
-- Live TV and Radio (when the server's Live TV is on), from the sidebar: a guide grid by channel and time, with a
-  day picker and the focused programme's details underneath; OK on a programme opens it, to watch or listen, record it,
+- the player: films and episodes play as they are when the TV can (MP4, MKV, WebM, MPEG-TS) and are converted by the
+  server when it can't (or when it shows no picture, or can't jump to a point in the file); resume, progress reports,
+  audio tracks (switched by the server), subtitles (drawn by the app, starting as the server's **Settings →
+  Languages** says), quality, chapters, Skip intro and Up next. The remote's Left and Right skip 10 seconds, OK
+  pauses, Up or Down brings up the controls, and Back hides them, then goes back to the page the film was started
+  from. Leaving the app releases the player, and coming back plays on from the same place (Up next's countdown waits
+  meanwhile); unplugging the TV's HDMI pauses it (still to be tried on a real stick).
+- Live TV and Radio (when the server's Live TV is on), from the sidebar: a guide grid by channel and time, with a day
+  picker and the focused programme's details underneath; OK on a programme opens it, to watch or listen, record it,
   record or cancel the series. In the player, Up and Down (or the remote's channel buttons) change channel, OK or Left
   and Right bring up the buttons (previous and next channel, pause, Live, quality); after pausing, Live shows how far
   behind it is and goes back to now. Radio shows the station, what's on and what's next. Leaving the app stops the
@@ -28,12 +29,22 @@ listing as a Vega release.
 - Settings: the account and this TV, the connection (and checking it again), the quality at home and away (or
   Automatic), the phone remote's two switches, the app's version, the open-source licences, and Sign out (asked
   first).
+- The connection: the home address first, else the app tunnel, else the web address. When Reelhouse stops
+  answering, the app looks for it again by itself: another way in, or offline (Home says so) until it's back,
+  looking again every so often.
+- The app tunnel, as in the Android app: away from home the TV reaches Reelhouse through Reelhouse's own WireGuard
+  tunnel, built into the app, so Reelhouse needs no HTTPS address, no web port and no password sign-in from outside.
+  Pair the TV with a code **at home** while **Settings → Remote access → Reelhouse app tunnel** is on: the TV makes
+  its own key, sends Reelhouse only the public half, and keeps its private key to itself. Settings shows whether it's
+  set up and, while it's in use, its last handshake and how much has come through it. The tunnel stops a minute
+  after the app leaves the screen (back sooner, it carries on), and when the TV is signed out (which also removes
+  its key in Reelhouse).
 
 Still to come: Amazon's own tests on a real stick, and the Appstore release.
 Managing recordings (the Android app's Manage Recordings) and Requests come later.
 
-Differences from the Android app on a Fire TV: there's no app tunnel (Vega apps can't run it), so the TV reaches
-Reelhouse at home directly or away through its web (HTTPS) address; no pairing from a phone's QR code; no downloads.
+Differences from the Android app on a Fire TV: no pairing from a phone (the TV pairs with a code typed in, so a TV
+that should use the app tunnel pairs once at home); no downloads.
 
 ## Building
 
@@ -48,19 +59,35 @@ vega device install-app --packagePath build/x86_64-release/reelhouse_x86_64.vpkg
 vega device launch-app --appName app.reelhouse.android.main
 ```
 
+The app tunnel is Go (`../tunnel/vega`, the Android app's tunnel built as a C library), so the build needs it built
+first, for the three architectures, into `kepler/prebuilt/<arch>/` (not in git):
+`scripts/tunnel.sh <folder holding tunnel/>` does it on the Ubuntu machine with Go from go.dev (in `~/go-sdk/go`,
+no sudo needed) and the Vega SDK's clang, into `<folder>/out/`; copy that `out/` to `kepler/prebuilt/`. Its Go
+dependencies must be in `tunnel/vega/vendor` (`go mod vendor`), as the script downloads nothing.
+
 The unit tests and the type check run anywhere with Node.js (Windows included): `npx jest` and `npx tsc --noEmit`.
 
 `scripts/box.sh` does the Ubuntu steps from another computer over SSH: it copies this folder over, builds, installs
 and starts the app on the emulator, presses remote keys and takes screenshots (the list is at the top of the script).
-It reads the Ubuntu machine's SSH name from `../.claude/vega-box.json` (`{"host": "<ssh host>"}`). The emulator's
+It reads the Ubuntu machine's SSH name from `../.claude/vega-box.json` (`{"host": "<ssh host>"}`). It also builds
+the app tunnel there when its Go source has changed (`scripts/box.sh tunnel` does it on demand), vendoring the Go
+dependencies on this computer first (Go needed here too), so the Ubuntu machine downloads nothing. The emulator's
 log is flooded by the video sink, so `scripts/box.sh log 60 > file &` while trying something keeps the app's lines.
+
+For the Appstore, `scripts/box.sh release <folder>` builds, runs Amazon's package check (`vega exec vpt validate`,
+the strict ABI check) on each package and copies all three into the folder. Upload `reelhouse_armv7.vpkg` (the Vega
+sticks are 32-bit); the aarch64 and x86_64 (emulator) ones are kept beside it. The version is `manifest.toml`'s
+`version`, the same as `package.json`'s and `src/version.ts`'s (a test checks), and its `build-number` must go up
+with every upload (it counts apart from the Android app's versionCode). `vega exec vpt info <vpkg> --json` shows
+both.
 
 ## How it's put together
 
 | Part | Where |
 | --- | --- |
 | Server API | `src/api` (`http.ts`: headers, time limits and errors; `reelhouse.ts`: the calls; `types.ts`) |
-| Reaching Reelhouse | `src/connection` (home addresses first, then web ones; looks again while offline) |
+| Reaching Reelhouse | `src/connection` (home addresses first, then the app tunnel, then web ones; looks again while offline; runs the tunnel while it's the way in) |
+| The app tunnel | `src/tunnel` (`tunnel.ts`: what's kept and what a running tunnel offers; `goTunnel.ts`: the Go library's answers), the native module `src/turbo-modules/RhTunnel.ts` → `kepler/turbo-modules/RhTunnel.cpp` (with `generated/` from Amazon's codegen), `kepler/AutoLinkInit.cpp`, `CMakeLists.txt`, `react-native.config.js`; the Go side is `../tunnel/vega` |
 | Sign-in | `src/pairing`, `src/store/profileStore.ts`, `src/ui/SignInScreen.tsx` |
 | Focus and Back | `src/focus` (each screen remembers its focused item; `FocusGroup` holds the focus at a row's ends; `useBack` levels) |
 | Screens | `src/nav` (a stack of screens, all kept mounted), `src/ui` |
@@ -83,10 +110,32 @@ Vega facts learned along the way (the emulator, Vega SDK 2.0):
   guide scrolls itself to show the focused one. When a dialog closes, the focus goes nowhere unless the app puts it
   back. A sidebar row far below the others (Live TV, Radio) needs the sidebar to hold Up and Down, or the page's
   nearer items take the focus.
+- When the card that has the focus changes place in its row (Continue Watching after a film was played: it comes to
+  the front), the focus loses its way there: Right goes nowhere and Up from the row below can't get back in. So a
+  row whose cards changed is made anew and the focus put back on the same card (`src/ui/homeRows.ts`).
+- Some files can't be jumped around in (`Seek failed … 50004` in the log): the player says nothing the app hears
+  and plays on from where it was, so the app checks that a jump got there and has the file converted if not.
 - The live stream's `currentTime` counts from where the player joined, so how far behind live it is comes from the
   wall clock against `currentTime` since it last caught up.
 - `fetch` gives a response's body only at the end, but `XMLHttpRequest`'s progress events carry the text as it
   arrives, which is how the app reads the server's event stream.
 - React and React Native come with Vega OS: the app's own bundle holds only its code and a few small libraries
   (Babel's runtime, base64-js, EventEmitter3), listed in Settings → Open-source licences with the two that come with
-  the OS. Amazon's Vega packages are under Amazon's own licence, not open source.
+  the OS, and the app tunnel's Go libraries (WireGuard, gVisor, Go, btree). Amazon's Vega packages are under Amazon's
+  own licence, not open source.
+- An app may run its own native code: a Turbo Module, a C++ library the app carries (`libRhTunnel.so`), which can
+  link a static C library such as Go's `-buildmode=c-archive`. Vega gives apps UDP sockets on the host's network,
+  so WireGuard runs inside the app's own process, with gVisor's network stack in place of a TUN device and a local
+  HTTP proxy (`http://127.0.0.1:<port>/<secret>`) as Reelhouse's address for the API, pictures and the player. The
+  build exports only `autoLinkKeplerTurboModulesV1` from the library, and `vpt validate` (the ABI check) passes.
+- The app's own Turbo Module goes in the app's `react-native.config.js` (`dependency.platforms.kepler.autolink`):
+  Vega's build refuses an autolink section in `package.json`. The player needs the manifest's cleartext policy
+  (`[network-traffic-policy.cleartext]`) for the tunnel's `http://127.0.0.1` address, as for a home address.
+- In the background Vega pauses the app's JavaScript, timers included (the `background` and `active` events still
+  arrive), while its native threads run on: the tunnel kept sending keepalives, but a one-minute `setTimeout` never
+  fired. So the minute after leaving the screen is timed in Go (`stopAfter`), and the app checks on coming back
+  whether the tunnel is still running.
+- After changing `src/turbo-modules/RhTunnel.ts`, make the C++ spec again on the Ubuntu machine:
+  `npx keplerscript-turbomodule-api codegen src/turbo-modules/RhTunnel.ts -o <empty folder> --new --namespace
+  RhTunnelTurboModule`, then copy its `generated/` over `kepler/turbo-modules/generated/` (it also writes starting
+  versions of `RhTunnel.h`/`.cpp`, which aren't wanted).

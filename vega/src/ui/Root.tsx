@@ -38,7 +38,7 @@ import {RAIL_WIDTH, Sidebar} from './Sidebar';
 import {Palette} from './theme';
 
 export function Root() {
-  const {api, live, receiver, deviceName} = useServices();
+  const {api, live, receiver, deviceName, connection} = useServices();
   const toast = useToast();
   const appState = useKeplerAppStateManager();
   const profile = useProfile();
@@ -88,12 +88,17 @@ export function Root() {
     if (base) loadSidebar();
   }, [base, loadSidebar]);
 
-  // The live update stream is open only while the app is on screen (as the Android app's); Live TV switched on or off,
-  // or events missed while it was closed: the sidebar looks again.
+  // The live update stream is open only while the app is on screen (as the Android app's), and the app tunnel stops a
+  // minute after it leaves; Live TV switched on or off, or events missed while it was closed: the sidebar looks again.
   useEffect(() => {
     const change = appState.addEventListener('change', state => {
-      if (state === 'background') live.setActive(false);
-      else if (state === 'active') live.setActive(true);
+      if (state === 'background') {
+        live.setActive(false);
+        connection.setForeground(false);
+      } else if (state === 'active') {
+        live.setActive(true);
+        connection.setForeground(true);
+      }
     });
     const off = live.subscribe(e => {
       if (e.kind === 'livetv' || e.kind === 'resync') loadSidebar();
@@ -102,7 +107,7 @@ export function Root() {
       change.remove();
       off();
     };
-  }, [appState, live, loadSidebar]);
+  }, [appState, live, connection, loadSidebar]);
 
   // A phone's commands (the phone remote): a play opens the player, in place of one that's open; Stop leaves it; the
   // rest go to the player on screen.

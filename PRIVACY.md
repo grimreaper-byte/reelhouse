@@ -1,6 +1,6 @@
-# Privacy policy: the Reelhouse app for Android
+# Privacy policy: the Reelhouse apps for Android and Fire TV
 
-Last updated: 5 December 2026
+Last updated: 12 December 2026
 
 Reelhouse is software you run yourself. The Reelhouse app for Android connects only to the Reelhouse server you pair
 it with or sign in to: your own, or one whose owner gave you an account. The people who make Reelhouse run no servers
@@ -8,8 +8,9 @@ for the app and receive no data from it. A pairing link opens a page on Reelhous
 sees the code in it (see **Pairing links** below).
 
 This policy covers the app wherever you get it: from GitHub, from your Reelhouse server, from Google Play, or from the
-Amazon Appstore for Fire TV and Fire tablets. Where they differ, it says so. The stores have their own privacy
-policies for what they record when you install or update an app.
+Amazon Appstore for Fire TV and Fire tablets. It also covers the separate Reelhouse app for the Fire TV sticks that
+run Amazon's Vega OS instead of Android (see **The app for Vega OS** below). Where they differ, it says so. The stores
+have their own privacy policies for what they record when you install or update an app.
 
 ## What the app sends, and where
 
@@ -67,6 +68,17 @@ for the page, as for any web page, and keeps no log of it.
 ## Notifications
 
 Only to show how downloads are going.
+
+## The app for Vega OS
+
+Newer Fire TV sticks, such as the Fire TV Stick 4K Select, run Amazon's Vega OS, which can't run Android apps, so
+Reelhouse has a separate app for them on the Amazon Appstore. It connects only to your Reelhouse server too, and sends
+and keeps the same things as above, with less: it has no camera, downloads, notifications or age check, doesn't
+upload an account picture, and can't pair a TV or control your other devices. It has the app tunnel, as above: paired
+with a code at home, it sends your server the public half of a key made on the stick, and keeps the private half on
+the stick. Your phone can control it, as it can any Fire TV, and the server is told what it offers your phone, as
+above. Vega OS's own video player plays the videos on the stick. Signing out in its **Settings**, or uninstalling it,
+removes what it stored, the tunnel's keys included.
 
 ## Nothing else
 

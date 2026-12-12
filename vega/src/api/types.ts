@@ -30,7 +30,22 @@ export interface User {
 export interface SignInResponse {
   token: string;
   user: User;
+  /** This device's app tunnel settings (pairing with a code while Reelhouse's app tunnel is on), or null. */
+  tunnel?: TunnelSettings | null;
   server?: {name?: string; version?: string} | null;
+}
+
+/** A device's app tunnel settings, as Reelhouse sends them: never the device's private key (tunnel/README.md). */
+export interface TunnelSettings {
+  /** host:port of Reelhouse's WireGuard endpoint (a dynamic DNS name, usually). */
+  endpoint: string;
+  /** The endpoint's public key. */
+  publicKey: string;
+  presharedKey?: string | null;
+  /** This device's address inside the tunnel. */
+  address: string;
+  /** Reelhouse inside the tunnel, e.g. http://10.78.0.1. */
+  url: string;
 }
 
 /** The preferred audio language (null: the file's default track), with every code a file may use for it. */

@@ -3,6 +3,7 @@
 // for apps yet.
 
 import {User} from '../api/types';
+import {isStoredTunnel, StoredTunnel} from '../tunnel/tunnel';
 
 export interface ServerProfile {
   /** From GET /api/server; null for servers that don't send one. */
@@ -13,6 +14,8 @@ export interface ServerProfile {
   token: string;
   user: User;
   deviceName: string;
+  /** The app tunnel (paired with a code while Reelhouse's app tunnel was on), with this TV's own key; else none. */
+  tunnel?: StoredTunnel | null;
   pairedAt: number;
 }
 
@@ -41,6 +44,12 @@ export function isProfile(p: unknown): p is ServerProfile {
   );
 }
 
+/** A damaged tunnel entry goes on its own: the sign-in still works at home and at the web address. */
+function withUsableTunnel(p: ServerProfile): ServerProfile {
+  const {tunnel, ...rest} = p;
+  return isStoredTunnel(tunnel) ? {...rest, tunnel} : rest;
+}
+
 export class ProfileStore {
   private current: ServerProfile | null = null;
   private listeners = new Set<(p: ServerProfile | null) => void>();
@@ -60,7 +69,7 @@ export class ProfileStore {
     } catch {
       parsed = null;
     }
-    this.current = isProfile(parsed) ? parsed : null;
+    this.current = isProfile(parsed) ? withUsableTunnel(parsed) : null;
     this.emit();
     return this.current;
   }

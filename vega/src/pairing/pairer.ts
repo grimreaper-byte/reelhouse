@@ -1,11 +1,14 @@
 // Turns a pairing code (or a password) into a stored profile with this device's sign-in, as the Android app's
-// Pairer does for a typed code (android/.../data/pairing/Pairer.kt), without the tunnel key.
+// Pairer does at home (android/.../data/pairing/Pairer.kt): a code is sent with this TV's own app tunnel key, so the
+// tunnel works once the TV is away from home, and its private key never leaves the TV. A password sign-in has no
+// tunnel (Reelhouse gives tunnel keys only with pairing codes).
 
 import {ApiError, NetworkError} from '../api/http';
 import {ReelhouseApi} from '../api/reelhouse';
 import {SignInResponse} from '../api/types';
 import {normalizeAddress, orderAddresses} from '../connection/addresses';
 import {ServerProfile} from '../store/profileStore';
+import {isTunnelSettings, KeyPair, storedTunnel, TunnelEngine} from '../tunnel/tunnel';
 
 /** Something to tell the person, in words for them. */
 export class PairingError extends Error {
@@ -35,13 +38,24 @@ export class Pairer {
     private readonly api: ReelhouseApi,
     private readonly deviceName: string,
     private readonly now: () => number = Date.now,
+    /** Makes this TV's tunnel key; null without the app tunnel. */
+    private readonly engine: TunnelEngine | null = null,
   ) {}
 
   /** Pairs with a code made in Reelhouse (Your account → Apps and devices), at an address typed in. */
   async pairWithCode(address: string, code: string): Promise<ServerProfile> {
     const base = await this.reachable(address);
-    const res = await this.redeem(() => this.api.pair(base, code.trim(), this.deviceName));
-    return this.profile(res, base);
+    let keys: KeyPair | null = null;
+    try {
+      keys = this.engine?.newKeyPair() ?? null;
+    } catch {
+      keys = null; // paired without the tunnel rather than not at all
+    }
+    const res = await this.redeem(() => this.api.pair(base, code.trim(), this.deviceName, keys?.publicKey ?? null));
+    const profile = await this.profile(res, base);
+    return keys && isTunnelSettings(res.tunnel)
+      ? {...profile, tunnel: storedTunnel(res.tunnel, keys.privateKey)}
+      : profile;
   }
 
   /** Signs in with a username and password. */

@@ -2,7 +2,7 @@
 // route (checking an address, pairing, signing in) take the address; the rest go to the current route's address.
 
 import {joinUrl} from '../connection/addresses';
-import {ApiError, FetchFn, OfflineError, requestHeaders, requestJson, RequestOptions} from './http';
+import {ApiError, FetchFn, NetworkError, OfflineError, requestHeaders, requestJson, RequestOptions} from './http';
 import {RemoteControls} from '../remote/remote';
 import {
   Channel,
@@ -26,6 +26,7 @@ import {
   SearchResults,
   ServerInfo,
   SignInResponse,
+  TunnelSettings,
 } from './types';
 
 export interface LibraryQuery {
@@ -51,6 +52,8 @@ export interface ApiDeps {
   token: () => string | null;
   /** Reelhouse no longer knows this device's sign-in (it was signed out there). */
   onUnauthorized?: () => void;
+  /** A signed-in call got no answer at all on the current route: it may have gone (another network, a new address). */
+  onUnreachable?: () => void;
 }
 
 export class ReelhouseApi {
@@ -63,11 +66,14 @@ export class ReelhouseApi {
     return requestJson(this.deps.fetch, joinUrl(base, '/api/server'), {timeoutMs});
   }
 
-  /** Redeems a pairing code (Your account → Apps and devices). No tunnel key: Vega can't run the tunnel. */
-  pair(base: string, code: string, device: string): Promise<SignInResponse> {
+  /**
+   * Redeems a pairing code (Your account → Apps and devices). publicKey: this TV's own app tunnel key, so its private
+   * key never leaves it; the answer then carries the tunnel's settings (when Reelhouse's app tunnel is on).
+   */
+  pair(base: string, code: string, device: string, publicKey: string | null = null): Promise<SignInResponse> {
     return requestJson(this.deps.fetch, joinUrl(base, '/api/auth/pair'), {
       method: 'POST',
-      body: {code, device},
+      body: publicKey ? {code, device, publicKey} : {code, device},
       timeoutMs: 20_000,
     });
   }
@@ -89,6 +95,11 @@ export class ReelhouseApi {
 
   me(): Promise<MeResponse> {
     return this.get('/api/me');
+  }
+
+  /** This device's current app tunnel settings (the endpoint can change after pairing), or null: none for it. */
+  async tunnel(): Promise<TunnelSettings | null> {
+    return (await this.get<{tunnel?: TunnelSettings | null}>('/api/me/tunnel')).tunnel ?? null;
   }
 
   /** Home's rows. channels=1: this app knows what a channel in Continue Watching is. */
@@ -298,7 +309,10 @@ export class ReelhouseApi {
 
   // ---------- plumbing ----------
 
-  /** A signed-in call over the current route. A 401 means this device was signed out at Reelhouse. */
+  /**
+   * A signed-in call over the current route. A 401 means this device was signed out at Reelhouse; no answer at all
+   * means the route may have gone, so it's looked for again.
+   */
   async call<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     const base = this.deps.base();
     if (!base) throw new OfflineError();
@@ -306,6 +320,7 @@ export class ReelhouseApi {
       return await requestJson<T>(this.deps.fetch, joinUrl(base, path), {...opts, token: this.deps.token()});
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) this.deps.onUnauthorized?.();
+      if (e instanceof NetworkError) this.deps.onUnreachable?.();
       throw e;
     }
   }

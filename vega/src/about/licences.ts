@@ -1,13 +1,21 @@
 // Settings → Open-source licences (the Android app's ui/settings/OpenSourceLibraries.kt): Reelhouse's own licence, then
 // every open-source project built into the app. React and React Native come with Vega OS, which runs the app on its
-// own copies, and are listed as the app is written on them. test/licences.test.ts checks every package the app
-// depends on is listed here or among Amazon's.
+// own copies, and are listed as the app is written on them; the app tunnel's Go libraries are built into the app's
+// native part. test/licences.test.ts checks every package the app depends on is listed here or among Amazon's.
+
+import {APACHE_2, GO_BSD, GVISOR} from './licenceTexts';
+
+export type LicenceName =
+  | 'MIT License'
+  | 'Apache License 2.0'
+  | 'Apache License 2.0 (some files MIT)'
+  | 'BSD 3-Clause License';
 
 export interface OpenSourceProject {
   name: string;
   copyright: string;
-  /** All MIT so far: the licence's text is MIT_LICENCE under the project's copyright line. */
-  licence: 'MIT License';
+  /** MIT's text is shown under the project's copyright line; the others as they are (licenceText). */
+  licence: LicenceName;
   url: string;
   /** The npm packages it stands for. */
   covers: string[];
@@ -76,13 +84,60 @@ export const OPEN_SOURCE: OpenSourceProject[] = [
     covers: [],
     note: "Amazon's Vega version of it is built into the app.",
   },
+  // The app tunnel (tunnel/vega: tunnel/mobile, Go, built into the app's native part).
+  {
+    name: 'WireGuard (wireguard-go)',
+    copyright: 'Copyright (C) 2017-2025 WireGuard LLC. All Rights Reserved.',
+    licence: 'MIT License',
+    url: 'https://git.zx2c4.com/wireguard-go',
+    covers: [],
+    note: 'Used for the app tunnel. "WireGuard" is a registered trademark of Jason A. Donenfeld.',
+  },
+  {
+    name: 'gVisor',
+    copyright: 'Copyright The gVisor Authors',
+    licence: 'Apache License 2.0 (some files MIT)',
+    url: 'https://gvisor.dev',
+    covers: [],
+    note: 'Its network stack, used by the app tunnel.',
+  },
+  {
+    name: 'Go',
+    copyright: 'Copyright 2009 The Go Authors',
+    licence: 'BSD 3-Clause License',
+    url: 'https://go.dev',
+    covers: [],
+    note: 'The Go runtime and standard library, and golang.org/x/crypto, net, sys and time, used by the app tunnel.',
+  },
+  {
+    name: 'btree',
+    copyright: 'Copyright 2014 Google Inc.',
+    licence: 'Apache License 2.0',
+    url: 'https://github.com/google/btree',
+    covers: [],
+    note: 'Used by gVisor.',
+  },
 ];
 
 /** Amazon's own packages for Vega: not open source (Amazon's Program Materials License), so said once, not listed. */
 export const AMAZON_PACKAGES = '@amazon-devices/';
 export const AMAZON_NOTE =
-  "The app also uses Amazon's Vega packages (the player, storage, device info and the Vega platform), which are " +
-  "Amazon's, under its Program Materials License, and aren't open source.";
+  "The app also uses Amazon's Vega packages (the player, storage, device info, native modules and the Vega " +
+  "platform), which are Amazon's, under its Program Materials License, and aren't open source.";
+
+/** The licence as the app shows it. */
+export function licenceText(project: OpenSourceProject): string {
+  switch (project.licence) {
+    case 'MIT License':
+      return mitLicence(project.copyright);
+    case 'Apache License 2.0':
+      return `${project.copyright}\n\n${APACHE_2}`;
+    case 'Apache License 2.0 (some files MIT)':
+      return `${project.copyright}\n\n${GVISOR}`;
+    case 'BSD 3-Clause License':
+      return GO_BSD; // starts with its own copyright line
+  }
+}
 
 /** The MIT License's text under a project's copyright line. */
 export function mitLicence(copyright: string): string {

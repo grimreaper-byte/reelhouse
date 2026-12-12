@@ -4,3 +4,4 @@ dist/
 buildinfo.json
 .tmp/
 *.vpkg
+kepler/prebuilt/

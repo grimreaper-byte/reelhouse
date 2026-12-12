@@ -5,6 +5,7 @@
 # node_modules and builds); the box keeps its own node_modules (Linux), reinstalled when package-lock.json changes.
 #
 #   scripts/box.sh sync              copy vega/ to the box (~/reelhouse-vega)
+#   scripts/box.sh tunnel            build the Go app tunnel (../tunnel/vega) there again; build does it when it changed
 #   scripts/box.sh build             sync, then build the release VPKG
 #   scripts/box.sh run               build, then install and start it on the emulator (clears the app's data)
 #   scripts/box.sh install           build, then update it on the emulator and start it (keeps its data: the sign-in)
@@ -16,6 +17,11 @@
 #   scripts/box.sh shot <name>       screenshot to vega/.tmp/<name>.png here
 #   scripts/box.sh log [seconds]     the app's log lines for a while (default 15 s)
 #   scripts/box.sh fetch <dir>       copy the built VPKG here, into <dir>
+#   scripts/box.sh release <dir>     build, check each VPKG as the Appstore will (vpt validate), copy all three here
+#
+# The app tunnel is Go (../tunnel/vega), built on the box with Go in ~/go-sdk and the SDK's clang (scripts/tunnel.sh)
+# into ~/reelhouse-vega-tunnel/out; sync copies it into kepler/prebuilt/ for the app's build. Its dependencies are
+# vendored here from this PC's Go module cache (Go needed here too), so the box downloads nothing.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,6 +32,7 @@ host=$(sed -n 's/.*"host"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$config")
 
 APP_ID=app.reelhouse.android.main
 REMOTE_DIR=reelhouse-vega
+TUNNEL_DIR=reelhouse-vega-tunnel
 VPKG=build/x86_64-release/reelhouse_x86_64.vpkg
 ENV='. ~/vega/env; . ~/.nvm/nvm.sh >/dev/null'
 
@@ -35,19 +42,49 @@ sync() {
   ssh -o BatchMode=yes "$host" "mkdir -p ~/$REMOTE_DIR"
   # Files deleted here are deleted there too: the box's copy is replaced except node_modules and builds.
   tar -C "$here" --exclude=./node_modules --exclude=./build --exclude=./.tmp -czf - . |
-    ssh -o BatchMode=yes "$host" "cd ~/$REMOTE_DIR && find . -mindepth 1 -maxdepth 1 ! -name node_modules ! -name build -exec rm -rf {} + && tar -xzf -"
+    ssh -o BatchMode=yes "$host" "cd ~/$REMOTE_DIR && find . -mindepth 1 -maxdepth 1 ! -name node_modules ! -name build -exec rm -rf {} + && tar -xzf - && \
+      if [ -d ~/$TUNNEL_DIR/out ]; then mkdir -p kepler/prebuilt && cp -r ~/$TUNNEL_DIR/out/. kepler/prebuilt/; fi"
   on_box "cd ~/$REMOTE_DIR && h=\$(sha256sum package-lock.json | cut -c1-16) && \
     if [ \"\$(cat node_modules/.lock-hash 2>/dev/null)\" != \"\$h\" ]; then npm ci --no-audit --no-fund && echo \$h > node_modules/.lock-hash; fi"
   echo "synced to $host:~/$REMOTE_DIR"
 }
 
+# A fingerprint of the tunnel's Go source and of scripts/tunnel.sh: the box builds it again only when it changes.
+tunnel_hash() {
+  (cd "$here/.." && find tunnel -path tunnel/bin -prune -o -type f \( -name '*.go' -o -name go.mod -o -name go.sum \) -print |
+    LC_ALL=C sort | xargs sha256sum; sha256sum vega/scripts/tunnel.sh) | sha256sum | cut -c1-16
+}
+
+# Sends the tunnel's source with its dependencies vendored, and builds it there for the three architectures.
+tunnel() {
+  local tmp h
+  h=$(tunnel_hash)
+  command -v go >/dev/null || { echo "Go is needed here to vendor the tunnel's dependencies"; exit 1; }
+  tmp=$(mktemp -d)
+  tar -C "$here/.." --exclude=tunnel/bin --exclude='*.exe' -cf - tunnel | tar -C "$tmp" -xf -
+  (cd "$tmp/tunnel/vega" && GOFLAGS=-mod=mod GOPROXY=off go mod vendor)
+  cp "$here/scripts/tunnel.sh" "$tmp/"
+  tar -C "$tmp" -czf - tunnel tunnel.sh |
+    ssh -o BatchMode=yes "$host" "rm -rf ~/$TUNNEL_DIR && mkdir -p ~/$TUNNEL_DIR && cd ~/$TUNNEL_DIR && tar -xzf -"
+  rm -rf "$tmp"
+  on_box "sh ~/$TUNNEL_DIR/tunnel.sh ~/$TUNNEL_DIR && echo $h > ~/$TUNNEL_DIR/hash"
+}
+
+tunnel_if_changed() {
+  local h
+  h=$(tunnel_hash)
+  [ "$(ssh -o BatchMode=yes "$host" "cat ~/$TUNNEL_DIR/hash 2>/dev/null" || true)" = "$h" ] || tunnel
+}
+
 build() {
+  tunnel_if_changed
   sync
   on_box "cd ~/$REMOTE_DIR && npm run build:app 2>&1 | tail -5 && ls -la $VPKG"
 }
 
 case "${1:-}" in
   sync) sync ;;
+  tunnel) tunnel ;;
   build) build ;;
   run)
     build
@@ -79,5 +116,16 @@ case "${1:-}" in
     mkdir -p "$dest"
     scp -q "$host:$REMOTE_DIR/$VPKG" "$dest/"
     echo "$dest/$(basename "$VPKG")" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  release)
+    # For the Appstore: sticks are armv7 (the console takes build/armv7-release); aarch64 and x86_64 (the emulator)
+    # are kept beside it. The version and build number come from manifest.toml (raise build-number for each upload).
+    dest=${2:?release needs a folder}
+    build
+    on_box "cd ~/$REMOTE_DIR && for a in armv7 aarch64 x86_64; do \
+      vega exec vpt validate build/\$a-release/reelhouse_\$a.vpkg > /tmp/rh-validate.txt 2>&1 || { cat /tmp/rh-validate.txt; exit 1; }; \
+      echo \"\$a: vpt validate passed\"; done && vega exec vpt info build/armv7-release/reelhouse_armv7.vpkg --json"
+    mkdir -p "$dest"
+    for a in armv7 aarch64 x86_64; do scp -q "$host:$REMOTE_DIR/build/$a-release/reelhouse_$a.vpkg" "$dest/"; done
+    (cd "$dest" && sha256sum reelhouse_*.vpkg) ;;
+  *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

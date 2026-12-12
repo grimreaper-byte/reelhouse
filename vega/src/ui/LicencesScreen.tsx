@@ -1,9 +1,10 @@
 // Settings → Open-source licences (the Android app's ui/settings/LicencesScreen.kt): Reelhouse's own licence first,
-// then each open-source project built into the app; OK on one shows its licence.
+// then each open-source project built into the app; OK on one shows its licence. A long licence (Apache's) scrolls
+// a paragraph at a time with Down and Up, each paragraph taking the focus in turn.
 
 import React, {useCallback, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
-import {AMAZON_NOTE, mitLicence, OPEN_SOURCE, OpenSourceProject, REELHOUSE} from '../about/licences';
+import {AMAZON_NOTE, licenceText, OPEN_SOURCE, OpenSourceProject, REELHOUSE} from '../about/licences';
 import {FocusGroup} from '../focus/FocusGroup';
 import {useFocusKey, useScreen} from '../focus/screenFocus';
 import {BACK_OVERLAY, useBack} from '../focus/useBack';
@@ -72,20 +73,44 @@ function LicenceBox({project, onClose}: {project: OpenSourceProject; onClose: ()
     true,
     BACK_OVERLAY,
   );
+  const paragraphs = licenceText(project).split(/\n\s*\n/);
   return (
     <View style={styles.scrim}>
       <View style={styles.box}>
-        <Text style={styles.boxTitle}>{project.name}</Text>
-        {project.note ? <Text style={styles.boxNote}>{project.note}</Text> : null}
-        <Text style={styles.boxLicence}>
-          {project.licence} · {project.url}
-        </Text>
-        <Text style={styles.boxText}>{mitLicence(project.copyright)}</Text>
-        <FocusGroup style={styles.boxButtons} hold={{left: true, right: true, up: true, down: true}}>
-          <CardButton label="Close" onPress={onClose} preferred filled />
+        <FocusGroup hold={{left: true, right: true, up: true, down: true}}>
+          <View style={styles.boxTop}>
+            <View style={styles.boxHeading}>
+              <Text style={styles.boxTitle}>{project.name}</Text>
+              {project.note ? <Text style={styles.boxNote}>{project.note}</Text> : null}
+              <Text style={styles.boxLicence}>
+                {project.licence} · {project.url}
+              </Text>
+            </View>
+            <CardButton label="Close" onPress={onClose} preferred filled />
+          </View>
+          <ScrollView style={styles.boxScroll} showsVerticalScrollIndicator={false}>
+            {paragraphs.map((text, i) => (
+              <Paragraph key={i} text={text} />
+            ))}
+          </ScrollView>
         </FocusGroup>
       </View>
     </View>
+  );
+}
+
+/** One paragraph of a licence: focusable only so the remote can scroll the text. */
+function Paragraph({text}: {text: string}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="text"
+      focusable
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[styles.paragraph, focused && styles.paragraphFocused]}>
+      <Text style={styles.boxText}>{text}</Text>
+    </Pressable>
   );
 }
 
@@ -126,9 +151,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.border,
   },
+  boxTop: {flexDirection: 'row', alignItems: 'flex-start'},
+  boxHeading: {flex: 1, marginRight: 16},
   boxTitle: {color: Palette.text, fontSize: Type.title, fontWeight: '700'},
   boxNote: {color: Palette.textDim, fontSize: Type.small, marginTop: 4},
   boxLicence: {color: Palette.accent, fontSize: Type.small, fontWeight: '600', marginTop: 8},
-  boxText: {color: Palette.textDim, fontSize: 11, lineHeight: 15, marginTop: 10},
-  boxButtons: {flexDirection: 'row', marginTop: 16},
+  boxScroll: {maxHeight: 330, marginTop: 10},
+  paragraph: {paddingVertical: 4, paddingHorizontal: 8, borderLeftWidth: 2, borderLeftColor: 'transparent'},
+  paragraphFocused: {borderLeftColor: Palette.accent, backgroundColor: 'rgba(255,255,255,0.04)'},
+  boxText: {color: Palette.textDim, fontSize: 11, lineHeight: 15},
 });

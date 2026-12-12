@@ -14,6 +14,9 @@ import {liveStreamQuery, RemoteReceiver} from './remote/remote';
 import {PlayerPrefs} from './store/playerPrefs';
 import {ProfileStore, ServerProfile} from './store/profileStore';
 import {RemotePrefs} from './store/remotePrefs';
+import {goTunnelEngine} from './tunnel/goTunnel';
+import {TunnelEngine} from './tunnel/tunnel';
+import RhTunnelModule from './turbo-modules/RhTunnel';
 
 export interface Services {
   store: ProfileStore;
@@ -21,6 +24,8 @@ export interface Services {
   connection: ConnectionManager;
   deviceName: string;
   pairer(): Pairer;
+  /** The app tunnel (the Go library), or null when its native module isn't there. */
+  tunnelEngine: TunnelEngine | null;
   playerPrefs: PlayerPrefs;
   /** The phone remote's switches (Settings). */
   remotePrefs: RemotePrefs;
@@ -49,9 +54,11 @@ export function createServices(): Services {
       notice.text = 'This TV was signed out of Reelhouse. Pair it again to continue.';
       store.clear();
     },
+    onUnreachable: () => connection?.recheck(),
   });
+  const tunnelEngine = goTunnelEngine(RhTunnelModule);
   // Made before the profile is read, so reading it starts the first connection.
-  const conn = new ConnectionManager(store, api);
+  const conn = new ConnectionManager(store, api, undefined, tunnelEngine);
   connection = conn;
   const remotePrefs = new RemotePrefs(AsyncStorage);
   const live = new LiveUpdates({
@@ -79,7 +86,8 @@ export function createServices(): Services {
     api,
     connection: conn,
     deviceName,
-    pairer: () => new Pairer(api, deviceName),
+    pairer: () => new Pairer(api, deviceName, Date.now, tunnelEngine),
+    tunnelEngine,
     playerPrefs: new PlayerPrefs(AsyncStorage),
     remotePrefs,
     live,

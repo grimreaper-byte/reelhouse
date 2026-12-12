@@ -39,6 +39,22 @@ describe('ProfileStore', () => {
     }
   });
 
+  it('keeps the app tunnel, and drops only a damaged one', async () => {
+    const tunnel = {
+      endpoint: 'home.example.com:51821',
+      publicKey: 'server-pub',
+      presharedKey: null,
+      address: '10.78.0.5',
+      url: 'http://10.78.0.1',
+      privateKey: 'tv-priv',
+    };
+    const kv = memoryStore();
+    await new ProfileStore(kv).save({...PROFILE, tunnel});
+    expect((await new ProfileStore(kv).load())?.tunnel).toEqual(tunnel);
+    const damaged = JSON.stringify({...PROFILE, tunnel: {...tunnel, privateKey: ''}});
+    expect(await new ProfileStore(memoryStore({'reelhouse.profile.v1': damaged})).load()).toEqual(PROFILE);
+  });
+
   it('tells listeners about saves, changes and clearing', async () => {
     const kv = memoryStore();
     const store = new ProfileStore(kv);

@@ -1,15 +1,17 @@
 // Home, as in the Android TV app (ui/home/HomeScreen.kt): the logo and name, Search and your picture (Settings) at
 // the top, then Reelhouse's rows: Continue Watching (with channels), new in each library, Watched by Others…
 
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {Image, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {HomeResponse, Hub} from '../api/types';
 import {FocusGroup} from '../focus/FocusGroup';
+import {useScreen} from '../focus/screenFocus';
 import {useNav} from '../nav/Nav';
 import {useConnection, useProfile, useServices} from '../services';
 import {Avatar, ChannelCard, LandscapeCard, PosterCard} from './components/Cards';
 import {CardRow, CenteredMessage, EDGE, Loading} from './components/Common';
 import {IconButton} from './components/IconButton';
+import {cardKey, rowKey} from './homeRows';
 import {Palette} from './theme';
 import {useLoad} from './useLoad';
 
@@ -20,6 +22,16 @@ export function HomeScreen() {
   const nav = useNav();
   const home = useLoad<HomeResponse>(() => api.home(), []);
   const hubs = (home.data?.hubs ?? []).filter(h => (h.items ?? []).length > 0);
+  // A row whose cards changed is made anew (homeRows.ts); the focus goes back on the card that had it.
+  const screen = useScreen();
+  const rows = hubs.map(rowKey).join('|');
+  useEffect(() => {
+    if (!screen?.active || !screen.memory.hadFocus) return;
+    const t = setTimeout(() => screen.memory.restore(), 0);
+    return () => clearTimeout(t);
+    // Only when the rows change: the screen's own return is ScreenHost's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
   // Up from the rows reaches the top bar anywhere along it, at Search.
   const [searchNode, setSearchNode] = useState<View | null>(null);
 
@@ -31,7 +43,7 @@ export function HomeScreen() {
       ) : (
         <ScrollView contentContainerStyle={styles.rows} showsVerticalScrollIndicator={false}>
           {hubs.map((hub, n) => (
-            <HubRow key={hub.id} hub={hub} first={n === 0} />
+            <HubRow key={rowKey(hub)} hub={hub} first={n === 0} />
           ))}
         </ScrollView>
       );
@@ -78,7 +90,7 @@ function HubRow({hub, first}: {hub: Hub; first: boolean}) {
       title={hub.title}
       first={first}
       items={hub.items ?? []}
-      keyOf={item => (item.channel ? `ch-${item.channel.uuid}` : String(item.id))}
+      keyOf={cardKey}
       renderCard={(item, n) => {
         const focusKey = `${hub.id}/${item.channel?.uuid ?? item.id}`;
         const isFirst = first && n === 0;

@@ -45,6 +45,21 @@ fun startOfDay(offset: Int, now: Long, zone: ZoneId = ZoneId.systemDefault()): L
 /** Whether more hours may be loaded after [to] for the day picked ([dayStart]): up to a day and an hour on. */
 fun canLoadMore(to: Long, dayStart: Long): Boolean = to - dayStart < MAX_SPAN + 2 * HALF_HOUR
 
+/** The most the server's guide answers at once (server/routes/livetv.js): it cuts a longer window short. */
+const val MAX_WINDOW = 24 * 3600L
+
+/** [from, to) as the windows to ask the server for, none longer than [MAX_WINDOW]. */
+fun guideWindows(from: Long, to: Long): List<Pair<Long, Long>> {
+    val windows = ArrayList<Pair<Long, Long>>()
+    var f = from
+    do {
+        val t = minOf(to, f + MAX_WINDOW)
+        windows += f to t
+        f = t
+    } while (f < to)
+    return windows
+}
+
 /** "Today", "Tomorrow", "Yesterday", else e.g. "Wednesday 29 Oct". */
 fun dayLabel(t: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
     val day = Instant.ofEpochSecond(t).atZone(zone).toLocalDate()

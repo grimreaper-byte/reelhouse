@@ -1,15 +1,17 @@
 import {ReelhouseApi} from '../src/api/reelhouse';
 import {cleanCode, codeReady, Pairer, PairingError} from '../src/pairing/pairer';
+import {TunnelEngine} from '../src/tunnel/tunnel';
 import {fakeFetch, FakeAnswer} from './fakeFetch';
+import {fakeEngine, TUNNEL} from './fakeTunnel';
 
 const BASE = 'http://192.168.0.3:8484';
 const SERVER = {id: 'srv-1', name: 'Home Reelhouse', version: '0.29.1'};
 const SIGNED_IN = {token: 'tok-123', user: {id: 2, username: 'tester'}, server: {name: 'Home Reelhouse'}};
 
-function pairerWith(answers: Record<string, FakeAnswer>) {
+function pairerWith(answers: Record<string, FakeAnswer>, engine: TunnelEngine | null = null) {
   const {fetch, calls} = fakeFetch(answers);
   const api = new ReelhouseApi({fetch, base: () => null, token: () => null});
-  return {pairer: new Pairer(api, 'Amazon AFTCA002', () => 1_700_000_000_000), calls};
+  return {pairer: new Pairer(api, 'Amazon AFTCA002', () => 1_700_000_000_000, engine), calls};
 }
 
 describe('cleanCode and codeReady', () => {
@@ -43,7 +45,7 @@ describe('Pairer.pairWithCode', () => {
       pairedAt: 1_700_000_000_000,
     });
     const pair = calls.find(c => c.url.endsWith('/api/auth/pair'))!;
-    // The server tidies the code itself; no tunnel key (Vega has no tunnel).
+    // The server tidies the code itself; no tunnel key without the tunnel's native module.
     expect(pair.body).toEqual({code: 'abcd-efgh', device: 'Amazon AFTCA002'});
     expect(pair.headers['X-Requested-With']).toBe('reelhouse');
   });
@@ -91,5 +93,58 @@ describe('Pairer.signIn', () => {
     });
     expect(profile.serverId).toBeNull();
     expect(profile.serverName).toBe('Home Reelhouse'); // from GET /api/server when the sign-in leaves it out
+  });
+});
+
+describe('Pairer.pairWithCode with the app tunnel', () => {
+  const {privateKey, ...settings} = TUNNEL;
+
+  it("sends this TV's public key and keeps the tunnel with its private key", async () => {
+    const {pairer, calls} = pairerWith(
+      {
+        [`GET ${BASE}/api/server`]: {body: SERVER},
+        [`POST ${BASE}/api/auth/pair`]: {body: {...SIGNED_IN, tunnel: settings}},
+      },
+      fakeEngine().engine,
+    );
+    const profile = await pairer.pairWithCode('192.168.0.3', 'ABCD-EFGH');
+    expect(profile.tunnel).toEqual({...settings, privateKey: 'tv-priv'});
+    expect(privateKey).toBe('tv-priv');
+    const pair = calls.find(c => c.url.endsWith('/api/auth/pair'))!;
+    expect(pair.body).toEqual({code: 'ABCD-EFGH', device: 'Amazon AFTCA002', publicKey: 'tv-pub'});
+  });
+
+  it("pairs without the tunnel when Reelhouse's app tunnel is off", async () => {
+    const {pairer} = pairerWith(
+      {
+        [`GET ${BASE}/api/server`]: {body: SERVER},
+        [`POST ${BASE}/api/auth/pair`]: {body: {...SIGNED_IN, tunnel: null}},
+      },
+      fakeEngine().engine,
+    );
+    expect((await pairer.pairWithCode('192.168.0.3', 'ABCD-EFGH')).tunnel).toBeUndefined();
+  });
+
+  it('pairs without the tunnel when no key can be made, rather than not at all', async () => {
+    const engine = {
+      ...fakeEngine().engine,
+      newKeyPair: () => {
+        throw new Error('no randomness');
+      },
+    };
+    const {pairer, calls} = pairerWith(
+      {
+        [`GET ${BASE}/api/server`]: {body: SERVER},
+        [`POST ${BASE}/api/auth/pair`]: {body: {...SIGNED_IN, tunnel: settings}},
+      },
+      engine,
+    );
+    const profile = await pairer.pairWithCode('192.168.0.3', 'ABCD-EFGH');
+    expect(profile.token).toBe('tok-123');
+    expect(profile.tunnel).toBeUndefined();
+    expect(calls.find(c => c.url.endsWith('/api/auth/pair'))!.body).toEqual({
+      code: 'ABCD-EFGH',
+      device: 'Amazon AFTCA002',
+    });
   });
 });

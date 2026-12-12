@@ -58,6 +58,22 @@ class GuideLogicTest {
     }
 
     @Test
+    fun `a guide scrolled on past a day is asked for a day at a time, as the server answers no more at once`() {
+        // Scrolled to its end, a day's guide reaches 30 hours (6-hour pieces while under a day and an hour), and the
+        // minute's reload asks for all of it: the server cut that to 24 hours, so the last hours went blank.
+        val midnight = startOfDay(1, now, zone)
+        var to = midnight + CHUNK
+        while (canLoadMore(to, midnight)) to += CHUNK
+        assertEquals(midnight + 30 * 3600, to)
+        assertEquals(listOf(midnight to midnight + MAX_WINDOW, midnight + MAX_WINDOW to to), guideWindows(midnight, to))
+        assertEquals(listOf(midnight to midnight + CHUNK), guideWindows(midnight, midnight + CHUNK))
+        assertEquals(listOf(midnight to midnight + MAX_WINDOW), guideWindows(midnight, midnight + MAX_WINDOW))
+        val far = midnight + 2 * MAX_WINDOW + 60
+        assertEquals(3, guideWindows(midnight, far).size)
+        assertEquals(far, guideWindows(midnight, far).last().second)
+    }
+
+    @Test
     fun `days are named as the web app names them`() {
         assertEquals("Today", dayLabel(now, now, zone, Locale.UK))
         assertEquals("Tomorrow", dayLabel(at(1, 0, day = 30), now, zone, Locale.UK))

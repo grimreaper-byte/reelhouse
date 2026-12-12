@@ -87,7 +87,7 @@ class GuideViewModel(private val c: AppContainer, val radio: Boolean) : ViewMode
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             try {
-                val g = keep(c.api.guide(from, to))
+                val g = window(from, to)
                 _ui.update {
                     it.copy(
                         loaded = true, error = null, day = day, from = g.from, to = maxOf(g.to, to), now = g.now,
@@ -104,6 +104,17 @@ class GuideViewModel(private val c: AppContainer, val radio: Boolean) : ViewMode
                 _ui.update { if (!it.loaded) it.copy(error = text) else if (fresh) it.copy(message = text) else it }
             }
         }
+    }
+
+    /** [from, to) from the server, a day at a time: a guide scrolled on reaches past what it answers at once. */
+    private suspend fun window(from: Long, to: Long): GuideResponse {
+        val windows = guideWindows(from, to)
+        var g = keep(c.api.guide(windows[0].first, windows[0].second))
+        for ((f, t) in windows.drop(1)) {
+            val more = c.api.guide(f, t)
+            g = g.copy(to = more.to, events = mergeEvents(g.events, more.events))
+        }
+        return g
     }
 
     /** The next hours, once the grid is scrolled near its end (up to a day and an hour from the day's start). */
