@@ -319,11 +319,13 @@ date and time, or "connected now"). Since 0.29.0 that's remembered when Reelhous
 The Docker image includes the tunnel; on a Windows or Linux install, build it first
 ([tunnel/README.md](tunnel/README.md)). The app itself is in [android/](android/README.md). It pairs, browses,
 searches, updates live, plays (directly or converted, with resume and the next episode) and downloads for offline
-viewing. Phones install it from Reelhouse itself: download the APK from the [latest
+viewing. On phones and tablets, get it from
+[Google Play](https://play.google.com/store/apps/details?id=app.reelhouse.android), which also keeps it up to date.
+Or install it from Reelhouse itself: download the APK from the [latest
 release](https://github.com/grimreaper-byte/reelhouse/releases/latest) (or build it yourself), upload it in **Settings
 → Android app**, then open `http://<server>/android/` on the phone (the pairing dialog has a QR code for it).
-Uploading a newer version lets every phone update itself from Settings in the app. It also runs on a Fire TV or
-Android TV box, from Android 7.1, with its remote (since app 0.13.0;
+Uploading a newer version lets every phone that installed it this way update itself from Settings in the app. It also
+runs on a Fire TV or Android TV box, from Android 7.1, with its remote (since app 0.13.0;
 [how to install it](android/README.md#on-a-fire-tv-or-android-tv-box)).
 
 For a web browser, a laptop, an iPhone or Kodi away from home, use Option 2 as well.
@@ -794,7 +796,8 @@ meanwhile. The sign-in page's **Forgot your password?** says the same.
 - **Docker, building it yourself:** replace the project files with the new version (or `git pull`), then
   `docker compose up -d --build`. With an image file instead (Portainer): import the new file, then recreate the
   container without re-pulling.
-- **Android app:** upload the newer APK from the [latest
+- **Android app:** from Google Play, it updates like any other app (a new version can take a few days to appear
+  there). Installed from Reelhouse: upload the newer APK from the [latest
   release](https://github.com/grimreaper-byte/reelhouse/releases/latest) in Settings → Android app; phones offer the
   update in Settings → About (a dot appears on your picture at the top of Home, and on Settings in the sidebar).
 - **Windows / Linux:** replace the project files with the new version (or `git pull`), run `npm install`, then restart

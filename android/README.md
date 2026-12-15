@@ -71,6 +71,9 @@ The app picks a route (at home, tunnel or web), and pages update live when somet
 
 ## Installing it on a phone
 
+The simplest way is [Google Play](https://play.google.com/store/apps/details?id=app.reelhouse.android), which also
+updates it: install it, then pair it with your Reelhouse (step 3). To install it from your own Reelhouse instead:
+
 1. Download the APK from the [latest release](https://github.com/grimreaper-byte/reelhouse/releases/latest), or build
    the release APK (below: it's then `app/build/outputs/apk/release/app-release.apk`). In Reelhouse open **Settings →
    Android app** and upload it. Reelhouse checks it's a signed release build of this app.
