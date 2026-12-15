@@ -22,6 +22,7 @@ import {
   otherMoviesNote,
   pageTitle,
   partLine,
+  playerTime,
   posterTitle,
   progressOf,
   qualityLabels,
@@ -61,6 +62,13 @@ describe('times and sizes', () => {
     expect(formatPosition(754)).toBe('12:34');
     expect(formatPosition(3723)).toBe('1:02:03');
     expect(formatPosition(-5)).toBe('0:00');
+  });
+
+  it("shows the player's clock as the Android app's", () => {
+    expect(playerTime(9)).toBe('00:09');
+    expect(playerTime(754.9)).toBe('12:34');
+    expect(playerTime(3723)).toBe('1:02:03');
+    expect(playerTime(-5)).toBe('00:00');
   });
 
   it('says how long ago', () => {

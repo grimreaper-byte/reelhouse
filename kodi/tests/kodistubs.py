@@ -158,6 +158,9 @@ def install():
             self.tag = self.tag or InfoTagVideo()
             return self.tag
 
+        def getMusicInfoTag(self):  # a radio station's: the title is all that's set
+            return self.getVideoInfoTag()
+
         def getLabel(self):
             return self.label
 
@@ -169,6 +172,12 @@ def install():
 
         def setArt(self, art):
             self.art.update(art)
+
+        def setMimeType(self, mime):
+            self.mime = mime
+
+        def setContentLookup(self, lookup):
+            self.content_lookup = lookup
 
     xbmcgui.Window, xbmcgui.Dialog, xbmcgui.ListItem = Window, Dialog, ListItem
 

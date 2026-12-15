@@ -29,7 +29,7 @@ export class OfflineError extends Error {
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   /** Signs the request in (Authorization: Bearer). */
   token?: string | null;

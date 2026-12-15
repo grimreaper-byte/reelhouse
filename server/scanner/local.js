@@ -7,6 +7,7 @@ import { IMAGE_EXTENSIONS, SUBTITLE_EXTENSIONS, parseSubtitleName } from './pars
 export class DirCache {
   constructor() {
     this.map = new Map();
+    this.unreadable = new Set(); // folders that couldn't be read: an empty list there says nothing
   }
   async list(dir) {
     if (!this.map.has(dir)) {
@@ -14,7 +15,10 @@ export class DirCache {
         dir,
         fs.readdir(dir, { withFileTypes: true }).then(
           (entries) => entries,
-          () => [],
+          () => {
+            this.unreadable.add(dir);
+            return [];
+          },
         ),
       );
     }
@@ -77,7 +81,10 @@ export async function episodeThumb(cache, file) {
   return findImage(cache, path.dirname(file), [`${base}-thumb`, base]);
 }
 
-/** Sidecar subtitles: "<video>.srt", "<video>.en.forced.srt", and files inside "Subs/". */
+/**
+ * Sidecar subtitles: "<video>.srt", "<video>.en.forced.srt", and files inside "Subs/", in the order of their paths.
+ * Null when one of those folders couldn't be read.
+ */
 export async function sidecarSubtitles(cache, file) {
   const dir = path.dirname(file);
   const base = path.parse(file).name;
@@ -102,8 +109,10 @@ export async function sidecarSubtitles(cache, file) {
       for (const name of await cache.files(nestedDir)) consider(nestedDir, name, false);
     }
     for (const name of files) consider(subDir, name, files.length > 3);
+    if (cache.unreadable.has(subDir) || (nested && cache.unreadable.has(path.join(subDir, nested.name)))) return null;
   }
-  return results;
+  if (cache.unreadable.has(dir)) return null;
+  return results.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 // ---------- NFO ----------

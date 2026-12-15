@@ -133,12 +133,24 @@ data class AppRelease(val versionName: String, val versionCode: Int, val size: L
 @Serializable
 data class MeResponse(
     val user: User,
+    val device: OwnDevice? = null,
     val network: NetworkInfo? = null,
     val defaults: Defaults = Defaults(),
     val androidApp: AppRelease? = null,
     val liveTv: LiveTvAccess = LiveTvAccess(),
     val requests: RequestsAccess = RequestsAccess(),
 )
+
+/**
+ * This app's own sign-in, as Your account → Apps and devices lists it (GET /api/me; missing before Reelhouse 0.31.0):
+ * a second device of the same model is numbered ("Pixel 8 (2)"), and it can be renamed there or in Settings here.
+ */
+@Serializable
+data class OwnDevice(val id: String, val name: String)
+
+/** PATCH /api/me/devices/:id: the name as Reelhouse keeps it. */
+@Serializable
+data class RenamedDevice(val name: String)
 
 /** GET /api/me/tunnel */
 @Serializable

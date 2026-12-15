@@ -7,8 +7,8 @@
 #   scripts/box.sh sync              copy vega/ to the box (~/reelhouse-vega)
 #   scripts/box.sh tunnel            build the Go app tunnel (../tunnel/vega) there again; build does it when it changed
 #   scripts/box.sh build             sync, then build the release VPKG
-#   scripts/box.sh run               build, then install and start it on the emulator (clears the app's data)
-#   scripts/box.sh install           build, then update it on the emulator and start it (keeps its data: the sign-in)
+#   scripts/box.sh run               build, then install and start it on the device (clears the app's data)
+#   scripts/box.sh install           build, then update it on the device and start it (keeps its data: the sign-in)
 #   scripts/box.sh launch | stop     start or stop the installed app (keeps its data)
 #   scripts/box.sh front             bring the app back to the front as it was (after KEY_HOMEPAGE)
 #   scripts/box.sh emu               start the emulator on the box's screen
@@ -18,6 +18,10 @@
 #   scripts/box.sh log [seconds]     the app's log lines for a while (default 15 s)
 #   scripts/box.sh fetch <dir>       copy the built VPKG here, into <dir>
 #   scripts/box.sh release <dir>     build, check each VPKG as the Appstore will (vpt validate), copy all three here
+#
+# The device is the emulator, or with "stick" first (scripts/box.sh stick install, stick key KEY_DOWN ...) the Vega
+# stick named in the json ({"stick": "<address>:5555"}, in developer mode): its armv7 package, screenshots taken on
+# the stick. "scripts/box.sh stick connect" connects the box to it again after either restarted.
 #
 # The app tunnel is Go (../tunnel/vega), built on the box with Go in ~/go-sdk and the SDK's clang (scripts/tunnel.sh)
 # into ~/reelhouse-vega-tunnel/out; sync copies it into kepler/prebuilt/ for the app's build. Its dependencies are
@@ -30,11 +34,22 @@ config="$here/../.claude/vega-box.json"
 host=$(sed -n 's/.*"host"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$config")
 [ -n "$host" ] || { echo "No host in $config"; exit 1; }
 
+# Which device: the emulator, or the stick. vda takes it from ANDROID_SERIAL, the vega CLI from -d.
+if [ "${1:-}" = stick ]; then
+  shift
+  SERIAL=$(sed -n 's/.*"stick"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$config")
+  [ -n "$SERIAL" ] || { echo "No stick in $config"; exit 1; }
+  ARCH=armv7
+else
+  SERIAL=emulator-5554
+  ARCH=x86_64
+fi
+
 APP_ID=app.reelhouse.android.main
 REMOTE_DIR=reelhouse-vega
 TUNNEL_DIR=reelhouse-vega-tunnel
-VPKG=build/x86_64-release/reelhouse_x86_64.vpkg
-ENV='. ~/vega/env; . ~/.nvm/nvm.sh >/dev/null'
+VPKG=build/$ARCH-release/reelhouse_$ARCH.vpkg
+ENV=". ~/vega/env; . ~/.nvm/nvm.sh >/dev/null; export ANDROID_SERIAL=$SERIAL"
 
 on_box() { ssh -o BatchMode=yes "$host" "$ENV; $*"; }
 
@@ -88,22 +103,37 @@ case "${1:-}" in
   build) build ;;
   run)
     build
-    on_box "cd ~/$REMOTE_DIR && vega run-app $VPKG 2>&1 | tail -3" ;;
+    on_box "cd ~/$REMOTE_DIR && vega run-app $VPKG -d $SERIAL 2>&1 | tail -3" ;;
   install)
     build
-    on_box "cd ~/$REMOTE_DIR && vega device terminate-app --appName $APP_ID >/dev/null 2>&1; \
-      vega device install-app --packagePath $VPKG 2>&1 | tail -1 && vega device launch-app --appName $APP_ID 2>&1 | tail -1" ;;
-  launch) on_box "vega device launch-app --appName $APP_ID 2>&1 | tail -2" ;;
-  stop) on_box "vega device terminate-app --appName $APP_ID 2>&1 | tail -2" ;;
+    on_box "cd ~/$REMOTE_DIR && vega device terminate-app -d $SERIAL --appName $APP_ID >/dev/null 2>&1; \
+      vega device install-app -d $SERIAL --packagePath $VPKG 2>&1 | tail -1 && \
+      vega device launch-app -d $SERIAL --appName $APP_ID 2>&1 | tail -1" ;;
+  launch) on_box "vega device launch-app -d $SERIAL --appName $APP_ID 2>&1 | tail -2" ;;
+  stop) on_box "vega device terminate-app -d $SERIAL --appName $APP_ID 2>&1 | tail -2" ;;
+  connect) on_box "\$(vega which vda) connect $SERIAL 2>&1 | tail -1" ;;
   front) on_box "\$(vega which vda) shell 'vlcm launch-app pkg://$APP_ID' 2>&1 | tail -1" ;;
   emu)
     on_box "DISPLAY=:0 XAUTHORITY=/run/user/\$(id -u)/gdm/Xauthority vega virtual-device start -t 300 2>&1 | tail -3" ;;
-  key) shift; on_box "~/vega-setup/vvd.sh key $*" ;;
-  text) shift; on_box "~/vega-setup/vvd.sh text $(printf '%q' "$*")" ;;
+  key|text)
+    what=$1; shift
+    args=$*; [ "$what" = text ] && args=$(printf '%q' "$*")
+    # On the stick, keys go only to Reelhouse: pressed in Amazon's launcher they change the stick itself (they once
+    # switched it to a Kids profile, which then refused to start the app).
+    front_check=
+    [ "$ARCH" = armv7 ] && front_check="\$(vega which vda) shell 'vlcm list' | grep -q '^$APP_ID .*VISIBLE' ||
+      { echo 'Reelhouse is not in front on the stick: no keys sent'; exit 1; };"
+    on_box "$front_check ~/vega-setup/vvd.sh $what $args" ;;
   shot)
     name=${2:-shot}
     mkdir -p "$here/.tmp"
-    on_box "~/vega-setup/vvd.sh shot $name" >/dev/null
+    if [ "$ARCH" = armv7 ]; then
+      # On the stick its own tool (screenshooter hangs there; gwsi-tool-screenshooter2 doesn't), 1920x1080.
+      on_box "V=\$(vega which vda); mkdir -p ~/vega-shots && timeout 20 \$V shell 'timeout 15 gwsi-tool-screenshooter2 /tmp/rh-shot.png' >/dev/null && \
+        \$V pull /tmp/rh-shot.png ~/vega-shots/$name.png >/dev/null 2>&1 && \$V shell 'rm -f /tmp/rh-shot.png'"
+    else
+      on_box "~/vega-setup/vvd.sh shot $name" >/dev/null
+    fi
     scp -q "$host:vega-shots/$name.png" "$here/.tmp/$name.png"
     echo "$here/.tmp/$name.png" ;;
   log)
@@ -127,5 +157,5 @@ case "${1:-}" in
     mkdir -p "$dest"
     for a in armv7 aarch64 x86_64; do scp -q "$host:$REMOTE_DIR/build/$a-release/reelhouse_$a.vpkg" "$dest/"; done
     (cd "$dest" && sha256sum reelhouse_*.vpkg) ;;
-  *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

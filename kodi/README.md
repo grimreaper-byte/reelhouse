@@ -112,7 +112,10 @@ when Kodi starts** in the add-on's settings for a Kodi that's mostly for Reelhou
   why and leaves the one playing. **Pause** (with left and right going back and on 10 seconds) needs Kodi's own
   InputStream FFmpeg Direct add-on, which keeps what's played on the Kodi device: the screens offer to install it the
   first time they open (Kodi asks), and the add-on's settings have an entry for it while it's missing; without it
-  there's no pause button. Radio plays in Kodi's own player. A recording someone else
+  there's no pause button. On a Kodi where channels spin without starting through it (a LibreELEC box did, now and
+  then), the add-on's settings have **Pause live TV (uses InputStream FFmpeg Direct)** to switch it off for
+  Reelhouse: channels then play in Kodi's own player, without pause, and it isn't offered again (since 0.19.0).
+  Radio plays in Kodi's own player. A recording someone else
   set can only be cancelled by them or an admin (since 0.6.0, with Reelhouse 0.14.0 or later). Accounts allowed to
   also have **Record series** (since 0.11.0, with Reelhouse 0.20.0): every episode of the show on that channel, an
   episode then offering **Skip this episode** rather than Cancel recording, and **Cancel series recording**.

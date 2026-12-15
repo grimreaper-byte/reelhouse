@@ -38,7 +38,7 @@ Status: milestones 1–5 are done. You can:
   Back puts it away);
 - keep a film, an episode or a TV channel playing in a small window over other apps with the picture-in-picture
   button at the top right of the player's controls (since 0.19.0, on phones and tablets; the window's buttons go back
-  5 seconds, pause and forward 15 seconds, and the next episode plays on in it). Leaving the app any other way still
+  10 seconds, pause and forward 30 seconds, and the next episode plays on in it). Leaving the app any other way still
   pauses the film or stops the channel, as before;
 - see each page drawn behind the status and navigation bars, with light icons on them (since 0.19.0), and turn a
   tablet either way round: only phones keep the player sideways;
@@ -159,6 +159,8 @@ generation, both on Fire OS 6). It knows it's on one by the device being a TV or
 - **Text boxes** don't bring up the keyboard as you pass over them: press OK on one to type, and Back to finish. In a
   search box, Right goes to its ✕, which empties it (since 0.13.1).
 - **The player:** Left and Right skip 10 seconds, OK pauses, Up or Down brings up the controls, Back hides them first.
+  The controls' back and forward buttons go 10 and 30 seconds, as on the web and the Vega app (since 0.21.0; 5 and 15
+  before, on phones and tablets too).
   Unplugging the TV (its HDMI cable) pauses what's playing, and it stays paused when the TV is back.
 - **Live TV:** Up and Down change channel, with a banner saying what's on; OK, Left or Right bring up the buttons; the
   Play/Pause key pauses.
@@ -245,6 +247,10 @@ Install on a phone with USB or wireless debugging turned on: `adb install -r app
 
 The app shows how it's connected (At home, Tunnel, Web) at the top. Settings shows the details. Debug builds
 have **Always use the tunnel**, for testing the tunnel at home.
+
+**This device** in Settings is the name Reelhouse lists the app under (`GET /api/me`'s `device`): a second device of
+the same model is numbered ("Pixel 8 (2)"), and tapping it (OK on a remote) renames it (`PATCH /api/me/devices/:id`,
+`ui/settings/RenameDevice.kt`; with Reelhouse 0.31.0 or later). The phone remote's answers use the same name.
 
 **On the emulator:** Reelhouse on the same PC is at `http://10.0.2.2:<port>`. For the tunnel, set Reelhouse's app
 tunnel address to `10.0.2.2` before making the pairing code, since `127.0.0.1` inside the emulator is the emulator

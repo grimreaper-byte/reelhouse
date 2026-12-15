@@ -7,6 +7,7 @@ import {
   PlayerController,
   PlayerDeps,
   REPORT_EVERY_MS,
+  REST_AFTER_MS,
   STALL_MS,
 } from '../src/player/PlayerController';
 
@@ -365,6 +366,32 @@ describe('trouble', () => {
     expect(t.lastRequest().forceTranscode).toBe(true);
   });
 
+  // The Fire TV Stick 4K Select with a TV that takes only plain sound, sent Dolby sound as it is: no error, no start.
+  test('a file played as it is that never starts: converted after 15 s', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    for (let ms = 0; ms < 14_750; ms += 250) await advance(250);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    await advance(500);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().forceTranscode).toBe(true);
+    // The converted stream gets no such deadline.
+    for (let ms = 0; ms < 30_000; ms += 250) await advance(250);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+  });
+
+  test('a slow start that gets there is left alone', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    for (let ms = 0; ms < 12_000; ms += 250) await advance(250);
+    const m = t.media();
+    m.started();
+    for (let s = 0; s <= 10; s += 0.25) await playTo(m, s);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
+
   test("the decoder's size counts as a picture, though the frame count stays 0 (MP4 on Vega)", async () => {
     const t = setup();
     await t.c.start();
@@ -721,6 +748,126 @@ describe('menus', () => {
   });
 });
 
+// The Fire TV Stick 4K Select, 13 December: paused 7 minutes and no screensaver. Vega counts an app with a player as
+// watching, paused or not; the screensaver came the moment the player went.
+describe('resting, so the screensaver can come', () => {
+  async function pausedAt(t: ReturnType<typeof setup>, at: number) {
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, at);
+    t.c.togglePlay();
+    await flush();
+    return m;
+  }
+
+  test('paused a minute with nothing pressed: the player is let go, and Play carries on from the same second', async () => {
+    const t = setup();
+    const first = await pausedAt(t, 79);
+    await advance(REST_AFTER_MS - 1000);
+    expect(t.deps.releaseMedia).not.toHaveBeenCalled();
+    await advance(1000);
+    expect(t.deps.releaseMedia).toHaveBeenCalledWith(first);
+    expect(t.c.getState()).toMatchObject({resting: true, playing: false, loading: false, position: 79});
+    // Nothing more is reported while it rests, and it isn't "playing".
+    const reports = t.states().length;
+    await advance(REPORT_EVERY_MS * 3);
+    expect(t.states().length).toBe(reports);
+    expect(t.states().pop()).toBe('paused');
+    t.c.togglePlay();
+    await flush();
+    const second = t.media();
+    expect(second).not.toBe(first);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.c.getState().resting).toBe(false);
+    second.emit('loadedmetadata');
+    expect(second.currentTime).toBe(79);
+    expect(second.play).toHaveBeenCalled();
+  });
+
+  test('keys pressed while paused (the menus, the seek bar) keep the player', async () => {
+    const t = setup();
+    await pausedAt(t, 40);
+    await advance(50_000);
+    t.c.activity();
+    await advance(50_000);
+    expect(t.deps.releaseMedia).not.toHaveBeenCalled();
+    await advance(10_000);
+    expect(t.c.getState().resting).toBe(true);
+  });
+
+  test('playing, or Up next counting, never rests', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, 30);
+    await advance(REST_AFTER_MS * 2);
+    expect(t.deps.releaseMedia).not.toHaveBeenCalled();
+    m.currentTime = 1400;
+    m.ended = true;
+    m.paused = true;
+    m.emit('ended');
+    await advance(REST_AFTER_MS * 2);
+    expect(t.c.getState().resting).toBe(false);
+  });
+
+  test("resting, the place moves without a player; the phone's resume carries on from there", async () => {
+    const t = setup();
+    await pausedAt(t, 100);
+    await advance(REST_AFTER_MS);
+    t.c.seekBy(30);
+    expect(t.c.getState().position).toBe(130);
+    expect(t.states().pop()).toBe('paused');
+    expect(t.medias.length).toBe(1); // no player for that
+    expect(t.c.remoteCommand({id: 'c1', type: 'resume'} as never)).toBeNull();
+    await flush();
+    expect(t.medias.length).toBe(2);
+    t.media().emit('loadedmetadata');
+    expect(t.media().currentTime).toBe(130);
+  });
+
+  test('paused when the screensaver (or Home) took it to the background: back still paused, no player until Play', async () => {
+    const t = setup();
+    const first = await pausedAt(t, 79);
+    await t.c.background();
+    expect(t.deps.releaseMedia).toHaveBeenCalledWith(first);
+    await t.c.foreground();
+    await flush();
+    expect(t.medias.length).toBe(1);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    expect(t.c.getState()).toMatchObject({resting: true, playing: false, position: 79});
+    t.c.togglePlay();
+    await flush();
+    t.media().emit('loadedmetadata');
+    expect(t.media().currentTime).toBe(79);
+  });
+
+  test('rested, then the background and back: still resting where it was', async () => {
+    const t = setup();
+    await pausedAt(t, 60);
+    await advance(REST_AFTER_MS);
+    await t.c.background();
+    await t.c.foreground();
+    await flush();
+    expect(t.medias.length).toBe(1);
+    expect(t.c.getState()).toMatchObject({resting: true, position: 60});
+  });
+
+  test('the next episode from the phone while resting gets a player of its own', async () => {
+    const t = setup();
+    await pausedAt(t, 60);
+    await advance(REST_AFTER_MS);
+    expect(t.c.remoteCommand({id: 'c2', type: 'next', itemId: E2.id} as never)).toBeNull();
+    await flush();
+    expect(t.medias.length).toBe(2);
+    expect(t.api.playback).toHaveBeenLastCalledWith(E2.id, expect.anything());
+    expect(t.c.getState().resting).toBe(false);
+  });
+});
+
 describe('the background', () => {
   test('let go in the background, carried on from there in front', async () => {
     const t = setup();
@@ -751,6 +898,37 @@ describe('the background', () => {
     await flush();
     t.media().emit('loadedmetadata');
     expect(t.media().currentTime).toBe(250);
+  });
+
+  // The Fire TV Stick 4K Select, 13 December: Home 0.05 s after Resume, while the player was still being made. The
+  // start carried on in the background and Vega ended the app (ReclaimMediaResource, onBackground:media-playback).
+  test('Home while the player is still being made: nothing starts in the background, and it starts once back', async () => {
+    const t = setup({startAt: 302});
+    const real = t.deps.createMedia;
+    let finish!: () => void;
+    let late: MediaElement | null = null;
+    t.deps.createMedia = jest.fn(
+      () =>
+        new Promise<MediaElement>(resolve => {
+          finish = async () => resolve((late = await real()));
+        }),
+    );
+    const starting = t.c.start();
+    await flush();
+    await t.c.background();
+    t.deps.createMedia = real;
+    finish();
+    await starting;
+    await flush();
+    expect(t.api.playback).not.toHaveBeenCalled();
+    expect(t.deps.releaseMedia).toHaveBeenCalledWith(late);
+    await t.c.foreground();
+    await flush();
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    const m = t.media();
+    expect(m).not.toBe(late);
+    m.emit('loadedmetadata');
+    expect(m.currentTime).toBe(302);
   });
 
   test('Up next at the end waits in the background; back in front the next episode starts from its beginning', async () => {

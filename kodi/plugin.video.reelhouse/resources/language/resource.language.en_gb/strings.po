@@ -25,7 +25,7 @@ msgid "Sign in…"
 msgstr ""
 
 msgctxt "#30004"
-msgid "Sign in with your Reelhouse username and password. Kodi stays signed in; the password is not stored."
+msgid "Sign in by approving a code on your phone, or with your Reelhouse username and password. Kodi stays signed in; the password is not stored."
 msgstr ""
 
 msgctxt "#30005"
@@ -314,4 +314,12 @@ msgstr ""
 
 msgctxt "#30158"
 msgid "Code: [B]%s[/B]"
+msgstr ""
+
+msgctxt "#30159"
+msgid "Pause live TV (uses InputStream FFmpeg Direct)"
+msgstr ""
+
+msgctxt "#30160"
+msgid "Plays Reelhouse's channels through InputStream FFmpeg Direct, Kodi's own add-on, so they can be paused and rewound (it keeps what's played on this device). Switch it off if channels spin without starting on this Kodi: they then play through Kodi's own player, which can't pause."
 msgstr ""

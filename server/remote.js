@@ -162,6 +162,15 @@ export function joinStream(req, client, query = {}) {
   }
 }
 
+/** A sign-in was renamed (Your account → Apps and devices, or the app's own Settings): its phone-remote entry too. */
+export function renamedSession(sessionId, name) {
+  for (const target of targets.values()) {
+    if (target.sessionId !== sessionId) continue;
+    target.name = name.slice(0, 80);
+    nudge(target);
+  }
+}
+
 /** The stream closed (events.js onClose). */
 export function leaveStream(client) {
   if (client.remoteController) controllers.delete(client.remoteController);

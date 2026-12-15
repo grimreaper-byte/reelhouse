@@ -21,6 +21,7 @@ import {
   selectedIn,
   Stack,
 } from '../nav/stack';
+import {followServerName} from '../deviceName';
 import {commandAction} from '../remote/dispatch';
 import {useConnection, useProfile, useServices} from '../services';
 import {useToast} from './components/Toast';
@@ -38,7 +39,7 @@ import {RAIL_WIDTH, Sidebar} from './Sidebar';
 import {Palette} from './theme';
 
 export function Root() {
-  const {api, live, receiver, deviceName, connection} = useServices();
+  const {api, live, receiver, deviceName, connection, store} = useServices();
   const toast = useToast();
   const appState = useKeplerAppStateManager();
   const profile = useProfile();
@@ -75,6 +76,10 @@ export function Root() {
       .catch(() => {}); // kept as they were; the screens say what's wrong
     api
       .me()
+      .then(me => {
+        followServerName(store, me).catch(() => {});
+        return me;
+      })
       .then(me =>
         setLiveTv(old => {
           const now = me.liveTv ?? {};
@@ -83,7 +88,7 @@ export function Root() {
         }),
       )
       .catch(() => {});
-  }, [api]);
+  }, [api, store]);
   useEffect(() => {
     if (base) loadSidebar();
   }, [base, loadSidebar]);
@@ -115,7 +120,9 @@ export function Root() {
     () =>
       receiver.subscribe(command => {
         const s = stackRef.current;
-        const action = commandAction(command, s[s.length - 1].route, receiver.player != null, deviceName);
+        // The name Reelhouse has for this TV now (it may have been renamed), for "Nothing is playing on …".
+        const name = store.profile?.deviceName ?? deviceName;
+        const action = commandAction(command, s[s.length - 1].route, receiver.player != null, name);
         switch (action.kind) {
           case 'open':
             setStack(st => openPlayer(st, action.route));
@@ -134,7 +141,7 @@ export function Root() {
             break;
         }
       }),
-    [receiver, deviceName, nav, toast],
+    [receiver, deviceName, store, nav, toast],
   );
 
   const top = stack[stack.length - 1];

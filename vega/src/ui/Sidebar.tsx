@@ -108,7 +108,13 @@ export function Sidebar({serverName, selected, libraries, liveTv, radio, onPick,
           ) : null}
         </View>
         {row({name: 'home'}, 'home', 'Home')}
-        {libraries.length > 0 ? <Text style={[styles.heading, !expanded && styles.hidden]}>LIBRARIES</Text> : null}
+        {/* Hidden but still there when closed, on one line, so the libraries don't move as the sidebar opens (in the
+            narrow strip it wrapped onto four lines and pushed them down). */}
+        {libraries.length > 0 ? (
+          <Text style={[styles.heading, !expanded && styles.hidden]} numberOfLines={1}>
+            LIBRARIES
+          </Text>
+        ) : null}
         {libraries.map(lib => {
           const name = libraryIconName(lib.type, lib.icon);
           return row({name: 'library', id: lib.id, title: lib.name}, LIBRARY_ICON[name], lib.name, {

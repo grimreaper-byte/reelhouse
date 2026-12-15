@@ -92,6 +92,11 @@ export interface Defaults {
 /** GET /api/me */
 export interface MeResponse {
   user: User;
+  /**
+   * This TV's sign-in as Your account → Apps and devices lists it: Reelhouse numbers a second TV of the same model
+   * ("Amazon AFTCA002 (2)"), and it can be renamed there or here. Missing from servers before 0.31.0.
+   */
+  device?: {id: string; name: string} | null;
   network?: NetworkInfo | null;
   defaults?: Defaults;
   liveTv?: {available?: boolean; canRecord?: boolean; radio?: boolean};

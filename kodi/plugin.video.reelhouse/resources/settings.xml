@@ -68,12 +68,22 @@
           </dependencies>
           <control type="toggle"/>
         </setting>
+        <setting id="live_pause" type="boolean" label="30159" help="30160">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="action_timeshift" type="action" label="30138" help="30139">
           <level>0</level>
           <data>InstallAddon(inputstream.ffmpegdirect)</data>
           <constraints><allowempty>true</allowempty></constraints>
           <dependencies>
-            <dependency type="visible" on="property" name="InfoBool">!System.HasAddon(inputstream.ffmpegdirect)</dependency>
+            <dependency type="visible">
+              <and>
+                <condition on="property" name="InfoBool">!System.HasAddon(inputstream.ffmpegdirect)</condition>
+                <condition setting="live_pause">true</condition>
+              </and>
+            </dependency>
           </dependencies>
           <control type="button" format="action"><close>true</close></control>
         </setting>

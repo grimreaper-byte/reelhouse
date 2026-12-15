@@ -61,13 +61,42 @@ export function validateUsername(username) {
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
+/** The longest an app's sign-in name may be. */
+export const DEVICE_NAME_MAX = 80;
+
+/** The names of a person's app sign-ins, lower-cased, leaving out the sign-in [exceptId] (as listDevices names it). */
+function deviceNamesInUse(userId, exceptId = null) {
+  return new Set(all('SELECT token_hash, device FROM sessions WHERE user_id = ? AND device IS NOT NULL', userId)
+    .filter((s) => s.token_hash.slice(0, 16) !== exceptId)
+    .map((s) => s.device.toLowerCase()));
+}
+
 /**
- * Starts a session; `device` names an app's sign-in (e.g. "Kodi on Living Room TV"), which lasts longer, and
- * `tunnelPeer` ties an app tunnel key to it (the key goes when the sign-in does).
+ * [name], or "name (2)", "name (3)" and so on when another of this person's apps already has it: two TVs of the same
+ * model sign in with the same name (an app knows only its model), and the lists and the phone remote need to tell
+ * them apart until someone renames them.
+ */
+export function uniqueDeviceName(userId, name, exceptId = null) {
+  const base = String(name).trim().slice(0, DEVICE_NAME_MAX);
+  const used = deviceNamesInUse(userId, exceptId);
+  if (!used.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) {
+    const suffix = ` (${n})`;
+    const candidate = `${base.slice(0, DEVICE_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/**
+ * Starts a session; `device` names an app's sign-in (e.g. "Kodi on Living Room TV"), which lasts longer (numbered if
+ * the person already has an app of that name, see uniqueDeviceName), and `tunnelPeer` ties an app tunnel key to it
+ * (the key goes when the sign-in does, and carries the same name).
  */
 export function createSession(userId, req, { device = null, tunnelPeer = null } = {}) {
   const token = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
+  if (device) device = uniqueDeviceName(userId, device);
+  if (device && tunnelPeer) run('UPDATE tunnel_peers SET name = ? WHERE id = ?', device, tunnelPeer);
   run(
     'INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at, ip, user_agent, device, tunnel_peer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     sha256(token),
@@ -87,6 +116,35 @@ export function createSession(userId, req, { device = null, tunnelPeer = null } 
 export function listDevices(userId) {
   return all('SELECT token_hash, device, created_at, last_seen_at, ip, tunnel_peer FROM sessions WHERE user_id = ? AND device IS NOT NULL ORDER BY last_seen_at DESC', userId)
     .map((s) => ({ id: s.token_hash.slice(0, 16), name: s.device, createdAt: s.created_at, lastSeenAt: s.last_seen_at, ip: s.ip, tunnelPeer: s.tunnel_peer }));
+}
+
+/** Why a sign-in can't be renamed, with the HTTP status to answer. */
+export class RenameError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * Renames one of a person's app sign-ins (and its app tunnel key, which carries the same name). The name is theirs
+ * to choose, but no two of their apps may share one. Returns the name as kept; throws RenameError.
+ */
+export function renameDevice(userId, id, name) {
+  // Control characters (a pasted line break, say) would show as boxes on a TV.
+  const clean = String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) throw new RenameError(400, 'A name is required');
+  if (clean.length > DEVICE_NAME_MAX) throw new RenameError(400, `A name can be up to ${DEVICE_NAME_MAX} characters`);
+  const row = /^[0-9a-f]{16}$/.test(String(id))
+    ? get('SELECT token_hash, tunnel_peer FROM sessions WHERE user_id = ? AND device IS NOT NULL AND substr(token_hash, 1, 16) = ?', userId, id)
+    : null;
+  if (!row) throw new RenameError(404, 'No such device');
+  if (deviceNamesInUse(userId, id).has(clean.toLowerCase())) throw new RenameError(409, 'Another of your apps is already called that');
+  tx(() => {
+    run('UPDATE sessions SET device = ? WHERE token_hash = ?', clean, row.token_hash);
+    if (row.tunnel_peer) run('UPDATE tunnel_peers SET name = ? WHERE id = ?', clean, row.tunnel_peer);
+  });
+  return clean;
 }
 
 export function removeDevice(userId, id) {

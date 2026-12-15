@@ -18,14 +18,21 @@ interface Check {
   audio?: {contentType: string; channels: string; bitrate: number; samplerate: number};
 }
 
+// Seen on the Fire TV Stick 4K Select (Vega OS 2.1) with an HD TV that takes only plain sound, 13 December 2026:
+// - Dolby sound is asked as `audio/mp4; codecs="ac-3"` / `"ec-3"`, which says no there, rightly: Vega sends Dolby
+//   out as it is (passthrough) and that TV can't take it, so a file played as it is never starts. The bare
+//   `audio/ac3` and `audio/eac3` say yes whatever the TV, like the bare `video/hevc` says yes to 4K on an HD screen.
+// - DTS isn't claimed at all: `audio/mp4; codecs="dtsc"` says yes there though Vega also sends DTS out as it is and
+//   that TV can't take it (the player hung the same way), so the server converts DTS sound (the picture copied).
+// - 10-bit HEVC is asked at 1080p: the stick says no to any 4K picture on an HD TV, and a 4K file is asked about
+//   again at its own size (pictureConfig), so asking at 4K here sent 1080p 10-bit files to be converted too.
 export const CHECKS: Check[] = [
   {name: 'hevc', video: {contentType: 'video/mp4; codecs="hvc1.1.6.L120.90"', width: 1920, height: 1080, bitrate: 8e6, framerate: 24}},
-  {name: 'hevc10', video: {contentType: 'video/mp4; codecs="hvc1.2.4.L150.90"', width: 3840, height: 2160, bitrate: 2e7, framerate: 24}},
+  {name: 'hevc10', video: {contentType: 'video/mp4; codecs="hvc1.2.4.L120.90"', width: 1920, height: 1080, bitrate: 1e7, framerate: 24}},
   {name: 'av1', video: {contentType: 'video/mp4; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 8e6, framerate: 24}},
   {name: 'vp9', video: {contentType: 'video/webm; codecs="vp9"', width: 1920, height: 1080, bitrate: 8e6, framerate: 24}},
   {name: 'ac3', audio: {contentType: 'audio/mp4; codecs="ac-3"', channels: '6', bitrate: 640_000, samplerate: 48_000}},
   {name: 'eac3', audio: {contentType: 'audio/mp4; codecs="ec-3"', channels: '6', bitrate: 640_000, samplerate: 48_000}},
-  {name: 'dts', audio: {contentType: 'audio/mp4; codecs="dtsc"', channels: '6', bitrate: 1_536_000, samplerate: 48_000}},
 ];
 
 /** The capabilities for what decodingInfo said yes to (pure, tested). */
@@ -33,7 +40,7 @@ export function capsFrom(supported: ReadonlySet<string>): Caps {
   const video = ['h264'];
   for (const v of ['hevc', 'hevc10', 'av1', 'vp9']) if (supported.has(v)) video.push(v);
   const audio = [...ALWAYS_AUDIO];
-  for (const a of ['ac3', 'eac3', 'dts']) if (supported.has(a)) audio.push(a);
+  for (const a of ['ac3', 'eac3']) if (supported.has(a)) audio.push(a);
   return {
     containers: CONTAINERS,
     video,
@@ -68,6 +75,7 @@ export function deviceCaps(decodingInfo: DecodingInfo): Promise<Caps> {
           // not supported, as far as this TV says
         }
       }
+      console.info(`Reelhouse: this TV plays ${[...yes].join(', ') || 'only the basics'} itself`);
       return capsFrom(yes);
     })();
   }

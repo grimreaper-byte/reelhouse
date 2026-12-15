@@ -82,6 +82,8 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPairTv: () -> U
     var wifiOnly by remember { mutableStateOf(c.prefs.wifiOnlyDownloads) }
     var downloadBytes by remember { mutableLongStateOf(0L) }
     var confirmDeleteDownloads by remember { mutableStateOf(false) }
+    val ownDevice by c.connection.device.collectAsState()
+    var renaming by remember { mutableStateOf(false) }
     LaunchedEffect(downloads.size, downloads.count { it.done }) {
         downloadBytes = withContext(Dispatchers.IO) { c.downloads.store.bytesUsed() }
     }
@@ -110,7 +112,8 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPairTv: () -> U
             AvatarSection(p.user)
             Row2("Server", p.serverName)
             Row2("Signed in as", p.user.username)
-            Row2("This device", p.deviceName)
+            DeviceNameRow(ownDevice?.name ?: p.deviceName, canRename = ownDevice != null) { renaming = true }
+            ownDevice?.takeIf { renaming }?.let { d -> RenameDeviceDialog(d, onDismiss = { renaming = false }, onRenamed = { renaming = false }) }
             // Signing in a TV (a Fire TV Stick, Kodi) from here: it has no camera to scan Reelhouse's QR code with,
             // and typing a password with a remote is slow.
             if (!LocalRemoteDevice.current) {

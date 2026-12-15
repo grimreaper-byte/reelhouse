@@ -120,6 +120,16 @@ export class ReelhouseApi {
     return this.get('/api/me');
   }
 
+  /** Renames one of this person's apps (this TV: me().device.id); answers with the name as Reelhouse keeps it. */
+  async renameDevice(id: string, name: string): Promise<string> {
+    const res = await this.call<{name?: string}>(`/api/me/devices/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: {name},
+      timeoutMs: 15_000,
+    });
+    return res.name ?? name;
+  }
+
   /** This device's current app tunnel settings (the endpoint can change after pairing), or null: none for it. */
   async tunnel(): Promise<TunnelSettings | null> {
     return (await this.get<{tunnel?: TunnelSettings | null}>('/api/me/tunnel')).tunnel ?? null;

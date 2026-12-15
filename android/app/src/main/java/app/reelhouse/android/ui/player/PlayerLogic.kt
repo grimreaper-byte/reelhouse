@@ -120,6 +120,10 @@ fun resumePoint(item: Item): Double {
     return if (pos > 0 && pos < duration - 30) pos else 0.0
 }
 
+/** The player's back and forward buttons (the web player's, the Vega app's and the phone remote's). */
+const val SKIP_BACK_MS = 10_000L
+const val SKIP_FORWARD_MS = 30_000L
+
 // ---------- chapters (as the web player, web/js/chapters.js) ----------
 
 /** Back within this many seconds of a chapter's start goes to the chapter before; later, to the start of its own. */

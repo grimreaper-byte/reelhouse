@@ -100,6 +100,10 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(c.http))))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
+        // The controls' (and picture-in-picture's) back and forward buttons: 10 and 30 seconds, as on the web, the
+        // Vega app and the phone remote (Media3's own are 5 and 15).
+        .setSeekBackIncrementMs(SKIP_BACK_MS)
+        .setSeekForwardIncrementMs(SKIP_FORWARD_MS)
         .build()
         .apply { trackSelectionParameters = subtitlesOffAtFirst(trackSelectionParameters) }
 

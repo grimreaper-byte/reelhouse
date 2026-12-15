@@ -12,7 +12,7 @@ import { libraryChanged, metadataProgress, scanProgress } from '../events.js';
 import { getSetting } from '../settings.js';
 import { regroupVersions, keepStateOfRemoved } from '../versions.js';
 import {
-  VIDEO_EXTENSIONS, UNSUPPORTED_EXTENSIONS, isIgnoredDir, isSampleFile, parseMovieName, parseShowFolder,
+  VIDEO_EXTENSIONS, UNSUPPORTED_EXTENSIONS, SUBTITLE_EXTENSIONS, isIgnoredDir, isSampleFile, parseMovieName, parseShowFolder,
   parseSeasonFolder, parseEpisodeName, sortTitle, dropNewPrefix,
 } from './parse.js';
 import {
@@ -114,9 +114,11 @@ async function drain() {
       const { stats, newEpisodes } = await scanLibrary(lib, job.force);
       run('UPDATE libraries SET scanned_at = ? WHERE id = ?', Date.now(), lib.id);
       log.info(`Scanned "${lib.name}" in ${((Date.now() - started) / 1000).toFixed(1)}s:`, stats);
-      if (stats.added || stats.updated || stats.removed || stats.nfo || stats.art || stats.versions) {
+      if (stats.added || stats.updated || stats.removed || stats.nfo || stats.art || stats.subs || stats.versions) {
         libraryChanged(lib.id, {
-          added: stats.added, updated: stats.updated + stats.nfo + (stats.art || 0) + (stats.versions || 0), removed: stats.removed,
+          added: stats.added,
+          updated: stats.updated + stats.nfo + (stats.art || 0) + (stats.subs || 0) + (stats.versions || 0),
+          removed: stats.removed,
         });
       }
       if (metadataHook) {
@@ -268,7 +270,7 @@ function nfoFields(nfo) {
 }
 
 // What a rescan needs to know about an existing item to update its NFO metadata and its artwork from local files.
-const ROW_COLUMNS = 'id, nfo_mtime, match_locked, tmdb_id, imdb_id, cast_json, poster, backdrop, thumb, art_json';
+const ROW_COLUMNS = 'id, nfo_mtime, match_locked, tmdb_id, imdb_id, cast_json, poster, backdrop, thumb, art_json, subs_json';
 
 /** An item's .nfo as it is now: its modified time and the column values it sets (both null if there's none). */
 async function currentNfo(nfoIndex, dir, names) {
@@ -334,6 +336,19 @@ export function refreshLocalArt(row, art) {
   if (!Object.keys(update).length) return false;
   updateItem(row.id, { ...update, updated_at: now() });
   Object.assign(row, update);
+  return true;
+}
+
+/**
+ * Brings an existing item's subtitle files up to date with its folder: one added, renamed or deleted there after the
+ * item was. `subs` is what the folder has now (null: it couldn't be read, so nothing changes). Returns true if the
+ * item changed.
+ */
+function refreshSubtitles(row, subs) {
+  const json = subs && JSON.stringify(subs);
+  if (!json || json === (row.subs_json || '[]')) return false;
+  updateItem(row.id, { subs_json: json, updated_at: now() });
+  row.subs_json = json;
   return true;
 }
 
@@ -441,7 +456,7 @@ async function scanMovies(lib, found, existing, force, nfoIndex) {
   const cache = new DirCache();
   const limit = createLimiter(3);
   let done = 0;
-  const stats = { added: 0, updated: 0, unchanged: 0, failed: 0, nfo: 0, art: 0 };
+  const stats = { added: 0, updated: 0, unchanged: 0, failed: 0, nfo: 0, art: 0, subs: 0 };
 
   await Promise.all(found.map((f) => limit(async () => {
     const isNew = isNewFile(f, existing);
@@ -454,12 +469,15 @@ async function scanMovies(lib, found, existing, force, nfoIndex) {
       const base = path.parse(f.path).name;
       const nfoNames = dedicatedFolder ? [base, 'movie'] : [base];
       if (prev && !force && prev.file_size === f.size && prev.file_mtime === f.mtime) {
-        // The video hasn't changed, but its .nfo or its artwork (a poster added to the folder) may have.
+        // The video hasn't changed, but its .nfo, its artwork (a poster added to the folder) or its subtitle files
+        // may have.
         const nfoChanged = await refreshNfo(prev, nfoIndex, dir, nfoNames);
         const artChanged = refreshLocalArt(prev, await folderMovieArt(cache, f.path, dir, dedicatedFolder));
+        const subsChanged = refreshSubtitles(prev, await sidecarSubtitles(cache, f.path));
         if (nfoChanged) stats.nfo++;
         if (artChanged) stats.art++;
-        if (!nfoChanged && !artChanged) stats.unchanged++;
+        if (subsChanged) stats.subs++;
+        if (!nfoChanged && !artChanged && !subsChanged) stats.unchanged++;
         return;
       }
       const info = await probeSafe(f.path);
@@ -484,7 +502,7 @@ async function scanMovies(lib, found, existing, force, nfoIndex) {
         file_size: f.size,
         file_mtime: f.mtime,
         ...mediaColumns(info),
-        subs_json: JSON.stringify(subs),
+        subs_json: subs ? JSON.stringify(subs) : prev?.subs_json || '[]',
         folder_path: dir,
         updated_at: t,
       };
@@ -545,7 +563,7 @@ function showKeyFor(f) {
 /** [newEpisodes]: filled with the ids of episodes added to folders that had media before this scan. */
 async function scanShows(lib, found, existing, force, nfoIndex, newEpisodes = []) {
   const cache = new DirCache();
-  const stats = { added: 0, updated: 0, unchanged: 0, failed: 0, shows: 0, nfo: 0, art: 0 };
+  const stats = { added: 0, updated: 0, unchanged: 0, failed: 0, shows: 0, nfo: 0, art: 0, subs: 0 };
   stats.renamed = tx(() => renameShows(lib.id));
 
   // Index existing shows/seasons for this library.
@@ -633,12 +651,14 @@ async function scanShows(lib, found, existing, force, nfoIndex, newEpisodes = []
       const prev = existing.get(f.path);
       const epNfoNames = [path.parse(f.path).name];
       if (prev && !force && prev.file_size === f.size && prev.file_mtime === f.mtime) {
-        // The video hasn't changed, but its .nfo or its thumbnail may have.
+        // The video hasn't changed, but its .nfo, its thumbnail or its subtitle files may have.
         const nfoChanged = await refreshNfo(prev, nfoIndex, path.dirname(f.path), epNfoNames);
         const artChanged = refreshLocalArt(prev, { thumb: await episodeThumb(cache, f.path) });
+        const subsChanged = refreshSubtitles(prev, await sidecarSubtitles(cache, f.path));
         if (nfoChanged) stats.nfo++;
         if (artChanged) stats.art++;
-        if (!nfoChanged && !artChanged) stats.unchanged++;
+        if (subsChanged) stats.subs++;
+        if (!nfoChanged && !artChanged && !subsChanged) stats.unchanged++;
         return;
       }
       const info = await probeSafe(f.path);
@@ -681,7 +701,7 @@ async function scanShows(lib, found, existing, force, nfoIndex, newEpisodes = []
           file_size: f.size,
           file_mtime: f.mtime,
           ...mediaColumns(info),
-          subs_json: JSON.stringify(subs),
+          subs_json: subs ? JSON.stringify(subs) : prev?.subs_json || '[]',
           updated_at: t,
         };
         if (prev) {
@@ -859,7 +879,7 @@ export function watchLibraries(enabled) {
         const w = fsSync.watch(root, { recursive: true }, (event, filename) => {
           if (!filename) return;
           const ext = path.extname(String(filename)).toLowerCase();
-          if (ext && !VIDEO_EXTENSIONS.has(ext) && !['.nfo', '.jpg', '.png', '.srt'].includes(ext)) return;
+          if (ext && !VIDEO_EXTENSIONS.has(ext) && !SUBTITLE_EXTENSIONS.has(ext) && !['.nfo', '.jpg', '.png'].includes(ext)) return;
           // Debounce: copying a large file fires many events.
           clearTimeout(watchTimers.get(lib.id));
           watchTimers.set(lib.id, setTimeout(() => queueScan(lib.id), 30000));

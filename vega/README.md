@@ -16,12 +16,19 @@ listing as a Vega release.
   network (as in a hotel or at a friend's), with the tunnel key Reelhouse made for that pairing;
 - a sidebar, Home's rows, libraries (sort, filter, genre), film, show, season and episode pages, people, and search;
 - the player: films and episodes play as they are when the TV can (MP4, MKV, WebM, MPEG-TS) and are converted by the
-  server when it can't (or when it shows no picture, or can't jump to a point in the file); resume, progress reports,
-  audio tracks (switched by the server), subtitles (drawn by the app, starting as the server's **Settings →
-  Languages** says), quality, chapters, Skip intro and Up next. The remote's Left and Right skip 10 seconds, OK
-  pauses, Up or Down brings up the controls, and Back hides them, then goes back to the page the film was started
-  from. Leaving the app releases the player, and coming back plays on from the same place (Up next's countdown waits
-  meanwhile); unplugging the TV's HDMI pauses it (still to be tried on a real stick).
+  server when it can't (or when it shows no picture, doesn't start in 15 seconds, or can't jump to a point in the
+  file). Dolby sound plays as it is only where the TV takes it, and DTS sound is always converted (the picture copied
+  as it is); resume, progress reports, audio tracks (switched by the server), subtitles (drawn by the app, starting as
+  the server's **Settings → Languages** says), quality, chapters, Skip intro and Up next. The remote's Left and Right
+  skip 10 seconds, OK pauses, Up or Down brings up the controls, and Back hides them, then goes back to the page the
+  film was started from. The controls are laid out as the Android app's on a Fire TV (13 December): ←, the title and
+  the Subtitles, Audio and Quality buttons at the top; previous chapter, back 10 s, play/pause, forward 30 s and next
+  chapter in the middle of the screen; the seek bar, the times and ⚙ (Audio) at the bottom. Up and Down move between
+  those rows, Left and Right along them. Leaving the app releases the player, and coming back plays on from the same
+  place (Up next's countdown waits meanwhile). Paused for a minute with nothing pressed, the player is released too
+  and the film's picture shows instead, so the TV's screensaver can come (Vega keeps it away while an app has a
+  player, even a paused one); Play, or Resume on the phone, carries on from the same second. Paused as the screensaver
+  comes, it stays paused when Back brings the app back.
 - Live TV and Radio (when the server's Live TV is on), from the sidebar: a guide grid by channel and time, with a day
   picker and the focused programme's details underneath; OK on a programme opens it, to watch or listen, record it,
   record or cancel the series. In the player, Up and Down (or the remote's channel buttons) change channel, OK or Left
@@ -33,9 +40,10 @@ listing as a Vega release.
   button, and go to the next or previous episode or channel. The TV shows who started something. It's on unless
   switched off in Settings, and only while the app is open on the TV; **Let others at home use it** shares it with
   the other accounts on the same network.
-- Settings: the account and this TV, the connection (and checking it again), the quality at home and away (or
-  Automatic), the phone remote's two switches, the app's version, the open-source licences, and Sign out (asked
-  first).
+- Settings: the account and this TV's name in Reelhouse (renamed with OK: a second stick of the same model signs in
+  as "Amazon AFTCA002 (2)", and "Living room" tells them apart on the phone's remote; Reelhouse 0.31.0 or later), the
+  connection (and checking it again), the quality at home and away (or Automatic), the phone remote's two switches,
+  the app's version, the open-source licences, and Sign out (asked first).
 - The connection: the home address first, else the app tunnel, else the web address. When Reelhouse stops
   answering, the app looks for it again by itself: another way in, or offline (Home says so) until it's back,
   looking again every so often.
@@ -48,7 +56,14 @@ listing as a Vega release.
   minute after the app leaves the screen (back sooner, it carries on), and when the TV is signed out (which also
   removes its key in Reelhouse).
 
-Still to come: Amazon's own tests on a real stick, and the Appstore release.
+Tried on a real stick (the Fire TV Stick 4K Select): signing in both ways, the QR way at home and away (through the
+app tunnel), films as they are and converted, Skip intro, Up next, subtitles, sound tracks, Live TV and Radio, the
+phone remote, and Home pressed as a film starts. The HDMI cable unplugged while a film plays: Vega closes every app on
+screen at once, the launcher too ("Killed processes in response to display disconnection"), before the app hears of
+it, and plugged back in the stick wakes to its profile picker; the film continues from Continue Watching, at most
+10 seconds back (the last progress report). The screensaver: a film paused, the player is released after a minute,
+the screensaver comes five minutes after the last key, and Back on it returns to the film, still paused and silent,
+playing on from the same second (Amazon's test). Still to come: the Appstore release.
 Managing recordings (the Android app's Manage Recordings) and Requests come later.
 
 Differences from the Android app on a Fire TV: no downloads.
@@ -86,7 +101,8 @@ the strict ABI check) on each package and copies all three into the folder. Uplo
 sticks are 32-bit); the aarch64 and x86_64 (emulator) ones are kept beside it. The version is `manifest.toml`'s
 `version`, the same as `package.json`'s and `src/version.ts`'s (a test checks), and its `build-number` must go up
 with every upload (it counts apart from the Android app's versionCode). `vega exec vpt info <vpkg> --json` shows
-both.
+both. The splash Vega shows while the app starts is `assets/raw/SplashScreenImages.zip` (the reel where the boot
+screen draws it), made by `python scripts/make-splash.py`.
 
 ## How it's put together
 
@@ -102,11 +118,12 @@ both.
 | Live TV and Radio | `src/livetv`: `guide.ts` and `live.ts` (pure rules from the Android app's `ui/livetv`), `GuideModel.ts` (the guide's data, days and recording), `LivePlayerController.ts` (the live stream, channel changes, the 10 s reports, how far behind live); the screens are `src/ui/GuideScreen.tsx` and `src/ui/LivePlayerScreen.tsx` |
 | Live updates | `src/events`: `serverEvents.ts` (reads the server's event stream), `liveUpdates.ts` (keeps `/api/events` open while the app is on screen and connected, and opens it again after a drop or a minute of silence), `xhrStream.ts` (the streamed request) |
 | The phone remote | `src/remote`: `remote.ts` (the commands, the volume, and the receiver that answers each command and tells Reelhouse what the phone may change), `dispatch.ts` (what a command does: open a player, stop, or go to the player on screen); the players' `remoteCommand` and `remoteControls`; `src/store/remotePrefs.ts` (the Settings switches) |
-| Settings | `src/ui/SettingsScreen.tsx`, `src/ui/LicencesScreen.tsx` and `src/about/licences.ts` (a test checks every package the app depends on is listed there, or is Amazon's) |
+| Settings | `src/ui/SettingsScreen.tsx` (with `src/ui/components/RenameBox.tsx` and `src/deviceName.ts` for this TV's name), `src/ui/LicencesScreen.tsx` and `src/about/licences.ts` (a test checks every package the app depends on is listed there, or is Amazon's) |
 
-Vega facts learned along the way (the emulator, Vega SDK 2.0):
+Vega facts learned along the way (the emulator and a real stick, Vega SDK 2.0):
 - Focus goes to whatever is nearest in the direction pressed, and `nextFocusLeft`/`nextFocusRight` do nothing, so
-  the player's controls make only the seek bar or only the buttons focusable at a time.
+  the player's controls make one row at a time focusable (the top bar's buttons, the middle ones, the seek bar or ⚙).
+  A menu over them drops the focus as it goes, so the controls put it back on the button that opened it.
 - The video player in URL mode plays the server's HLS without a JavaScript HLS library. Its `audioTracks` list is
   empty, so the server switches the sound track. Its frame count and `videoWidth` stay 0 for some files that show
   fine (the `resize` event says a picture is coming), and when the server goes away it sends neither an error nor
@@ -120,6 +137,13 @@ Vega facts learned along the way (the emulator, Vega SDK 2.0):
 - When the card that has the focus changes place in its row (Continue Watching after a film was played: it comes to
   the front), the focus loses its way there: Right goes nowhere and Up from the row below can't get back in. So a
   row whose cards changed is made anew and the focus put back on the same card (`src/ui/homeRows.ts`).
+- On a real stick (the Fire TV Stick 4K Select, Vega OS 2.1, with an HD TV that takes only plain sound): Dolby and
+  DTS sound go out to the TV as they are (passthrough), never decoded. Where the TV can't take them the player's
+  parts don't join up (`Failed to link pads` in the log) and it waits for ever, with no error. `decodingInfo` with
+  `audio/mp4; codecs="ac-3"` / `"ec-3"` answers that rightly (no), the bare `audio/ac3` / `audio/eac3` say yes
+  whatever the TV, and `codecs="dtsc"` says yes wrongly. It says no to any 4K picture on an HD TV (the log's
+  `Display resolution is 1920 x 1080`). Screenshots there come from `gwsi-tool-screenshooter2` (`screenshooter`
+  hangs); `scripts/box.sh stick …` drives the stick.
 - Some files can't be jumped around in (`Seek failed … 50004` in the log): the player says nothing the app hears
   and plays on from where it was, so the app checks that a jump got there and has the file converted if not.
 - The live stream's `currentTime` counts from where the player joined, so how far behind live it is comes from the

@@ -178,6 +178,11 @@ TV/
 ```
 
 Release-style names (`The.Matrix.1999.1080p.BluRay.x264.mkv`, `show.s02e05.720p.mkv`, `Show 1x05`) work too.
+
+**Subtitle files** (`.srt`, `.ass`, `.ssa`, `.vtt`) go next to the video, or in a `Subs` or `Subtitles` folder there,
+and start with the video's own name: `Heat (1995).srt`, or with the language, `Heat (1995).en.srt`; add `.forced` or
+`.sdh` after it if it is. Ones added, corrected or deleted later are noticed on the next scan.
+
 Add `{tmdb-949}` to a folder name to force a specific match. Kodi `.nfo` files and `poster.jpg` / `fanart.jpg` next
 to your media are picked up automatically: `movie.nfo` or `<video name>.nfo` for movies, `tvshow.nfo` in a show's
 folder and `<video name>.nfo` for episodes (as written by Kodi, tinyMediaManager or Jellyfin). Whatever an `.nfo`
@@ -670,6 +675,8 @@ player, whose controls show an episode under its show as "S1 · E3 — title", w
 (since add-on 0.14.1). While a live channel plays, Reelhouse's own player controls show it as Kodi shows its own TV
 channels (the programme's times and progress, when it ends, the channel's logo), with channel changes, record, and
 pausing when Kodi has its InputStream FFmpeg Direct add-on, which the screens offer to install (since add-on 0.14.0).
+A Kodi where channels spin without starting through it can switch that off in the add-on's settings, **Pause live TV
+(uses InputStream FFmpeg Direct)**: channels then play in Kodi's own player, without pause (since add-on 0.19.0).
 When Kodi starts, a notification says who it's signed in as (since add-on 0.5.0).
 
 Reelhouse serves the add-on at `http://<your server>:8484/kodi/`. In Kodi, turn on **Settings → System → Add-ons →
@@ -742,6 +749,11 @@ Since 0.26.0 (with app 0.16.0 and Kodi add-on 0.16.0):
 
 Since 0.26.2 (with app 0.16.2), each device in the list has an icon for what it is: a Fire TV, a tablet, another TV
 box or Kodi, or a browser. On a tablet, the list's first entry is **This tablet**.
+
+Since 0.31.0 (with app 0.21.0), each device is listed under its name in **Settings → Your account → Apps and
+devices**. Two devices of the same model would sign in with the same name, so the second gets a number ("Amazon AFTMM
+(2)"). To tell them apart, rename them there with the pencil button, or on the device itself in the app's **Settings →
+This device**. Each of your apps needs a name of its own, and a new name shows on the phone at once.
 
 What it can play on:
 

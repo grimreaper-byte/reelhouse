@@ -152,6 +152,31 @@ function remotePanel() {
   return panel('Phone remote', 'Use the Reelhouse app on your phone as a remote for what plays here.', allow.el, shared.el);
 }
 
+/**
+ * Asks for a new name for an app's sign-in: two TVs of the same model sign in as "Amazon AFTCA002" and
+ * "Amazon AFTCA002 (2)", which "Living room" and "Bedroom" tell apart (here, on the phone's remote and in Activity).
+ */
+function renameDialog(d, onRenamed) {
+  const field = textField('Name', d.name, { hint: 'As it shows here, on your phone’s remote and in Activity. Each of your apps needs a name of its own.' });
+  field.input.maxLength = 80;
+  const save = async () => {
+    const { name } = await api.patch(`/api/me/devices/${encodeURIComponent(d.id)}`, { name: field.value });
+    onRenamed(name);
+  };
+  const dialog = modal({
+    title: `Rename ${d.name}`,
+    body: field.el,
+    actions: [{ label: 'Cancel' }, { label: 'Rename', primary: true, onClick: save }],
+  });
+  // Enter saves, as the button does (and the box stays open with the reason if it can't).
+  field.input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    save().then(dialog.close, toastError);
+  });
+  setTimeout(() => field.input.select(), 40);
+}
+
 // Apps (the Kodi add-on, the Reelhouse app) signed in to this account with their own long-lived sign-in.
 function devicesPanel(devices) {
   const addonPage = `${location.origin}/kodi/`;
@@ -168,6 +193,16 @@ function devicesPanel(devices) {
       h('div.title', d.name),
       h('div.sub', `Signed in ${timeAgo(d.createdAt)} · last used ${timeAgo(d.lastSeenAt)}${d.ip ? ` · ${d.ip}` : ''}${tunnelNote(d)}`),
     ),
+    h('button.btn.btn-icon.btn-ghost', {
+      'aria-label': `Rename ${d.name}`,
+      title: 'Rename',
+      onClick: () => renameDialog(d, (name) => {
+        const was = d.name;
+        devices = devices.map((x) => (x.id === d.id ? { ...x, name } : x));
+        show(devices);
+        toast(`${was} is now called ${name}`);
+      }),
+    }, icon('edit', 18)),
     h('button.btn.btn-icon.btn-danger', {
       'aria-label': `Sign out ${d.name}`,
       title: 'Sign out',

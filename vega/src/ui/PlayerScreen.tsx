@@ -1,7 +1,9 @@
 // The player (android/.../ui/player/PlayerScreen.kt on a TV): the picture, the app's own subtitles over it, and the
-// controls the remote brings up. With them hidden, Left and Right wind back and on, OK pauses or plays (or presses
-// Skip intro while it shows), Up and Down bring them up; showing, the arrows move between them, and on the seek bar
-// Left and Right wind. Back puts away what's on top (a menu, the controls, the Skip button), then leaves.
+// controls the remote brings up, laid out as the Android app's (Media3's): the title and the subtitle, audio and
+// quality buttons at the top, the play buttons in the middle, the seek bar and the times at the bottom with ⚙. With
+// them hidden, Left and Right wind back and on, OK pauses or plays (or presses Skip intro while it shows), Up and
+// Down bring them up; showing, Up and Down move between those rows, Left and Right along them (on the seek bar, they
+// wind). Back puts away what's on top (a menu, the controls, the Skip button), then leaves.
 
 import {FocusManager, useKeplerAppStateManager, useTVEventHandler} from '@amazon-devices/react-native-kepler';
 import {decodingInfo, KeplerVideoSurfaceView} from '@amazon-devices/react-native-w3cmedia';
@@ -12,16 +14,17 @@ import {FocusGroup} from '../focus/FocusGroup';
 import {BACK_SCREEN, useBack} from '../focus/useBack';
 import {useNav} from '../nav/Nav';
 import {deviceCaps, DecodingInfo, pictureConfig} from '../player/caps';
-import {playbackSummary, segmentLabel, usableChapters, usableMarkers} from '../player/logic';
+import {playbackSummary, segmentLabel, usableChapters} from '../player/logic';
 import {MenuChoice, PlayerController, PlayerState} from '../player/PlayerController';
 import {vegaMedia} from '../player/vegaMedia';
 import {Cue} from '../player/vtt';
 import {awaitRoute} from '../connection/awaitRoute';
 import {useServices} from '../services';
 import {ChoiceMenu} from './components/ChoiceMenu';
-import {CardButton, ControlButton, ErrorBox, Shade} from './components/PlayerParts';
+import {RemoteImage} from './components/RemoteImage';
+import {CardButton, ErrorBox, Shade} from './components/PlayerParts';
 import {Icon, IconName} from './components/Icon';
-import {episodeLabel, formatPosition} from './format';
+import {episodeLabel, playerTime} from './format';
 import {Palette, Type} from './theme';
 import {usePhoneRemote} from './usePhoneRemote';
 
@@ -32,7 +35,9 @@ const CONTROLS_MS = 5000;
 
 type Menu = 'subtitles' | 'audio' | 'quality';
 
-type Zone = 'seek' | 'buttons';
+/** The controls' rows, top to bottom: Up and Down move between them. */
+const ZONES = ['top', 'buttons', 'seek', 'gear'] as const;
+type Zone = (typeof ZONES)[number];
 
 const MENU_TITLES: Record<Menu, string> = {subtitles: 'Subtitles', audio: 'Audio', quality: 'Quality'};
 
@@ -110,9 +115,9 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
 
   const [controls, setControls] = useState(true);
   /**
-   * Where the focus is in the controls: the seek bar (Left and Right wind) or the buttons. Only that part can take the
-   * focus: Vega's focus goes to whatever is nearest in the direction pressed, and the seek bar, as wide as the screen
-   * just above the buttons, is nearer than the button beside. Up and Down move between the two.
+   * Which row of the controls has the focus: the top bar's buttons, the middle ones, the seek bar (Left and Right
+   * wind) or ⚙. Only that row can take the focus: Vega's focus goes to whatever is nearest in the direction pressed,
+   * and the seek bar, as wide as the screen, is nearer than most buttons. Up and Down move between the rows.
    */
   const [zone, setZone] = useState<Zone>('buttons');
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -137,6 +142,8 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
 
   const keys = useRef<(type: string, action: number | undefined) => void>(() => {});
   keys.current = (type: string, action: number | undefined) => {
+    // Someone is there: a paused player isn't let go for the screensaver yet (REST_AFTER_MS).
+    controller.activity();
     // OK with the controls hidden acts when it's let go: acting as it's pressed would bring up the controls in time
     // for its release to press the Play/Pause button that has the focus. Everything else acts as it's pressed.
     const released = action != null && action !== 0;
@@ -186,11 +193,11 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
       return;
     }
     setLastKey(Date.now());
-    if (zone === 'seek') {
-      if (type === 'left' || type === 'right') controller.seekBy(type === 'left' ? -WIND_S : WIND_S);
-      else if (type === 'down') setZone('buttons');
-    } else if (type === 'up') {
-      setZone('seek');
+    if (zone === 'seek' && (type === 'left' || type === 'right')) {
+      controller.seekBy(type === 'left' ? -WIND_S : WIND_S);
+    } else if (type === 'up' || type === 'down') {
+      const at = ZONES.indexOf(zone) + (type === 'up' ? -1 : 1);
+      if (at >= 0 && at < ZONES.length) setZone(ZONES[at]);
     }
   };
   useTVEventHandler(evt => {
@@ -233,6 +240,7 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
   return (
     <View style={styles.root}>
       <Surface controller={controller} />
+      {s.resting ? <RestingArt item={s.item} /> : null}
       <Subtitles cues={s.cues} raised={showControls} />
       {showControls ? (
         <Controls
@@ -244,6 +252,8 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
           onForward={() => controller.seekBy(SKIP_FORWARD_S)}
           onChapter={forward => controller.skipChapter(forward)}
           onMenu={setMenu}
+          menuOpen={menu != null}
+          onLeave={() => nav.back()}
         />
       ) : null}
       {skipShows && s.segment ? <SkipButton label={segmentLabel(s.segment.type, false)} raised={showControls} /> : null}
@@ -283,6 +293,20 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
           onClose={() => setMenu(null)}
         />
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Paused long enough that the player was let go (or back from the background paused): the film's art where the
+ * picture was, dimmed under the controls, until Play.
+ */
+function RestingArt({item}: {item: Item | null}) {
+  const art = item?.images?.backdrop ?? item?.images?.thumb ?? null;
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {art ? <RemoteImage path={art} width={960} placeholder="#000" style={StyleSheet.absoluteFill} /> : null}
+      <View style={[StyleSheet.absoluteFill, styles.restingDim]} />
     </View>
   );
 }
@@ -342,6 +366,8 @@ function Controls({
   onForward,
   onChapter,
   onMenu,
+  menuOpen,
+  onLeave,
 }: {
   s: PlayerState;
   zone: Zone;
@@ -351,6 +377,9 @@ function Controls({
   onForward: () => void;
   onChapter: (forward: boolean) => void;
   onMenu: (m: Menu) => void;
+  /** A menu over them: as it goes, the focus is put back on the button that opened it (Vega drops it). */
+  menuOpen: boolean;
+  onLeave: () => void;
 }) {
   const item = s.item;
   const title = !item
@@ -361,15 +390,13 @@ function Controls({
   const line = [item?.type === 'episode' ? item.title : null, s.info ? playbackSummary(s.info, s.qualityLabel) : null]
     .filter(Boolean)
     .join(' · ');
-  // The views to put the focus on when Up or Down moves it between the seek bar and the buttons (the button that
-  // last had it, else Play/Pause).
+  // The views to put the focus on when Up or Down moves it to another row: the button there that last had it (at
+  // first: Subtitles at the top, as on Android, and Play/Pause in the middle).
   const nodes = useRef(new Map<string, View | null>()).current;
-  const lastButton = useRef('play');
-  const firstZone = useRef(zone);
-  useEffect(() => {
-    if (zone === firstZone.current) return; // the first focus comes from hasTVPreferredFocus
-    firstZone.current = '' as Zone;
-    const node = zone === 'seek' ? nodes.get('seek') : nodes.get(lastButton.current) ?? nodes.get('play');
+  const lastIn = useRef<Record<Zone, string>>({top: 'subtitles', buttons: 'play', seek: 'seek', gear: 'gear'});
+  const firstZone = useRef<Zone | null>(zone);
+  const focusRow = (row: Zone) => {
+    const node = nodes.get(lastIn.current[row]);
     const tag = node ? findNodeHandle(node) : null;
     if (tag != null) {
       try {
@@ -378,118 +405,112 @@ function Controls({
         // stays where it is
       }
     }
-  }, [zone, nodes]);
-  const hasAudio = (s.info?.audioTracks?.length ?? 0) > 1;
-  const hasSubtitles = (s.info?.subtitleTracks ?? []).some(
-    t => (t.kind === 'text' && !!t.url) || (t.kind === 'image' && t.streamIndex != null),
-  );
-  const left: ButtonSpec[] = [
-    ...(chapters
-      ? [{key: 'chapterPrev', icon: 'chapterPrev', label: 'Previous chapter', onPress: () => onChapter(false)} as const]
-      : []),
-    {key: 'back', icon: 'back10', label: `Back ${SKIP_BACK_S} seconds`, onPress: onBack},
-    {key: 'play', icon: s.playing ? 'pause' : 'play', label: s.playing ? 'Pause' : 'Play', onPress: onPlay, big: true},
-    {key: 'forward', icon: 'fwd30', label: `Forward ${SKIP_FORWARD_S} seconds`, onPress: onForward},
-    ...(chapters
-      ? [{key: 'chapterNext', icon: 'chapterNext', label: 'Next chapter', onPress: () => onChapter(true)} as const]
-      : []),
+  };
+  const focusNow = useRef(focusRow);
+  focusNow.current = focusRow;
+  useEffect(() => {
+    if (zone === firstZone.current) return; // the first focus comes from hasTVPreferredFocus
+    firstZone.current = null;
+    focusNow.current(zone);
+  }, [zone]);
+  const hadMenu = useRef(menuOpen);
+  useEffect(() => {
+    if (hadMenu.current && !menuOpen) focusNow.current(zone);
+    hadMenu.current = menuOpen;
+  }, [menuOpen, zone]);
+  const own = (row: Zone, key: string) => ({
+    focusable: zone === row,
+    preferred: zone === row && lastIn.current[row] === key && firstZone.current === row,
+    nodeRef: (node: View | null) => nodes.set(key, node),
+    onFocus: () => (lastIn.current[row] = key),
+  });
+
+  const top: ButtonSpec[] = [
+    {key: 'subtitles', icon: 'subtitlesBox', label: 'Subtitles', onPress: () => onMenu('subtitles')},
+    {key: 'audio', icon: 'musicNote', label: 'Audio', onPress: () => onMenu('audio')},
+    {key: 'quality', icon: 'highQuality', label: 'Quality', onPress: () => onMenu('quality')},
   ];
-  const right: ButtonSpec[] = [
-    ...(hasSubtitles
+  // ⏮ and ⏭ for a film with chapters (they go between them), as on Android.
+  const middle: ButtonSpec[] = [
+    ...(chapters
       ? [
           {
-            key: 'subtitles',
-            icon: 'subtitles',
-            label: 'Subtitles',
-            onPress: () => onMenu('subtitles'),
-            text: 'Subtitles',
+            key: 'chapterPrev',
+            icon: 'skipPrevious',
+            label: 'Previous chapter',
+            onPress: () => onChapter(false),
           } as const,
         ]
       : []),
-    ...(hasAudio
-      ? [{key: 'audio', icon: 'volume', label: 'Audio', onPress: () => onMenu('audio'), text: 'Audio'} as const]
+    {key: 'back', icon: 'rewindRing', label: `Back ${SKIP_BACK_S} seconds`, onPress: onBack, amount: SKIP_BACK_S},
+    {
+      key: 'play',
+      icon: s.playing ? 'pauseCircle' : 'playCircle',
+      label: s.playing ? 'Pause' : 'Play',
+      onPress: onPlay,
+    },
+    {
+      key: 'forward',
+      icon: 'forwardRing',
+      label: `Forward ${SKIP_FORWARD_S} seconds`,
+      onPress: onForward,
+      amount: SKIP_FORWARD_S,
+    },
+    ...(chapters
+      ? [{key: 'chapterNext', icon: 'skipNextBar', label: 'Next chapter', onPress: () => onChapter(true)} as const]
       : []),
-    {key: 'quality', icon: 'speed', label: 'Quality', onPress: () => onMenu('quality'), text: 'Quality'},
   ];
-  const button = (b: ButtonSpec) => (
-    <ControlButton
-      key={b.key}
-      icon={b.icon}
-      label={b.label}
-      onPress={b.onPress}
-      big={b.big}
-      text={b.text}
-      focusable={zone === 'buttons'}
-      preferred={b.key === 'play' && zone === 'buttons'}
-      nodeRef={node => nodes.set(b.key, node)}
-      onFocus={() => (lastButton.current = b.key)}
-    />
-  );
+  const d = s.duration ?? 0;
 
   return (
     <>
-      <View style={styles.topBar} pointerEvents="none">
+      <View style={styles.scrim} pointerEvents="none" />
+      <View style={styles.topBar}>
         <Shade from="top" />
-        <Text style={styles.title} numberOfLines={1}>
-          {title}
-        </Text>
-        {line ? (
-          <Text style={styles.line} numberOfLines={1}>
-            {line}
-          </Text>
-        ) : null}
-      </View>
-      <View style={styles.bottomBar}>
-        <Shade from="bottom" />
-        <FocusGroup hold={{left: true, right: true}}>
-          <SeekBar s={s} focusable={zone === 'seek'} nodeRef={node => nodes.set('seek', node)} />
+        <FocusGroup style={styles.topRow} hold={{left: true, right: true, up: true, down: true}}>
+          <RoundButton
+            spec={{key: 'leave', icon: 'arrowBack', label: 'Back', onPress: onLeave}}
+            {...own('top', 'leave')}
+          />
+          <View style={styles.titles}>
+            <Text style={styles.title} numberOfLines={1}>
+              {title}
+            </Text>
+            {line ? (
+              <Text style={styles.line} numberOfLines={1}>
+                {line}
+              </Text>
+            ) : null}
+          </View>
+          {top.map(b => (
+            <RoundButton key={b.key} spec={b} {...own('top', b.key)} />
+          ))}
         </FocusGroup>
-        <FocusGroup style={styles.buttons} hold={{left: true, right: true, down: true}}>
-          <View style={styles.group}>{left.map(b => button(b))}</View>
-          <View style={styles.group}>{right.map(b => button(b))}</View>
+      </View>
+      <View style={styles.middle} pointerEvents="box-none">
+        <FocusGroup style={styles.middleRow} hold={{left: true, right: true, up: true, down: true}}>
+          {middle.map(b => (
+            <MiddleButton key={b.key} spec={b} {...own('buttons', b.key)} />
+          ))}
+        </FocusGroup>
+      </View>
+      <FocusGroup style={styles.seekArea} hold={{left: true, right: true, up: true, down: true}}>
+        <SeekBar s={s} {...own('seek', 'seek')} />
+      </FocusGroup>
+      <View style={styles.bottomBar}>
+        <Text style={styles.times}>
+          <Text style={styles.timeNow}>{playerTime(s.position)}</Text>
+          <Text style={styles.timeDim}>{'  ·  '}</Text>
+          <Text style={styles.timeDim}>{d > 0 ? playerTime(d) : '--:--'}</Text>
+        </Text>
+        <FocusGroup hold={{left: true, right: true, up: true, down: true}}>
+          <GearButton
+            spec={{key: 'gear', icon: 'gear', label: 'Settings: audio', onPress: () => onMenu('audio')}}
+            {...own('gear', 'gear')}
+          />
         </FocusGroup>
       </View>
     </>
-  );
-}
-
-function SeekBar({s, focusable, nodeRef}: {s: PlayerState; focusable: boolean; nodeRef: (node: View | null) => void}) {
-  const [focused, setFocused] = useState(false);
-  const d = s.duration ?? 0;
-  const fraction = d > 0 ? Math.min(1, Math.max(0, s.position / d)) : 0;
-  const chapters = usableChapters(s.info?.chapters);
-  const markers = usableMarkers(s.info?.markers, d);
-  const pct = (t: number) => `${Math.min(100, Math.max(0, (t / d) * 100))}%` as const;
-  return (
-    <View style={styles.seekRow}>
-      <Text style={styles.time}>{formatPosition(s.position)}</Text>
-      <Pressable
-        accessibilityRole="adjustable"
-        accessibilityLabel="Position"
-        ref={nodeRef}
-        focusable={focusable}
-        hasTVPreferredFocus={focusable}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={styles.seekHit}>
-        <View style={[styles.track, focused && styles.trackFocused]}>
-          {d > 0
-            ? markers.map(m => (
-                <View
-                  key={`${m.type}-${m.start}`}
-                  style={[styles.markerSpan, {left: pct(m.start), width: pct(m.end - m.start)}]}
-                />
-              ))
-            : null}
-          <View style={[styles.fill, {width: `${fraction * 100}%`}]} />
-          {d > 0
-            ? chapters.slice(1).map(c => <View key={c.start} style={[styles.tick, {left: pct(c.start)}]} />)
-            : null}
-        </View>
-        <View style={[styles.thumb, focused && styles.thumbFocused, {left: `${fraction * 100}%`}]} />
-      </Pressable>
-      <Text style={styles.time}>{d > 0 ? formatPosition(d) : '--:--'}</Text>
-    </View>
   );
 }
 
@@ -498,8 +519,112 @@ interface ButtonSpec {
   icon: IconName;
   label: string;
   onPress: () => void;
-  big?: boolean;
-  text?: string;
+  /** The seconds written in a back or forward button's arrow. */
+  amount?: number;
+}
+
+interface FocusProps {
+  focusable: boolean;
+  preferred: boolean;
+  nodeRef: (node: View | null) => void;
+  onFocus: () => void;
+}
+
+/** A button with the focus's light behind it (Media3's, and Compose's in the top bar): drawn by each kind below. */
+function useFocusLight(onFocus: () => void) {
+  const [focused, setFocused] = useState(false);
+  return {
+    focused,
+    handlers: {
+      onFocus: () => {
+        setFocused(true);
+        onFocus();
+      },
+      onBlur: () => setFocused(false),
+    },
+  };
+}
+
+/** The top bar's: a 24 dp icon in 48 dp, a round light behind it while focused. */
+function RoundButton({spec, focusable, preferred, nodeRef, onFocus}: {spec: ButtonSpec} & FocusProps) {
+  const {focused, handlers} = useFocusLight(onFocus);
+  return (
+    <Pressable
+      ref={nodeRef}
+      focusable={focusable}
+      hasTVPreferredFocus={preferred}
+      accessibilityRole="button"
+      accessibilityLabel={spec.label}
+      onPress={spec.onPress}
+      {...handlers}
+      style={styles.roundButton}>
+      {focused ? <View style={styles.roundLight} /> : null}
+      <Icon name={spec.icon} size={24} color="#fff" />
+    </Pressable>
+  );
+}
+
+/** The middle row's: 52 dp, the picture 48 dp (the arrows 52 dp, their seconds inside), a wide round light. */
+function MiddleButton({spec, focusable, preferred, nodeRef, onFocus}: {spec: ButtonSpec} & FocusProps) {
+  const {focused, handlers} = useFocusLight(onFocus);
+  return (
+    <Pressable
+      ref={nodeRef}
+      focusable={focusable}
+      hasTVPreferredFocus={preferred}
+      accessibilityRole="button"
+      accessibilityLabel={spec.label}
+      onPress={spec.onPress}
+      {...handlers}
+      style={styles.middleButton}>
+      {focused ? <View style={styles.middleLight} /> : null}
+      <Icon name={spec.icon} size={spec.amount != null ? 52 : 48} color="#fff" />
+      {spec.amount != null ? <Text style={styles.amount}>{spec.amount}</Text> : null}
+    </Pressable>
+  );
+}
+
+/** ⚙ at the bottom right: a square light while focused (Media3's). */
+function GearButton({spec, focusable, preferred, nodeRef, onFocus}: {spec: ButtonSpec} & FocusProps) {
+  const {focused, handlers} = useFocusLight(onFocus);
+  return (
+    <Pressable
+      ref={nodeRef}
+      focusable={focusable}
+      hasTVPreferredFocus={preferred}
+      accessibilityRole="button"
+      accessibilityLabel={spec.label}
+      onPress={spec.onPress}
+      {...handlers}
+      style={[styles.gearButton, focused && styles.gearLight]}>
+      <Icon name={spec.icon} size={24} color="#fff" />
+    </Pressable>
+  );
+}
+
+/** Media3's time bar: a thin line across the screen, white up to here, its dot bigger while focused. */
+function SeekBar({s, focusable, preferred, nodeRef, onFocus}: {s: PlayerState} & FocusProps) {
+  const {focused, handlers} = useFocusLight(onFocus);
+  const d = s.duration ?? 0;
+  const fraction = d > 0 ? Math.min(1, Math.max(0, s.position / d)) : 0;
+  const chapters = usableChapters(s.info?.chapters);
+  const pct = (t: number) => `${Math.min(100, Math.max(0, (t / d) * 100))}%` as const;
+  return (
+    <Pressable
+      accessibilityRole="adjustable"
+      accessibilityLabel="Position"
+      ref={nodeRef}
+      focusable={focusable}
+      hasTVPreferredFocus={preferred}
+      {...handlers}
+      style={styles.seekHit}>
+      <View style={styles.track}>
+        <View style={[styles.fill, {width: `${fraction * 100}%`}]} />
+        {d > 0 ? chapters.slice(1).map(c => <View key={c.start} style={[styles.tick, {left: pct(c.start)}]} />) : null}
+      </View>
+      <View style={[styles.thumb, focused && styles.thumbFocused, {left: `${fraction * 100}%`}]} />
+    </Pressable>
+  );
 }
 
 /** Skip intro / Skip credits at the bottom right. Not focusable: OK presses it while the controls are hidden. */
@@ -540,30 +665,54 @@ function UpNext({
   );
 }
 
-const EDGE = 32;
-
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: '#000'},
+  restingDim: {backgroundColor: 'rgba(0,0,0,0.45)'},
   center: {...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center'},
-  topBar: {position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: EDGE, paddingTop: 20, paddingBottom: 36},
-  title: {color: '#fff', fontSize: Type.title, fontWeight: '700'},
-  line: {color: 'rgba(255,255,255,0.75)', fontSize: Type.small, marginTop: 2},
-  bottomBar: {
+  // The controls, in the Android app's sizes (Media3's controls, Compose's top bar; dp here as there).
+  scrim: {...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.6)'},
+  topBar: {position: 'absolute', top: 0, left: 0, right: 0, padding: 4},
+  topRow: {flexDirection: 'row', alignItems: 'center'},
+  titles: {flex: 1, paddingHorizontal: 4},
+  title: {color: '#fff', fontSize: 16, fontWeight: '500'},
+  line: {color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 1},
+  roundButton: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
+  roundLight: {
+    position: 'absolute',
+    left: 4,
+    top: 4,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.36)',
+  },
+  middle: {...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center'},
+  middleRow: {flexDirection: 'row', alignItems: 'center'},
+  middleButton: {width: 52, height: 52, marginHorizontal: 5, alignItems: 'center', justifyContent: 'center'},
+  middleLight: {
+    position: 'absolute',
+    left: -10.5,
+    top: -10.5,
+    width: 73,
+    height: 73,
+    borderRadius: 36.5,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  amount: {
     position: 'absolute',
     left: 0,
     right: 0,
-    bottom: 0,
-    paddingHorizontal: EDGE,
-    paddingTop: 40,
-    paddingBottom: 18,
+    bottom: 18,
+    color: '#fff',
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: '700',
+    textAlign: 'center',
   },
-  seekRow: {flexDirection: 'row', alignItems: 'center'},
-  time: {color: '#fff', fontSize: Type.small, width: 64, textAlign: 'center', fontVariant: ['tabular-nums']},
-  seekHit: {flex: 1, height: 28, justifyContent: 'center'},
-  track: {height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)', overflow: 'hidden'},
-  trackFocused: {height: 6, borderRadius: 3},
-  fill: {position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: Palette.accent},
-  markerSpan: {position: 'absolute', top: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.35)'},
+  seekArea: {position: 'absolute', left: 8, right: 8, bottom: 64},
+  seekHit: {height: 24, justifyContent: 'center'},
+  track: {height: 4, backgroundColor: 'rgba(255,255,255,0.2)'},
+  fill: {position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#fff'},
   tick: {position: 'absolute', top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: 'rgba(0,0,0,0.7)'},
   thumb: {
     position: 'absolute',
@@ -571,15 +720,31 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: 6,
     marginLeft: -6,
+    top: 6,
     backgroundColor: '#fff',
-    top: 8,
   },
-  thumbFocused: {width: 18, height: 18, borderRadius: 9, marginLeft: -9, top: 5, backgroundColor: Palette.accent},
-  buttons: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10},
-  group: {flexDirection: 'row', alignItems: 'center'},
+  thumbFocused: {width: 16, height: 16, borderRadius: 8, marginLeft: -8, top: 4},
+  bottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: 14,
+    paddingRight: 2,
+    backgroundColor: 'rgba(0,0,0,0.69)',
+  },
+  times: {fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums']},
+  timeNow: {color: '#fff'},
+  timeDim: {color: 'rgba(255,255,255,0.7)'},
+  gearButton: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
+  gearLight: {backgroundColor: 'rgba(255,255,255,0.12)'},
   cues: {position: 'absolute', left: 60, right: 60, alignItems: 'center'},
   cuesBottom: {bottom: 34},
-  cuesRaised: {bottom: 150},
+  cuesRaised: {bottom: 100},
   cuesTop: {top: 30},
   cueLine: {
     color: '#fff',
@@ -594,7 +759,7 @@ const styles = StyleSheet.create({
   bold: {fontWeight: '700'},
   skip: {
     position: 'absolute',
-    right: EDGE,
+    right: 24,
     bottom: 40,
     flexDirection: 'row',
     alignItems: 'center',
@@ -603,13 +768,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
-  skipRaised: {bottom: 150},
+  skipRaised: {bottom: 112},
   skipText: {color: '#000', fontSize: Type.body, fontWeight: '700', marginRight: 6},
   upNext: {
     position: 'absolute',
-    right: EDGE,
-    bottom: 36,
-    width: 340,
+    right: 24,
+    bottom: 24,
+    width: 360,
     padding: 16,
     borderRadius: 10,
     backgroundColor: 'rgba(25,28,32,0.96)',
@@ -625,7 +790,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 6,
   },
-  notePill: {top: 80},
-  statusPill: {bottom: 110},
+  notePill: {top: 72},
+  statusPill: {bottom: 96},
   pillText: {color: '#fff', fontSize: Type.small},
 });

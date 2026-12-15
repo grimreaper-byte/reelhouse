@@ -1,6 +1,7 @@
 // Converts embedded and sidecar text subtitles to WebVTT for the browser, with a disk cache.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { dirs } from '../lib/paths.js';
 import { ffmpegBin, runProcess } from '../media/ffmpeg.js';
 import { createLimiter, createOnce } from '../lib/limit.js';
@@ -24,13 +25,26 @@ async function detectCharset(file) {
 }
 
 /**
+ * A sidecar's name in the cache: its own path and time, not its number in the list, which changes as files come and
+ * go, so a corrected file isn't shown as it was.
+ */
+async function sidecarKey(file) {
+  const stat = await fs.stat(file).catch(() => null);
+  if (!stat) throw Object.assign(new Error('The subtitle file is not available right now'), { status: 404 });
+  return `x${createHash('sha256').update(`${file}|${stat.mtimeMs}|${stat.size}`).digest('hex').slice(0, 20)}`;
+}
+
+/**
  * Returns the path of a cached .vtt for the subtitle track `key`:
  *   "s<streamIndex>" for an embedded stream, "x<n>" for the n-th sidecar file.
  */
 export async function subtitleVtt(item, key) {
   const m = /^([sx])(\d+)$/.exec(key);
   if (!m) throw Object.assign(new Error('Bad subtitle id'), { status: 400 });
-  const dest = path.join(dirs.subtitles, `${item.id}-${item.file_mtime || 0}-${key}.vtt`);
+  const sub = m[1] === 'x' ? parseJson(item.subs_json, [])[Number(m[2])] : null;
+  if (m[1] === 'x' && !sub) throw Object.assign(new Error('No such subtitle file'), { status: 404 });
+  if (sub?.format === 'vtt') return sub.path;
+  const dest = path.join(dirs.subtitles, `${item.id}-${sub ? await sidecarKey(sub.path) : `${item.file_mtime || 0}-${key}`}.vtt`);
   if (await exists(dest)) return dest;
 
   return once(dest, () => limit(async () => {
@@ -41,10 +55,6 @@ export async function subtitleVtt(item, key) {
       if (!stream?.text) throw Object.assign(new Error('Not a text subtitle stream'), { status: 400 });
       args.push('-i', item.file_path, '-map', `0:${stream.index}`);
     } else {
-      const subs = parseJson(item.subs_json, []);
-      const sub = subs[Number(m[2])];
-      if (!sub) throw Object.assign(new Error('No such subtitle file'), { status: 404 });
-      if (sub.format === 'vtt') return sub.path;
       const charset = await detectCharset(sub.path);
       if (charset) args.push('-sub_charenc', charset);
       args.push('-i', sub.path);

@@ -21,6 +21,7 @@ import app.reelhouse.android.data.model.FilmRequest
 import app.reelhouse.android.data.model.FilmResult
 import app.reelhouse.android.data.model.FilmSearchResponse
 import app.reelhouse.android.data.model.RemovedResponse
+import app.reelhouse.android.data.model.RenamedDevice
 import app.reelhouse.android.data.model.RequestResponse
 import app.reelhouse.android.data.model.RequestsResponse
 import app.reelhouse.android.data.model.Genre
@@ -328,6 +329,13 @@ class ReelhouseApi(
 
     /** waiting | used (with the device that used it) | expired. */
     suspend fun pairingStatus(id: String): PairingStatus = get("/api/me/pairings/${enc(id)}", PairingStatus.serializer())
+
+    /** Renames one of this person's apps (this one: GET /api/me's device.id); answers with the name as Reelhouse keeps it. */
+    suspend fun renameDevice(id: String, name: String): String {
+        val b = base() ?: throw OfflineException()
+        val body = buildJsonObject { put("name", name) }
+        return call("PATCH", joinUrl(b, "/api/me/devices/${enc(id)}"), body, RenamedDevice.serializer(), 20_000, signedIn = true).name
+    }
 
     /** Makes an unused pairing code stop working (and drops its tunnel key). */
     suspend fun cancelPairing(id: String) {

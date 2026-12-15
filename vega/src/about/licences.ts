@@ -128,6 +128,15 @@ export const OPEN_SOURCE: OpenSourceProject[] = [
     note: 'Makes the QR code a phone scans to pair this TV away from home.',
     text: QR_BSD,
   },
+  // The player's control icons (scripts/make-icons.mjs), as the Android app's player draws them.
+  {
+    name: 'Material icons and Media3',
+    copyright: 'Copyright Google LLC; Copyright (C) The Android Open Source Project',
+    licence: 'Apache License 2.0',
+    url: 'https://github.com/google/material-design-icons',
+    covers: [],
+    note: "The player's control icons, from Material Design and Android Jetpack Media3 (androidx/media).",
+  },
 ];
 
 /** Amazon's own packages for Vega: not open source (Amazon's Program Materials License), so said once, not listed. */

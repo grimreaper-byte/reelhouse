@@ -20,6 +20,18 @@ export function formatPosition(seconds: number): string {
   return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
 
+/**
+ * The player's clock, as the Android app's (Media3's): minutes always two figures ("00:09", "12:30"), hours when there
+ * are any ("1:02:03").
+ */
+export function playerTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const two = (n: number) => String(n).padStart(2, '0');
+  const rest = `${two(Math.floor((total % 3600) / 60))}:${two(total % 60)}`;
+  return h > 0 ? `${h}:${rest}` : rest;
+}
+
 /** "just now", "12 min ago", "3 hr ago", "yesterday", "5 days ago" (as the web app says it). */
 export function timeAgo(ms: number, now: number = Date.now()): string {
   const s = Math.floor((now - ms) / 1000);

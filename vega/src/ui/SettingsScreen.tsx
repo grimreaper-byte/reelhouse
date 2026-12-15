@@ -16,6 +16,9 @@ import {APP_VERSION} from '../version';
 import {Avatar} from './components/Cards';
 import {ChoiceMenu} from './components/ChoiceMenu';
 import {ConfirmBox} from './components/ConfirmBox';
+import {RenameBox} from './components/RenameBox';
+import {useToast} from './components/Toast';
+import {followServerName} from '../deviceName';
 import {errorText} from './useLoad';
 import {Palette, Type} from './theme';
 
@@ -31,6 +34,8 @@ export function SettingsScreen() {
   const [picked, setPicked] = useState<{home: string | null; away: string | null}>({home: null, away: null});
   const [picking, setPicking] = useState<'home' | 'away' | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const toast = useToast();
   const [signingOut, setSigningOut] = useState(false);
   const remote = useSyncExternalStore(
     useCallback(l => services.remotePrefs.subscribe(l), [services]),
@@ -42,7 +47,10 @@ export function SettingsScreen() {
     let live = true;
     services.api
       .me()
-      .then(m => live && (setMe(m), setMeError(null)))
+      .then(m => {
+        followServerName(services.store, m).catch(() => {});
+        if (live) (setMe(m), setMeError(null));
+      })
       .catch(e => live && setMeError(errorText(e)));
     services.api
       .qualities()
@@ -77,6 +85,8 @@ export function SettingsScreen() {
 
   if (!profile) return null;
   const user = me?.user ?? profile.user;
+  // What Reelhouse calls this TV (numbered "(2)" as a second of its model, or renamed); kept for when it's away.
+  const tvName = me?.device?.name ?? profile.deviceName;
   const where = connectionText(conn, profile.tunnel?.url);
 
   const label = (id: string | null | undefined) => (id ? qualities.find(q => q.id === id)?.label ?? id : null);
@@ -100,8 +110,19 @@ export function SettingsScreen() {
             <Text style={styles.dim}>Signed in to {profile.serverName}</Text>
           </View>
         </View>
-        <Text style={styles.line}>
-          This TV is “{profile.deviceName}” in Reelhouse (Your account → Apps and devices).
+        <FocusGroup style={styles.group}>
+          <SettingRow
+            label="This TV's name"
+            value={tvName}
+            focusKey="rename"
+            first
+            disabled={!me?.device}
+            onPress={() => setRenaming(true)}
+          />
+        </FocusGroup>
+        <Text style={styles.hint}>
+          How your phone's remote and Your account → Apps and devices name this TV. OK renames it
+          {me && !me.device ? ' (with Reelhouse 0.31.0 or later)' : ''}.
         </Text>
 
         <Section title="CONNECTION">
@@ -115,7 +136,6 @@ export function SettingsScreen() {
             <SettingRow
               label="Check the connection again"
               focusKey="check-connection"
-              first
               onPress={() => services.connection.reconnect()}
             />
           </FocusGroup>
@@ -205,6 +225,25 @@ export function SettingsScreen() {
         />
       ) : null}
 
+      {renaming && me?.device ? (
+        <RenameBox
+          name={tvName}
+          onSave={async name => {
+            const id = me.device!.id;
+            const kept = await services.api.renameDevice(id, name);
+            await services.store.update(p => ({...p, deviceName: kept}));
+            setMe(m => (m ? {...m, device: {id, name: kept}} : m));
+            setRenaming(false);
+            backTo('rename');
+            toast(`This TV is now called ${kept}`);
+          }}
+          onClose={() => {
+            setRenaming(false);
+            backTo('rename');
+          }}
+        />
+      ) : null}
+
       {confirmSignOut ? (
         <ConfirmBox
           title="Sign out?"
@@ -282,7 +321,7 @@ function SettingRow({
   );
 }
 
-/** A switch: OK turns it on or off. */
+/** A switch: OK turns it on or off. The focus lights up only its On/Off button, not the whole row with its text. */
 function SwitchRow({
   label,
   text,
@@ -314,10 +353,10 @@ function SwitchRow({
       }}
       onBlur={() => setFocused(false)}
       onPress={onPress}
-      style={[styles.row, styles.switchRow, focused && styles.rowFocused, disabled && styles.rowDisabled]}>
+      style={[styles.row, styles.switchRow, disabled && styles.rowDisabled]}>
       <View style={styles.switchText}>
-        <Text style={[styles.rowLabel, focused && styles.focusedText]}>{label}</Text>
-        <Text style={[styles.rowText, focused && styles.focusedText]}>{text}</Text>
+        <Text style={styles.rowLabel}>{label}</Text>
+        <Text style={styles.rowText}>{text}</Text>
       </View>
       <View style={[styles.pill, on && styles.pillOn, focused && styles.pillFocused]}>
         <Text style={[styles.pillText, on && styles.pillTextOn, focused && styles.pillTextFocused]}>
@@ -371,7 +410,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pillOn: {borderColor: Palette.accent, backgroundColor: 'rgba(229,160,13,0.18)'},
-  pillFocused: {borderColor: Palette.accentText},
+  pillFocused: {borderColor: Palette.text, backgroundColor: Palette.accent},
   pillText: {color: Palette.textDim, fontSize: Type.small, fontWeight: '700'},
   pillTextOn: {color: Palette.accent},
   pillTextFocused: {color: Palette.accentText},

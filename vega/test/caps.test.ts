@@ -29,6 +29,24 @@ describe('caps', () => {
     expect(decodingInfo).toHaveBeenCalledTimes(CHECKS.length);
   });
 
+  test('as the Fire TV Stick 4K Select answers with an HD TV: no Dolby or DTS, no 4K, 10-bit HEVC yes (13 December)', async () => {
+    const decodingInfo = jest.fn(async (config: object) => {
+      const c = config as {video?: {contentType: string; width: number}; audio?: {contentType: string}};
+      if (c.video) return {supported: c.video.width <= 1920};
+      // Only the bare types say yes to Dolby there, and they're not asked: they say yes whatever the TV takes.
+      return {supported: ['audio/ac3', 'audio/eac3', 'audio/mp4; codecs="dtsc"'].includes(c.audio!.contentType)};
+    });
+    const caps = await deviceCaps(decodingInfo);
+    // DTS said yes there too, but the TV couldn't take it: never claimed.
+    expect(caps.audio).toEqual(['aac', 'mp3', 'flac', 'opus']);
+    expect(caps.video).toEqual(['h264', 'hevc', 'hevc10', 'av1', 'vp9']);
+  });
+
+  test('10-bit HEVC is asked at 1080p; 4K files are asked about at their own size', () => {
+    const hevc10 = CHECKS.find(c => c.name === 'hevc10')!;
+    expect(hevc10.video).toMatchObject({width: 1920, height: 1080});
+  });
+
   test("a file's picture at its own size, or nothing to ask", () => {
     expect(pictureConfig('hevc', 3840, 2160)).toMatchObject({type: 'file', video: {width: 3840, height: 2160}});
     expect(pictureConfig('mpeg2video', 720, 576)).toBeNull();

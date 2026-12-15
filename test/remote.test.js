@@ -179,6 +179,8 @@ beforeEach(async () => {
   await new Promise((r) => setTimeout(r, 30));
   clearRemote();
   clearStreams();
+  // Each test signs its own apps in, under names an earlier test's apps would otherwise have taken ("Pixel (2)").
+  run('DELETE FROM sessions');
 });
 
 after(async () => {
@@ -225,6 +227,20 @@ test('a phone at home lists its owner’s devices at home, each once, but not it
   assert.equal(list[0].state, null, 'not playing anything');
   // The TV sees the phone (switched on there), not itself.
   assert.deepEqual((await targets(tv)).map((t) => t.name).sort(), ['Kodi', 'Pixel']);
+});
+
+test('two TVs of the same model are told apart on the phone, and a rename shows there at once', async () => {
+  const phone = await signIn('dave', 'Pixel');
+  const first = await signIn('dave', 'Amazon AFTCA002');
+  const second = await signIn('dave', 'Amazon AFTCA002');
+  await listen(first, 'target=tv&form=firetv');
+  await listen(second, 'target=tv&form=firetv');
+  const heard = await listen(phone, 'controller=1');
+  assert.deepEqual((await targets(phone)).map((t) => t.name).sort(), ['Amazon AFTCA002', 'Amazon AFTCA002 (2)']);
+  const renamed = await call('PATCH', `/api/me/devices/${sessionOf(second)}`, { token: phone, body: { name: 'Bedroom' } });
+  assert.equal(renamed.status, 200);
+  await heard.next('remote-targets');
+  assert.deepEqual((await targets(phone)).map((t) => t.name).sort(), ['Amazon AFTCA002', 'Bedroom']);
 });
 
 test('a device can say it’s a tablet or a Fire TV, for its icon; anything else is left out', async () => {

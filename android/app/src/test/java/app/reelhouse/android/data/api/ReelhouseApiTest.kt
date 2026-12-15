@@ -152,4 +152,18 @@ class ReelhouseApiTest {
         val e = assertThrows(ApiException::class.java) { kotlinx.coroutines.runBlocking { api().addRequest(949) } }
         assertEquals("sam has already asked for it", e.message)
     }
+
+    @Test
+    fun `renaming this app patches its sign-in, and another app's name comes back as Reelhouse's reason`() = runTest {
+        server.enqueue(json(200, """{"name":"Living room"}"""))
+        assertEquals("Living room", api().renameDevice("ab/c", "Living room"))
+        val req = server.takeRequest()
+        assertEquals("PATCH", req.method)
+        assertEquals("/api/me/devices/ab%2Fc", req.url.encodedPath)
+        assertEquals("""{"name":"Living room"}""", req.body?.utf8())
+        assertEquals("Bearer tok", req.headers["Authorization"])
+        server.enqueue(json(409, """{"error":"Another of your apps is already called that"}"""))
+        val e = assertThrows(ApiException::class.java) { kotlinx.coroutines.runBlocking { api().renameDevice("abc", "Pixel 8") } }
+        assertEquals("Another of your apps is already called that", e.message)
+    }
 }

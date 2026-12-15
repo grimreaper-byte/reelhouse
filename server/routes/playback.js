@@ -313,7 +313,8 @@ router.get('/subtitles/:id/:file', async (req, res) => {
   try {
     const file = await subtitleVtt(row, key);
     res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
+    // A subtitle file next to the video can be corrected, or another can take its number: ask each time (a 304 then).
+    res.setHeader('Cache-Control', key.startsWith('x') ? 'private, no-cache' : 'private, max-age=3600');
     res.sendFile(file, { cacheControl: false, dotfiles: 'allow' });
   } catch (err) {
     res.status(err.status || 500).send(err.message);

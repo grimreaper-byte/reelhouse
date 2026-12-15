@@ -137,10 +137,28 @@ export interface PlayerState {
   qualityLabel: string | null;
   /** Done: the player leaves (the end with nothing next, Up next cancelled, Skip credits on the last episode). */
   finished: boolean;
+  /**
+   * Paused long enough that the player was let go (REST_AFTER_MS), or the app came back from the background paused:
+   * no picture, the film's art instead; Play makes a player again and carries on from the same second.
+   */
+  resting: boolean;
 }
 
 export const REPORT_EVERY_MS = 10_000;
 export const TICK_MS = 250;
+/**
+ * A file played as it is that hasn't started by then is converted. Vega's player can hang at the start with no error
+ * at all: on the Fire TV Stick 4K Select (13 December 2026) Dolby sound goes out as it is (passthrough), and with a TV
+ * that takes only plain sound the player's parts don't join up, so it waits for ever.
+ */
+export const DIRECT_START_MS = 15_000;
+/**
+ * Paused this long with no key pressed, the player is let go. Vega counts an app with a player, paused or not, as
+ * watching, and keeps the screensaver away (the Fire TV Stick 4K Select, 13 December 2026: paused 7 minutes, the
+ * stick's "still watching" list held Reelhouse, and the screensaver came the moment the player went). Amazon's test
+ * pauses a film, waits for the screensaver, and expects Back to find it still paused.
+ */
+export const REST_AFTER_MS = 60_000;
 export const UP_NEXT_SECONDS = 10;
 export const MAX_RETRIES = 3;
 export const RECONNECT_WAITS_MS = [2_000, 4_000, 8_000, 12_000];
@@ -183,6 +201,7 @@ const INITIAL: PlayerState = {
   note: null,
   qualityLabel: null,
   finished: false,
+  resting: false,
 };
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -222,11 +241,19 @@ export class PlayerController {
   private pictureExpected = false;
   private pictureShown = false;
   private watch = new PictureWatch(3);
+  /** Quarter seconds a file played as it is has spent starting; null once it plays (or when converted). */
+  private startTicks: number | null = null;
   private readonly stall = new StallWatch(STALL_SPINNER_MS / TICK_MS, STALL_MS / TICK_MS);
   /** In the reconnect loop: the stall watch waits for it. */
   private recovering = false;
   private closed = false;
   private suspendedAt: number | null = null;
+  /** Paused when the app went to the background (or resting): back paused, not playing. */
+  private pausedAway = false;
+  /** Where the film is while it rests with no player (REST_AFTER_MS); null when it has one. */
+  private restingAt: number | null = null;
+  /** Quarter seconds paused with no key pressed. */
+  private idleTicks = 0;
   /**
    * Where the film is while no player has it (the background, and starting again after it, until the new source is
    * set): the new player's own time is 0 until then, and a stop or Try again in that moment must not take that.
@@ -244,6 +271,7 @@ export class PlayerController {
 
   constructor(private readonly deps: PlayerDeps, itemId: number, private readonly startAt: number) {
     this.itemId = itemId;
+    this.openedAt = startAt; // where it starts, should the app go to the background before it opens
     this.handlers = [
       ['loadedmetadata', () => this.onMetadata()],
       ['playing', () => this.onPlaying()],
@@ -309,9 +337,12 @@ export class PlayerController {
   }
 
   private async makeMedia(): Promise<boolean> {
+    const gen = this.generation;
     try {
       const media = await this.deps.createMedia();
-      if (this.closed) {
+      // Closed, or the app went to the background while it was made: let go (foreground() makes another). Vega ends
+      // an app that plays in the background (seen on a real stick, Home pressed as a film started, 13 December).
+      if (this.closed || this.suspendedAt != null || gen !== this.generation) {
         await this.deps.releaseMedia(media);
         return false;
       }
@@ -369,13 +400,20 @@ export class PlayerController {
     this.tickTimer = this.reportTimer = this.countdownTimer = this.noteTimer = null;
   }
 
-  /** The app went into the background: paused there, and the player released, as Amazon asks. */
+  /**
+   * The app went into the background: paused there, and the player released, as Amazon asks. Also while the player is
+   * still being made (Home just after Play): the start in progress is dropped, and it starts once the app is back.
+   */
   async background(): Promise<void> {
-    if (this.closed || this.suspendedAt != null || !this.media) return;
-    // Where it was; still starting, where it was going to start.
-    this.suspendedAt = this.pendingSeek ?? (this.info ? this.filmPosition() : this.openedAt);
-    this.heldAt = this.suspendedAt;
+    if (this.closed || this.suspendedAt != null) return;
     const started = this.info != null && !this.state.loading;
+    // Paused (or resting) as it went, say for the screensaver: it comes back paused, as Amazon's test expects.
+    this.pausedAway =
+      this.restingAt != null || (started && this.media != null && this.media.paused && !this.media.ended);
+    // Where it was; still starting, where it was going to start.
+    this.suspendedAt = this.restingAt ?? this.pendingSeek ?? (this.info ? this.filmPosition() : this.openedAt);
+    this.heldAt = this.suspendedAt;
+    this.restingAt = null;
     this.generation++; // a start in progress is dropped
     if (started && !this.endedReported) this.report('paused');
     await this.dropMedia();
@@ -390,10 +428,43 @@ export class PlayerController {
     const at = this.suspendedAt;
     if (this.closed || at == null) return;
     this.suspendedAt = null;
+    if (this.pausedAway) {
+      // Paused when it went: still paused, and no player until Play (it would keep the screensaver away again).
+      this.pausedAway = false;
+      this.rest(at);
+      return;
+    }
     if (!(await this.makeMedia())) return;
     if (this.state.finished || (this.state.upNext != null && !this.state.upNextFromCredits)) return;
     if (this.state.item) await this.play(at);
     else await this.open(this.itemId, at);
+  }
+
+  /**
+   * Paused with no player: let go of the one there is (REST_AFTER_MS), so the TV can show its screensaver. The film
+   * stays where it was; Play (togglePlay, a phone's resume) makes a player again and carries on from there.
+   */
+  private rest(at: number): void {
+    this.restingAt = at;
+    this.heldAt = at;
+    this.idleTicks = 0;
+    this.generation++; // nothing in progress carries on
+    this.dropMedia().catch(() => {});
+    this.set({playing: false, buffering: false, loading: false, resting: true, position: Math.floor(at)});
+  }
+
+  /** A player again after resting; false if it couldn't be made (the error shows). */
+  private async wake(): Promise<boolean> {
+    if (this.restingAt == null) return this.media != null;
+    this.restingAt = null;
+    this.idleTicks = 0;
+    this.set({resting: false});
+    return this.makeMedia();
+  }
+
+  /** A key was pressed on the player's screen: someone is there, so a paused player isn't let go yet. */
+  activity(): void {
+    this.idleTicks = 0;
   }
 
   /** Opens an item (the first, or the next or previous episode) from a position (seconds). */
@@ -405,6 +476,7 @@ export class PlayerController {
     const sameItem = id === this.itemId && this.info != null;
     this.itemId = id;
     this.openedAt = at;
+    this.pausedAway = false;
     // Opened while the app is away: it starts from here once it's back.
     if (this.suspendedAt != null) this.suspendedAt = at;
     this.heldAt = this.suspendedAt != null ? at : null;
@@ -437,6 +509,8 @@ export class PlayerController {
    * the error is shown unless [quiet] (the caller tries again).
    */
   private async play(at: number, quiet = false): Promise<boolean> {
+    // Resting (no player): one is made first (Play, another episode, a different sound track).
+    if (this.restingAt != null && !(await this.wake())) return false;
     const media = this.media;
     if (!media) return false;
     const gen = ++this.generation;
@@ -497,6 +571,7 @@ export class PlayerController {
     this.pictureExpected = res.mode !== 'hls' && res.video != null;
     this.pictureShown = false;
     this.watch = new PictureWatch(3);
+    this.startTicks = res.mode !== 'hls' ? 0 : null;
     try {
       media.pause();
     } catch {
@@ -642,6 +717,7 @@ export class PlayerController {
   private convertInstead(at: number, why: 'play' | 'picture' | 'seek'): void {
     this.forced = true;
     this.pictureExpected = false;
+    this.startTicks = null;
     this.seekCheck = null;
     const cant = {
       play: 'play the file as it is',
@@ -657,6 +733,8 @@ export class PlayerController {
   private tick(): void {
     const media = this.media;
     if (!media || !this.info || this.closed) return;
+    if (this.watchStart()) return;
+    if (this.restWhenIdle(media)) return;
     const t = this.filmPosition();
     const cues = cuesAt(this.allCues, t);
     const same = cues.length === this.state.cues.length && cues.every((c, i) => c === this.state.cues[i]);
@@ -670,6 +748,42 @@ export class PlayerController {
     this.watchPicture(media);
     this.checkSeek(media);
     this.checkSegment(t);
+  }
+
+  /** Paused with nothing pressed for [REST_AFTER_MS]: the player is let go (true when it was). */
+  private restWhenIdle(media: MediaElement): boolean {
+    const still =
+      media.paused &&
+      !media.ended &&
+      !this.state.loading &&
+      this.state.error == null &&
+      !this.recovering &&
+      this.state.upNext == null && // its countdown counts on the player
+      !this.state.finished;
+    if (!still) {
+      this.idleTicks = 0;
+      return false;
+    }
+    if (++this.idleTicks * TICK_MS < REST_AFTER_MS) return false;
+    const at = this.filmPosition();
+    this.log(`paused ${REST_AFTER_MS / 1000} s with nothing pressed: player let go at ${Math.round(at)} s (the screensaver can come)`);
+    this.rest(at);
+    return true;
+  }
+
+  /** A file played as it is that hasn't started in [DIRECT_START_MS]: converted (true when it was). */
+  private watchStart(): boolean {
+    if (this.startTicks == null) return false;
+    if (!this.state.loading) {
+      this.startTicks = null;
+      return false;
+    }
+    if (this.recovering || this.state.error != null) return false;
+    if (++this.startTicks * TICK_MS < DIRECT_START_MS) return false;
+    this.startTicks = null;
+    this.log(`item ${this.itemId} played as it is hasn't started after ${DIRECT_START_MS / 1000} s -> convert`);
+    this.convertInstead(this.filmPosition(), 'play');
+    return true;
   }
 
   /** A jump that hasn't got there after 3 s of playing, the player's time still far from it: converted from there. */
@@ -756,10 +870,20 @@ export class PlayerController {
   // ---------- controls ----------
 
   togglePlay(): void {
+    this.idleTicks = 0;
+    if (this.restingAt != null && this.info) {
+      this.play(this.restingAt).catch(() => {});
+      return;
+    }
     const m = this.media;
     if (!m || !this.info) return;
     if (m.paused) m.play();
     else m.pause();
+  }
+
+  /** Paused, or resting with no player. */
+  private isPaused(): boolean {
+    return this.restingAt != null || (this.media?.paused ?? false);
   }
 
   /** Paused if it's playing (the TV's screen unplugged). */
@@ -769,7 +893,7 @@ export class PlayerController {
 
   /** Winds on or back (seconds), staying inside the film. */
   seekBy(seconds: number): void {
-    if (!this.media || !this.info) return;
+    if ((!this.media && this.restingAt == null) || !this.info) return;
     const d = this.duration();
     const to = Math.max(0, this.filmPosition() + seconds);
     this.seekTo(d != null ? Math.min(to, d - 1) : to);
@@ -777,9 +901,14 @@ export class PlayerController {
 
   /** To a point of the film (seconds). */
   seekTo(t: number): void {
-    this.seekFilm(t);
+    if (this.restingAt != null) {
+      // Resting: only the place moves; Play carries on from there.
+      this.restingAt = this.heldAt = t;
+    } else {
+      this.seekFilm(t);
+    }
     this.set({position: Math.floor(t)});
-    if (this.info) this.report(this.media?.paused ? 'paused' : 'playing');
+    if (this.info) this.report(this.isPaused() ? 'paused' : 'playing');
   }
 
   get chapters() {
@@ -1081,7 +1210,8 @@ export class PlayerController {
         now = 'paused';
         break;
       case 'resume':
-        m?.play();
+        if (this.restingAt != null) this.togglePlay();
+        else m?.play();
         now = 'playing';
         break;
       case 'seek':
@@ -1144,7 +1274,7 @@ export class PlayerController {
   /** Reported at once after a phone's command, unless it's still starting (its position isn't known yet). */
   private reportForPhone(now: PlayState | null): void {
     if (!this.info || this.state.loading) return;
-    this.report(now ?? (this.media?.paused ? 'paused' : 'playing'));
+    this.report(now ?? (this.isPaused() ? 'paused' : 'playing'));
   }
 
   /**

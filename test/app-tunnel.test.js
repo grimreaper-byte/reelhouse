@@ -142,11 +142,11 @@ test('with the app tunnel on, each pairing carries its own tunnel key, tied to t
   assert.ok(peer.pending_until > Date.now(), 'pending until the code is used');
   assert.equal(get('SELECT COUNT(*) AS n FROM tunnel_peers WHERE public_key = ?', tunnel.publicKey).n, 0, 'the server key is not a device key');
 
-  const paired = await call('POST', '/api/auth/pair', { body: { code: data.code, device: 'Pixel 8' } });
+  const paired = await call('POST', '/api/auth/pair', { body: { code: data.code, device: 'Pixel 9' } });
   // The answer repeats the tunnel settings, without the private key.
   assert.deepEqual(paired.data.tunnel, { endpoint: tunnel.endpoint, publicKey: tunnel.publicKey, presharedKey: tunnel.presharedKey, address: tunnel.address, url: tunnel.url });
   assert.equal(get('SELECT pending_until FROM tunnel_peers WHERE id = ?', peer.id).pending_until, null);
-  assert.equal(get('SELECT name FROM tunnel_peers WHERE id = ?', peer.id).name, 'Pixel 8');
+  assert.equal(get('SELECT name FROM tunnel_peers WHERE id = ?', peer.id).name, 'Pixel 9');
   const device = (await call('GET', '/api/me/devices', { token: kid })).data.devices.find((d) => d.tunnel);
   assert.ok(device);
 

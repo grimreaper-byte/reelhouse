@@ -183,7 +183,7 @@ private fun SignedIn() {
                 }
                 else -> {
                     val player = c.remoteReceiver.player.takeIf { top is PlayerKey || top is LiveKey }
-                    c.remoteReceiver.done(cmd, if (player == null) "Nothing is playing on ${c.deviceName}" else player(cmd))
+                    c.remoteReceiver.done(cmd, if (player == null) "Nothing is playing on ${c.store.profile.value?.deviceName ?: c.deviceName}" else player(cmd))
                 }
             }
         }

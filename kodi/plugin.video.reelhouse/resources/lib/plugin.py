@@ -299,9 +299,11 @@ def start_channel(uuid):
     item = xbmcgui.ListItem(channel.get('name') or '', path=url)
     item.setMimeType('application/vnd.apple.mpegurl')
     item.setContentLookup(False)
-    if not info.get('radio') and xbmc.getCondVisibility('System.AddonIsEnabled({})'.format(TIMESHIFT_PLAYER)):
+    pause = not info.get('radio') and utils.pauses_live_tv()
+    if pause:
         # Kodi's own reading of a live stream can't pause it. InputStream FFmpeg Direct reads it the same way, keeping
-        # what's played in a buffer on this device (its timeshift mode), so it can pause and go back.
+        # what's played in a buffer on this device (its timeshift mode), so it can pause and go back; unless this
+        # device's "Pause live TV" is off.
         for key, value in TIMESHIFT_PROPERTIES:
             item.setProperty(key, value)
     title = ' · '.join(p for p in (channel.get('name'), now.get('title')) if p)
@@ -317,6 +319,7 @@ def start_channel(uuid):
     home.setProperty(utils.LIVE_PROPERTY, json.dumps({
         'playId': info['playId'], 'channel': channel.get('name'), 'uuid': uuid, 'logo': logo,
         'radio': bool(info.get('radio')), 'now': guide_entry(info.get('now')), 'next': guide_entry(info.get('next')),
+        'pause': pause,  # it plays through FFmpeg Direct (the phone remote offers Pause)
     }))
     return item
 

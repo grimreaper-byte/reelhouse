@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.first
 import app.reelhouse.android.data.model.AppRelease
 import app.reelhouse.android.data.model.Defaults
 import app.reelhouse.android.data.model.LiveTvAccess
+import app.reelhouse.android.data.model.OwnDevice
 import app.reelhouse.android.data.model.RequestsAccess
 import app.reelhouse.android.data.model.ServerInfo
 import java.util.concurrent.atomic.AtomicInteger
@@ -75,6 +76,9 @@ class ConnectionManager(
     /** Live TV and Radio for this account (shown in the sidebar), read on each connect and when the server says. */
     private val _liveTv = MutableStateFlow(LiveTvAccess())
     val liveTv: StateFlow<LiveTvAccess> = _liveTv.asStateFlow()
+    private val _device = MutableStateFlow<OwnDevice?>(null)
+    /** This app's sign-in as Reelhouse lists it, for renaming it (null until /api/me answers, or before Reelhouse 0.31.0). */
+    val device: StateFlow<OwnDevice?> = _device.asStateFlow()
 
     /** Requested films (the sidebar's Requests and its count), read on each connect and kept up by live updates. */
     private val _requests = MutableStateFlow(RequestsAccess())
@@ -101,6 +105,7 @@ class ConnectionManager(
                         _appRelease.value = null
                         _liveTv.value = LiveTvAccess()
                         _requests.value = RequestsAccess()
+                        _device.value = null
                         _state.value = State(Phase.SignedOut)
                     }
                 } else {
@@ -174,7 +179,14 @@ class ConnectionManager(
             _liveTv.value = it.liveTv
             _requests.value = it.requests
             store.updateUser(it.user)
+            it.device?.let(::deviceRenamed)
         }
+    }
+
+    /** What Reelhouse calls this app now (from /api/me, or renamed in Settings): kept for Settings and remote answers. */
+    fun deviceRenamed(device: OwnDevice) {
+        _device.value = device
+        store.updateDeviceName(device.name)
     }
 
     /** The number of requests changed (a live update). */

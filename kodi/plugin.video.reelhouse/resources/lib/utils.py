@@ -14,8 +14,10 @@ HOME = 10000
 PLAYING_PROPERTY = 'reelhouse.playing'
 LIVE_PROPERTY = 'reelhouse.live'        # the live TV session playing (its id), for heartbeats and channel changes
 CHANNELS_PROPERTY = 'reelhouse.channels'  # the guide's channels in order, for the live player controls' changes
-# Kodi's official add-on that can pause a live stream (plugin.start_channel uses it when it's installed).
+# Kodi's official add-on that can pause a live stream: plugin.start_channel uses it when it's there and this device's
+# "Pause live TV" switch (the add-on's setting LIVE_PAUSE_SETTING) is on.
 TIMESHIFT_PLAYER = 'inputstream.ffmpegdirect'
+LIVE_PAUSE_SETTING = 'live_pause'
 CHANGED_PROPERTY = 'reelhouse.changed'  # bumped when Reelhouse announces changes; the Reelhouse screens re-read
 # Set by the Reelhouse screens when they start something while something else plays behind them (when it was asked):
 # the service shows it full screen once its picture starts (Kodi only does that itself when nothing was playing).
@@ -58,6 +60,18 @@ def set_setting(key, value):
 
 def setting_bool(key):
     return setting(key).lower() == 'true'
+
+
+def live_pause_wanted():
+    """This device's "Pause live TV" switch: on unless switched off (a settings file from before it has none)."""
+    return setting(LIVE_PAUSE_SETTING).lower() != 'false'
+
+
+def pauses_live_tv():
+    """Whether a channel started now plays through InputStream FFmpeg Direct, so it can pause: the switch is on and
+    FFmpeg Direct is installed and enabled. Off, Kodi's own player plays it (no pause): for a device where FFmpeg
+    Direct's start hangs (a LibreELEC box, 13 December 2026: a spinner for ever, the stream never asked for)."""
+    return live_pause_wanted() and xbmc.getCondVisibility('System.AddonIsEnabled({})'.format(TIMESHIFT_PLAYER))
 
 
 def setting_int(key, default=0):

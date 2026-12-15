@@ -225,9 +225,9 @@ def controls_now(player):
     current_audio = (st.get('currentaudiostream') or {}).get('index')
     current_sub = (st.get('currentsubtitle') or {}).get('index') if st.get('subtitleenabled') else None
     live = player.live or {}
-    # A channel pauses only with InputStream FFmpeg Direct (plugin.start_channel uses it when it's there); radio never.
-    can_pause = bool(player.current) or (not live.get('radio')
-                                         and xbmc.getCondVisibility('System.AddonIsEnabled({})'.format(utils.TIMESHIFT_PLAYER)))
+    # A channel pauses only when it plays through InputStream FFmpeg Direct (plugin.start_channel says whether it does:
+    # "pause"; from an add-on before that, whether it would now); radio never.
+    can_pause = bool(player.current) or bool(live.get('pause', not live.get('radio') and utils.pauses_live_tv()))
     return {
         'audio': [{'id': str(s['index']), 'label': audio_label(s)} for s in audio],
         'audioId': str(current_audio) if current_audio is not None and current_audio >= 0 else None,

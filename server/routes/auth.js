@@ -5,7 +5,9 @@ import {
   hashPassword, verifyPassword, validatePassword, validateUsername, createSession, destroySession,
   destroyOtherSessions, setSessionCookie, clearSessionCookie, requireUser, requireAdmin, userCount, loadUser, clientIp,
   isPrivateIp, ipInCidr, viaUntrustedProxy, loginBlocked, recordLoginFailure, clearLoginFailures, listDevices, removeDevice,
+  renameDevice, RenameError,
 } from '../auth.js';
+import { renamedSession } from '../remote.js';
 import { appDefaults, getSetting, serverId } from '../settings.js';
 import { appInfo } from '../android.js';
 import { VERSION } from '../version.js';
@@ -132,6 +134,19 @@ router.get('/me/devices', requireUser, async (req, res) => {
   res.json({ devices });
 });
 
+// Renames an app's sign-in: { name } → { name } as kept. Each of a person's apps keeps a name of its own (409).
+router.patch('/me/devices/:id', requireUser, (req, res) => {
+  try {
+    const name = renameDevice(req.user.id, req.params.id, req.body?.name);
+    renamedSession(req.params.id, name);
+    log.info(`User "${req.user.username}" renamed an app to "${name}"`);
+    res.json({ name });
+  } catch (err) {
+    if (err instanceof RenameError) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+});
+
 router.delete('/me/devices/:id', requireUser, (req, res) => {
   if (!removeDevice(req.user.id, req.params.id)) return res.status(404).json({ error: 'No such device' });
   cleanupPeers(); // its app tunnel key goes with it
@@ -231,6 +246,9 @@ router.get('/me', requireUser, async (req, res) => {
   const [app, liveTv] = await Promise.all([appInfo(), liveTvFor(req.user)]);
   res.json({
     user: req.user,
+    // This app's own sign-in, as Your account → Apps and devices lists it (its name may have been numbered or
+    // changed there); null in a browser.
+    device: req.device ? { id: req.sessionId, name: req.device } : null,
     network: networkInfo(req),
     defaults: appDefaults(),
     // Live TV for this account: { available, canRecord } (Settings → Live TV and the account's switches).

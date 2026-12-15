@@ -80,8 +80,10 @@ class App(object):
         return (self.me or {}).get('liveTv') or {}
 
     def timeshift_wanted(self):
-        """Live TV here, InputStream FFmpeg Direct (pausing it) not, and not offered before."""
-        return bool(self.live_tv().get('available')) and not utils.setting_bool(TIMESHIFT_ASKED) and \
+        """Live TV here, InputStream FFmpeg Direct (pausing it) not, not offered before, and pausing live TV not
+        switched off on this device."""
+        return bool(self.live_tv().get('available')) and utils.live_pause_wanted() and \
+            not utils.setting_bool(TIMESHIFT_ASKED) and \
             not xbmc.getCondVisibility('System.HasAddon({})'.format(utils.TIMESHIFT_PLAYER))
 
     @staticmethod

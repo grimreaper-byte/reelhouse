@@ -86,6 +86,12 @@ class ServerStore(private val file: File, private val box: SecretBox) {
         if (_profile.value?.let { it.user != user } == true) update { it.copy(user = user) }
     }
 
+    /** The name Reelhouse has for this app (numbered "(2)" as a second of its model, or renamed), when it differs. */
+    @Synchronized
+    fun updateDeviceName(name: String) {
+        if (_profile.value?.let { it.deviceName != name } == true) update { it.copy(deviceName = name) }
+    }
+
     @Synchronized
     fun clear() {
         file.delete()
