@@ -11,6 +11,9 @@ export const CONTAINERS = ['mp4', 'mkv', 'webm', 'ts'];
 /** Sound every Vega device decodes (Amazon's media-player requirements). */
 const ALWAYS_AUDIO = ['aac', 'mp3', 'flac', 'opus'];
 
+/** Pictures the server can copy into its segments that this player takes there (AV1 and VP9 don't go in MPEG-TS). */
+const COPIED = ['h264', 'hevc', 'hevc10'];
+
 /** A codec in the server's names and how decodingInfo is asked about it. */
 interface Check {
   name: string;
@@ -47,8 +50,10 @@ export function capsFrom(supported: ReadonlySet<string>): Caps {
     audio,
     // URL mode lists no sound tracks to switch between: another than the file's default comes converted.
     audioTracks: false,
-    // H.264 copied into the server's segments (the sound or the file converted around it) plays like any HLS.
-    copyVideo: ['h264'],
+    // Pictures copied into the server's segments (the sound or the file converted around them) play like any HLS:
+    // H.264, and HEVC where the TV decodes it. Without HEVC here the server would convert the whole picture of every
+    // HEVC film with Dolby or DTS sound, or started from a point (an MKV; see NO_JUMPS in PlayerController.ts).
+    copyVideo: video.filter(v => COPIED.includes(v)),
     mse: false,
     nativeHls: true,
   };

@@ -479,6 +479,8 @@ export interface PlaybackInfo {
   url: string;
   sessionId?: string | null;
   reasons?: string[];
+  /** A stream whose picture is the file's own, copied (only the sound or the file around it is converted). */
+  videoCopy?: boolean;
   quality?: string;
   /** The qualities worth offering for this file (empty from older servers). */
   qualities?: string[];

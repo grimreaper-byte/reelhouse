@@ -9,6 +9,7 @@ import {
   codecName,
   DEFAULT_QUALITIES,
   errorAtTheEnd,
+  JumpWatch,
   MEDIA_ERR_ABORTED,
   MEDIA_ERR_DECODE,
   MEDIA_ERR_NETWORK,
@@ -273,5 +274,38 @@ describe('words', () => {
   test('how it plays', () => {
     expect(playbackSummary({playId: 'p', mode: 'direct', url: '/x'}, 'Original')).toBe('Direct play · Original');
     expect(playbackSummary({playId: 'p', mode: 'hls', url: '/x', reasons: ['sound']}, null)).toBe('Converting (sound)');
+  });
+});
+
+describe('the place after a jump', () => {
+  test('the one asked for until the clock runs on near it', () => {
+    const w = new JumpWatch(12);
+    expect(w.position(94)).toBe(94); // no jump: the clock
+    w.jump(10);
+    for (const clock of [10, 94.5, 94.5, 94.5, 10.03]) {
+      w.look(clock);
+      expect(w.position(clock)).toBe(10);
+    }
+    w.look(10.28);
+    expect(w.position(10.28)).toBe(10.28);
+    expect(w.position(60)).toBe(60); // over
+  });
+
+  test('a clock that runs on somewhere else for a while is believed', () => {
+    const w = new JumpWatch(12);
+    w.jump(600);
+    for (let i = 0; i < 12; i++) w.look(i * 0.25); // the first look is a hop back, then 11 steps
+    expect(w.position(2.75)).toBe(600);
+    w.look(3);
+    expect(w.position(3)).toBe(3);
+  });
+
+  test('paused: the place asked for', () => {
+    const w = new JumpWatch(12);
+    w.jump(300);
+    for (let i = 0; i < 100; i++) w.look(120);
+    expect(w.position(120)).toBe(300);
+    w.clear();
+    expect(w.position(120)).toBe(120);
   });
 });

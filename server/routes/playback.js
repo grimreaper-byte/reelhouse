@@ -284,14 +284,17 @@ router.get('/hls/:sid/:segment', async (req, res) => {
   const session = getSession(req.params.sid);
   const m = /^(\d+)\.ts$/.exec(req.params.segment);
   if (!session || !m) return res.status(404).end();
+  // A player that jumps drops the segments it was waiting for.
+  let gone = false;
+  res.on('close', () => { gone = true; });
   try {
-    const file = await session.getSegment(Number(m[1]));
+    const file = await session.getSegment(Number(m[1]), { gone: () => gone });
     res.setHeader('Content-Type', 'video/mp2t');
     res.sendFile(file, { cacheControl: false, dotfiles: 'allow' }, (err) => {
       if (err && !res.headersSent) res.status(404).end();
     });
   } catch (err) {
-    if (!res.headersSent) res.status(err.status || 500).send(err.message);
+    if (!gone && !res.headersSent) res.status(err.status || 500).send(err.message);
   }
 });
 

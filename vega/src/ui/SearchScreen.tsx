@@ -3,7 +3,7 @@
 // titles with that name in their cast or crew. Down from the box goes to the results.
 
 import React, {useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, ScrollView, StyleSheet, TextInput, View} from 'react-native';
+import {ActivityIndicator, ScrollView, StyleSheet, View} from 'react-native';
 import {Item, SearchResults} from '../api/types';
 import {useFocusKey} from '../focus/screenFocus';
 import {useNav} from '../nav/Nav';
@@ -11,6 +11,7 @@ import {useServices} from '../services';
 import {LandscapeCard, PosterCard} from './components/Cards';
 import {CardRow, CenteredMessage, EDGE} from './components/Common';
 import {Icon} from './components/Icon';
+import {TypeBox} from './components/TypeBox';
 import {Palette, Type} from './theme';
 import {errorText} from './useLoad';
 import {nothingFound} from './format';
@@ -80,28 +81,25 @@ export function SearchScreen() {
 }
 
 function SearchBox({value, onChange}: {value: string; onChange: (s: string) => void}) {
-  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState(false);
   const key = useFocusKey('search-box', true);
   return (
-    <View style={[styles.box, focused && styles.boxFocused]}>
-      <Icon name="search" size={22} color={focused ? Palette.accent : Palette.textDim} />
-      <TextInput
-        ref={key.ref}
+    <View style={[styles.box, active && styles.boxFocused]}>
+      <Icon name="search" size={22} color={active ? Palette.accent : Palette.textDim} />
+      <TypeBox
+        label="Search"
+        boxRef={key.ref}
         hasTVPreferredFocus={key.preferred}
+        onFocus={key.onFocus}
+        onActive={setActive}
         value={value}
         onChangeText={onChange}
         placeholder="Search movies, shows, people"
-        placeholderTextColor={Palette.textFaint}
-        selectionColor={Palette.accent}
         returnKeyType="search"
         autoCorrect={false}
         autoCapitalize="none"
-        onFocus={() => {
-          setFocused(true);
-          key.onFocus();
-        }}
-        onBlur={() => setFocused(false)}
-        style={styles.input}
+        boxStyle={styles.input}
+        textStyle={styles.inputText}
       />
     </View>
   );
@@ -154,14 +152,8 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.elevated,
   },
   boxFocused: {borderColor: Palette.accent, backgroundColor: Palette.elevated2},
-  input: {
-    flex: 1,
-    color: Palette.text,
-    fontSize: Type.body + 2,
-    marginLeft: 10,
-    paddingVertical: 0,
-    textAlignVertical: 'center',
-  },
+  input: {flex: 1, alignSelf: 'stretch', justifyContent: 'center', marginLeft: 10},
+  inputText: {fontSize: Type.body + 2},
   center: {flex: 1, alignItems: 'center', justifyContent: 'center'},
   results: {paddingBottom: 32},
 });

@@ -138,6 +138,7 @@ class HlsSession {
     this.procStart = -1;
     this.procError = null;
     this.produced = new Set();
+    this.passed = new Set(); // made by the run going on now and tidied away since (cleanupBehind)
     this.lastRequested = 0;
     this.lastActive = Date.now();
     this.createdAt = Date.now();
@@ -235,7 +236,15 @@ class HlsSession {
     return i - 1;
   }
 
-  async getSegment(n) {
+  /** The last segment the run going on now has made in a row from its start, the ones tidied away since included. */
+  frontier() {
+    let i = this.procStart;
+    while (i < this.segmentCount && (this.passed.has(i) || this.has(i))) i++;
+    return i - 1;
+  }
+
+  /** Segment n's file, once it's made. [gone]: whether the player has stopped waiting for it (it jumped elsewhere). */
+  async getSegment(n, { gone = () => false } = {}) {
     if (this.destroyed) throw Object.assign(new Error('Session ended'), { status: 404 });
     if (!Number.isInteger(n) || n < 0 || n >= this.segmentCount) throw Object.assign(new Error('No such segment'), { status: 404 });
     this.touch();
@@ -251,10 +260,10 @@ class HlsSession {
       return this.evened(this.segmentPath(n));
     }
 
-    // Will the running encoder reach n soon? Otherwise restart it at n (a seek).
-    const frontier = this.proc ? this.readyThrough(this.procStart) : -1;
-    if (!this.proc || n < this.procStart || n > frontier + 3) this.start(n);
-    return this.evened(await this.waitFor(n));
+    // Will the running encoder reach n soon? Otherwise restart it at n (a seek). One it has made already and that's
+    // been tidied away won't come again: back to where it started, say, after watching on from there.
+    if (!this.proc || n < this.procStart || this.passed.has(n) || n > this.frontier() + 3) this.start(n);
+    return this.evened(await this.waitFor(n, gone));
   }
 
   /** A finished segment file, its video frame times evened out first (once). Served as it is if that fails. */
@@ -274,12 +283,14 @@ class HlsSession {
     return file;
   }
 
-  waitFor(n) {
+  waitFor(n, gone) {
     return new Promise((resolve, reject) => {
       const started = Date.now();
       let restarted = false;
       const tick = () => {
         if (this.destroyed) return reject(Object.assign(new Error('Session ended'), { status: 404 }));
+        // Nobody is waiting: it mustn't start the encoder here again, away from where the player is now.
+        if (gone()) return reject(Object.assign(new Error('No longer wanted'), { status: 499 }));
         if (this.has(n)) return resolve(this.segmentPath(n));
         if (!this.proc) {
           if (this.procError) return reject(new Error(this.procError));
@@ -305,6 +316,7 @@ class HlsSession {
       return;
     }
     this.run++;
+    this.passed.clear();
     const run = this.run;
     const args = buildArgs(this, n);
     const end = this.procEnd;
@@ -386,6 +398,7 @@ class HlsSession {
     for (const n of [...this.produced]) {
       if (n < cutoff || n > far) {
         this.produced.delete(n);
+        if (this.proc && n >= this.procStart && (!this.copy || this.files.get(n) === this.runPath(this.run, n))) this.passed.add(n);
         this.evening.delete(this.segmentPath(n));
         fs.rm(this.segmentPath(n), { force: true }, () => {});
         this.files.delete(n);
@@ -609,11 +622,14 @@ export function buildArgs(session, startSegment) {
  * ffmpeg arguments for copying the picture from a segment on (decision.videoCopy): the picture as it is, the sound
  * converted to stereo AAC. Every run's timestamps start at 0 (so the cut times count from the run, which every ffmpeg
  * version agrees on) and the MPEG-TS muxer puts them back on the film's timeline, so runs line up with each other.
- * Starting just after the segment's keyframe lands on it: ffmpeg seeks back to the keyframe before the time asked for,
- * and with B-frames looks ~0.13 s further back still. The sound is trimmed to start with that keyframe rather than
- * with the sound frame before it, so every run's timestamps move by the same amount as the first run's (by the
- * picture's B-frame delay or the AAC encoder's), whatever the sound frames' lengths. Cuts are asked for just before
- * each keyframe; the muxer cuts at the first keyframe at or after the time.
+ * Starting just after the segment's keyframe lands on it: ffmpeg seeks back to the keyframe before the time asked
+ * for, and with B-frames looks ~0.13 s further back still. The time is the film's own (-seek_timestamp): ffmpeg
+ * otherwise counts it from the file's first time, and AAC sound often starts 21 ms before 0, which was enough to land
+ * on the keyframe before: the whole run then showed the picture and sound from up to 10 s earlier. The sound is
+ * trimmed to start with that keyframe rather than with the sound frame before it, so every run's timestamps move by
+ * the same amount as the first run's (by the picture's B-frame delay or the AAC encoder's), whatever the sound
+ * frames' lengths. Cuts are asked for just before each keyframe; the muxer cuts at the first keyframe at or after the
+ * time.
  * A run past the first segment starts a segment early, with a lead-in that's never served (the session counts a run's
  * segments from startSegment, and endRun removes the rest): many films (x265's default "open GOP") have frames after a
  * keyframe in the file that show before it, and ffmpeg can't time those when the keyframe is where it starts. It
@@ -633,7 +649,7 @@ export function buildCopyArgs(session, startSegment) {
   }
 
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'];
-  if (start > 0) args.push('-noaccurate_seek', '-ss', (start + COPY_SEEK_PAST).toFixed(3));
+  if (start > 0) args.push('-noaccurate_seek', '-seek_timestamp', '1', '-ss', (start + COPY_SEEK_PAST).toFixed(3));
   args.push('-i', item.file_path, '-map', `0:${media.video.index}`);
   if (audio) args.push('-map', `0:${audio.index}`);
   args.push('-c:v', 'copy');

@@ -4,23 +4,25 @@
 // code made in Reelhouse on a computer or phone, typed in with Reelhouse's address, or a username and password. No
 // scanning a QR code here: a TV has no camera.
 
-import React, {useEffect, useRef, useState} from 'react';
+import React, {RefObject, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Image, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useBack} from '../focus/useBack';
 import {cleanCode, codeReady, PairingError} from '../pairing/pairer';
 import {QrPairing, QrPairingStep} from '../pairing/qrPairing';
 import {TvSignIn, TvSignInStep} from '../pairing/tvSignIn';
 import {ServerProfile} from '../store/profileStore';
-import {useServices} from '../services';
+import {useContentShown, useServices} from '../services';
 import {FocusButton} from './components/FocusButton';
 import {QrCode} from './components/QrCode';
 import {TextField} from './components/TextField';
+import {TypeBoxHandle} from './components/TypeBox';
 import {FORM_WIDTH, Palette, Type} from './theme';
 
 type Mode = 'choose' | 'phone' | 'qr' | 'code' | 'password';
 
 export function SignInScreen() {
   const services = useServices();
+  useContentShown(true);
   const [mode, setMode] = useState<Mode>('choose');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,6 +32,9 @@ export function SignInScreen() {
   const [code, setCode] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const codeBox = useRef<TypeBoxHandle>(null);
+  const usernameBox = useRef<TypeBoxHandle>(null);
+  const passwordBox = useRef<TypeBoxHandle>(null);
 
   useEffect(() => {
     services.notice.text = null; // shown once
@@ -154,17 +159,17 @@ export function SignInScreen() {
             <Text style={styles.dim}>
               On the same network as Reelhouse, type its address and the code shown under the QR code.
             </Text>
-            <AddressField value={address} onChange={setAddress} busy={!!busy} />
+            <AddressField value={address} onChange={setAddress} busy={!!busy} next={codeBox} />
             <TextField
               label="Pairing code"
+              handle={codeBox}
               value={code}
               onChangeText={t => setCode(cleanCode(t))}
               editable={!busy}
               placeholder="XXXX-XXXX"
               autoCapitalize="characters"
               autoCorrect={false}
-              returnKeyType="done"
-              onSubmitEditing={() => codeReady(code) && address.trim() && pair()}
+              onDone={() => codeReady(code) && address.trim() && pair()}
             />
             <FocusButton
               label="Pair"
@@ -177,26 +182,27 @@ export function SignInScreen() {
         ) : (
           <>
             <Text style={styles.dim}>Sign in with your Reelhouse username and password.</Text>
-            <AddressField value={address} onChange={setAddress} busy={!!busy} />
+            <AddressField value={address} onChange={setAddress} busy={!!busy} next={usernameBox} />
             <TextField
               label="Username"
+              handle={usernameBox}
+              next={passwordBox}
               value={username}
               onChangeText={setUsername}
               editable={!busy}
               autoCapitalize="none"
               autoCorrect={false}
-              returnKeyType="next"
             />
             <TextField
               label="Password"
+              handle={passwordBox}
               value={password}
               onChangeText={setPassword}
               editable={!busy}
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
-              returnKeyType="done"
-              onSubmitEditing={() => address.trim() && username.trim() && password && signIn()}
+              onDone={() => address.trim() && username.trim() && password && signIn()}
             />
             <FocusButton
               label="Sign in"
@@ -351,11 +357,13 @@ function AddressField({
   onChange,
   busy,
   onSubmit,
+  next,
 }: {
   value: string;
   onChange: (v: string) => void;
   busy: boolean;
   onSubmit?: () => void;
+  next?: RefObject<TypeBoxHandle | null>;
 }) {
   return (
     <TextField
@@ -367,8 +375,8 @@ function AddressField({
       keyboardType="url"
       autoCapitalize="none"
       autoCorrect={false}
-      returnKeyType={onSubmit ? 'done' : 'next'}
-      onSubmitEditing={onSubmit}
+      next={next}
+      onDone={onSubmit}
       first
     />
   );

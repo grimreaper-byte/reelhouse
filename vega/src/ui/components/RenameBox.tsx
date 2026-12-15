@@ -69,8 +69,7 @@ export function RenameBox({
             maxLength={DEVICE_NAME_MAX}
             editable={!busy}
             autoCorrect={false}
-            returnKeyType="done"
-            onSubmitEditing={save}
+            onDone={save}
             first
           />
           {problem ? <Text style={styles.problem}>{problem}</Text> : null}

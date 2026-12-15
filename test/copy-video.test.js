@@ -38,7 +38,7 @@ before(() => {
 
 after(() => {
   closeDb();
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 /** A segment's packets of one kind ('v:0' or 'a:0'): [{ pts, key }], in file order. */
@@ -174,6 +174,35 @@ test('copied segments start on their keyframes and line up across runs, seeks in
     assert.equal(copyFailedFor(item.id), false);
   } finally {
     copyLimits.segmentsPerRun = perRun;
+    session.destroy();
+  }
+});
+
+test('sound that starts a little before 0 (AAC as ffmpeg writes it) doesn\'t move the picture a keyframe back', async (t) => {
+  // The encoder's start-up puts the first sound at -21 ms, and ffmpeg counts -ss from a file's first time: runs that
+  // started mid-film landed on the keyframe before, so the picture, 10 s behind in many films, didn't match its time.
+  const early = path.join(dataDir, 'early-sound.mkv');
+  execFileSync('ffmpeg', ['-v', 'error', '-y',
+    '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=60', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:d=60',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-bf', '3', '-g', '250', '-keyint_min', '250', '-sc_threshold', '0', '-c:a', 'aac', early]);
+  const media = await probe(early);
+  const start = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=start_time', '-of', 'csv=p=0', early], { encoding: 'utf8' }));
+  if (start >= 0) return t.skip('this ffmpeg writes AAC from 0 (5.1, the Docker image\'s, does; it reads such files the same way)');
+  // The film's keyframes as pictures, in order, and the picture a segment starts with.
+  const SIZE = 64 * 36;
+  const pictures = (args) => execFileSync('ffmpeg', ['-v', 'error', ...args, '-fps_mode', 'passthrough', '-vf', 'scale=64:36,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
+  const keys = pictures(['-skip_frame', 'nokey', '-i', early]);
+  const decision = { ...decide(media, { ...firefox, containers: ['mp4'] }), segmentStarts: copySegmentStarts(await matroskaKeyframes(early), media.duration) };
+  assert.equal(decision.videoCopy, true);
+  assert.equal(decision.segmentStarts.length, 6);
+  const session = createSession({ item: { id: 'early-sound', title: 'Early sound', file_path: early, duration: media.duration }, media, decision, userId: 1 });
+  try {
+    for (const n of [4, 2, 0, 1]) {
+      const first = pictures(['-i', await session.getSegment(n), '-frames:v', '1']);
+      const same = [0, 1, 2, 3, 4, 5].filter((k) => first.equals(keys.subarray(k * SIZE, (k + 1) * SIZE)));
+      assert.deepEqual(same, [n], `segment ${n} starts with its own keyframe`);
+    }
+  } finally {
     session.destroy();
   }
 });

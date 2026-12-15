@@ -9,6 +9,7 @@ import {
   REPORT_EVERY_MS,
   REST_AFTER_MS,
   STALL_MS,
+  STREAM_LEAD_S,
 } from '../src/player/PlayerController';
 
 /** Vega's VideoPlayer as far as the controller uses it; the test moves its time and sends its events. */
@@ -116,6 +117,8 @@ function answer(id: number, req: PlaybackRequest, extra: Partial<PlaybackInfo> =
 }
 
 interface Setup {
+  /** The file's container (item details); none said unless given. */
+  container?: string;
   defaults?: MeResponse['defaults'];
   answer?: (id: number, req: PlaybackRequest) => PlaybackInfo;
   canDecodePicture?: (codec: string | null | undefined, w: number | null | undefined) => boolean;
@@ -129,7 +132,7 @@ function setup(o: Setup = {}) {
     me: jest.fn(async () => ({user: {id: 1, username: 'viewer'}, defaults: o.defaults ?? {}} as unknown as MeResponse)),
     item: jest.fn(
       async (id: number): Promise<ItemDetails> => ({
-        item: id === E2.id ? E2 : E1,
+        item: {...(id === E2.id ? E2 : E1), ...(o.container ? {media: {container: o.container}} : {})},
         show: {id: 1, type: 'show', title: 'A Show'},
       }),
     ),
@@ -143,7 +146,7 @@ function setup(o: Setup = {}) {
   const deps: PlayerDeps = {
     api,
     caps: async () => ({
-      containers: ['mkv'],
+      containers: ['mp4', 'mkv', 'webm', 'ts'],
       video: ['h264'],
       audio: ['aac'],
       audioTracks: false,
@@ -181,8 +184,12 @@ const advance = async (ms: number) => {
   await flush();
 };
 
-/** Plays on to a time, ticking as it goes. */
+/** Plays on to a time, ticking as it goes (a far one: a moment from where it is first, as a real clock runs on). */
 async function playTo(m: FakeMedia, t: number) {
+  if (Math.abs(t - m.currentTime) > 1) {
+    m.currentTime += 0.25;
+    await advance(250);
+  }
   m.currentTime = t;
   await advance(250);
 }
@@ -219,8 +226,8 @@ describe('starting', () => {
     });
     expect(t.c.getState().item?.id).toBe(10);
 
-    m.currentTime = 610;
-    await advance(REPORT_EVERY_MS);
+    await playTo(m, 610);
+    await advance(REPORT_EVERY_MS - 500);
     expect(t.api.progress).toHaveBeenLastCalledWith(10, 610, 1400, 'playing', expect.objectContaining({playId: 'p10'}));
     m.pause();
     expect(t.states().slice(-1)).toEqual(['paused']);
@@ -261,7 +268,7 @@ describe('starting', () => {
     await flush();
     const m = t.media();
     m.started();
-    expect(m.currentTime).toBe(97.5);
+    expect(m.currentTime).toBeCloseTo(97.5 + STREAM_LEAD_S);
     await t.c.close();
     expect(t.api.progress).toHaveBeenLastCalledWith(10, 100, 1400, 'stopped', expect.anything());
     expect(t.api.endSession).toHaveBeenCalledWith('sess10');
@@ -317,7 +324,7 @@ describe('trouble', () => {
     await flush();
     let m = t.media();
     m.started();
-    m.currentTime = 70;
+    await playTo(m, 70);
     m.error = {code: 3};
     m.emit('error');
     expect(t.c.getState().status).toMatch(/converting/);
@@ -325,7 +332,7 @@ describe('trouble', () => {
     expect(t.lastRequest().forceTranscode).toBe(true);
     expect(m.src).toContain('/api/hls/');
     m.emit('loadedmetadata');
-    expect(m.currentTime).toBe(70);
+    expect(m.currentTime).toBeCloseTo(70 + STREAM_LEAD_S);
     for (let i = 0; i < 3; i++) {
       m.error = {code: 3};
       m.emit('error');
@@ -414,6 +421,31 @@ describe('trouble', () => {
     expect(t.api.playback).toHaveBeenCalledTimes(1);
   });
 
+  // The stick, 15 December 2026: a jump back from 94 s to 10 s in a stream that took 5 s to come. Vega said `seeked`
+  // at once and its clock went back to 94 s meanwhile, so 94 s was shown and saved.
+  test("a jump that waits for the stream: the place is the one asked for, whatever Vega's clock says meanwhile", async () => {
+    const t = setup({answer: (id, req) => answer(id, {...req, forceTranscode: true})});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    m.started();
+    await playTo(m, 94.5);
+    t.c.seekTo(10);
+    expect(t.api.progress).toHaveBeenLastCalledWith(10, 10, 1400, 'playing', expect.anything());
+    await advance(250); // the clock still says 10…
+    m.currentTime = 94.5; // …then where it was
+    m.emit('seeked');
+    await advance(REPORT_EVERY_MS);
+    expect(t.c.getState().position).toBe(10);
+    expect(t.api.progress).toHaveBeenLastCalledWith(10, 10, 1400, 'playing', expect.anything());
+    t.c.seekBy(10); // counts from the place asked for too
+    expect(m.currentTime).toBeCloseTo(20 + STREAM_LEAD_S);
+    m.currentTime = 94.5;
+    await advance(250);
+    for (let s = 20.7; s < 31; s += 0.25) await playTo(m, s); // it came: the clock is right again
+    expect(t.c.getState().position).toBe(30);
+  });
+
   // Vega can't jump around in some files played as they are (seen with an MKV with bytes after its end): it says
   // nothing the app hears and plays on from where it was, so a resume started from the beginning.
   test("a resume point the file can't be jumped to: converted from there, not played from the beginning", async () => {
@@ -432,7 +464,7 @@ describe('trouble', () => {
     expect(t.lastRequest().forceTranscode).toBe(true);
     expect(m.src).toContain('/api/hls/sess10/');
     m.emit('loadedmetadata');
-    expect(m.currentTime).toBe(600);
+    expect(m.currentTime).toBeCloseTo(600 + STREAM_LEAD_S);
   });
 
   test("winding on in a file that can't be jumped around in: converted from where it was asked to go", async () => {
@@ -448,7 +480,7 @@ describe('trouble', () => {
     expect(t.api.playback).toHaveBeenCalledTimes(2);
     expect(t.lastRequest().forceTranscode).toBe(true);
     m.emit('loadedmetadata');
-    expect(m.currentTime).toBe(110);
+    expect(m.currentTime).toBeCloseTo(110 + STREAM_LEAD_S);
   });
 
   test('"seeked", but it plays on from where it was: converted all the same', async () => {
@@ -490,6 +522,115 @@ describe('trouble', () => {
     t.c.togglePlay();
     await advance(10_000);
     expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Vega's player can't jump in any MKV it plays as it is (the stick, 15 December 2026).
+describe('MKVs: as they are from the beginning, a stream from anywhere else', () => {
+  /** As the server: an MKV is direct if the caps take MKV, else a stream with the picture copied. */
+  const server = (id: number, req: PlaybackRequest) =>
+    req.forceTranscode || req.caps.containers.includes('mkv')
+      ? answer(id, req)
+      : answer(id, {...req, forceTranscode: true}, {reasons: ['mkv container'], videoCopy: true});
+  const mkv = (o: Setup = {}) => setup({container: 'mkv', answer: server, ...o});
+
+  test('from a point: a stream at once, not forced', async () => {
+    const t = mkv({startAt: 600});
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    expect(t.lastRequest().caps.containers).toEqual(['mp4', 'ts']);
+    expect(t.lastRequest().forceTranscode).toBe(false);
+    expect(m.src).toContain('/api/hls/');
+    m.started();
+    expect(m.currentTime).toBeCloseTo(600 + STREAM_LEAD_S);
+  });
+
+  test('from the beginning: as it is; winding on starts it again there as a stream, then jumps within it', async () => {
+    const t = mkv();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    expect(t.lastRequest().caps.containers).toContain('mkv');
+    expect(m.src).toContain('/api/stream/');
+    m.started();
+    await playTo(m, 100);
+    t.c.seekBy(30);
+    expect(m.currentTime).toBe(100); // the file itself isn't asked to jump
+    expect(t.c.getState()).toMatchObject({loading: true, position: 130});
+    t.c.seekBy(30); // again before it's there: from the new point, not from where the file was
+    await flush();
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().forceTranscode).toBe(false);
+    expect(m.src).toContain('/api/hls/');
+    m.started();
+    expect(m.currentTime).toBeCloseTo(160 + STREAM_LEAD_S);
+    t.c.seekBy(30);
+    expect(m.currentTime).toBeCloseTo(190 + STREAM_LEAD_S);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+  });
+
+  test('wound on while it starts from the beginning: from there once it can', async () => {
+    const t = mkv();
+    await t.c.start();
+    await flush();
+    const m = t.media();
+    t.c.remoteCommand({id: 'x', type: 'seek', position: 300} as never);
+    m.emit('loadedmetadata');
+    await flush();
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(m.src).toContain('/api/hls/');
+    m.started();
+    expect(m.currentTime).toBeCloseTo(300 + STREAM_LEAD_S);
+  });
+
+  test('wound on while paused: stays paused, and Play carries on from there', async () => {
+    const t = mkv();
+    await t.c.start();
+    await flush();
+    t.media().started();
+    await playTo(t.media(), 100);
+    t.c.togglePlay();
+    t.c.seekBy(30);
+    await flush();
+    expect(t.c.getState()).toMatchObject({playing: false, loading: false, resting: true, position: 130});
+    expect(t.states().slice(-1)).toEqual(['paused']);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    t.c.togglePlay();
+    await flush();
+    t.media().started();
+    expect(t.media().src).toContain('/api/hls/');
+    expect(t.media().currentTime).toBeCloseTo(130 + STREAM_LEAD_S);
+    expect(t.c.getState()).toMatchObject({playing: true, resting: false});
+  });
+
+  test('MP4s jump themselves', async () => {
+    const t = setup({container: 'mp4', startAt: 600});
+    await t.c.start();
+    await flush();
+    t.media().started();
+    expect(t.media().currentTime).toBe(600);
+    await playTo(t.media(), 602);
+    t.c.seekBy(30);
+    expect(t.media().currentTime).toBe(632);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
+
+  test('a copied picture that never shows, or is too big for this TV: converted', async () => {
+    const t = mkv({startAt: 600});
+    await t.c.start();
+    await flush();
+    t.media().frames = 0;
+    t.media().started();
+    for (let s = 600; s <= 604; s += 0.25) await playTo(t.media(), s);
+    expect(t.lastRequest().forceTranscode).toBe(true);
+
+    const big = mkv({startAt: 600, canDecodePicture: () => false});
+    await big.c.start();
+    await flush();
+    expect(big.api.playback).toHaveBeenCalledTimes(2);
+    expect(big.lastRequest().forceTranscode).toBe(true);
   });
 });
 
@@ -699,7 +840,7 @@ describe('menus', () => {
     await flush();
     expect(t.lastRequest().audioIndex).toBe(2);
     m.emit('loadedmetadata');
-    expect(m.currentTime).toBe(333);
+    expect(m.currentTime).toBeCloseTo(333 + STREAM_LEAD_S);
   });
 
   test('a quality is kept for the place and asked for', async () => {
@@ -726,7 +867,7 @@ describe('menus', () => {
     t.c.skipChapter(true);
     expect(m.currentTime).toBe(900);
     expect(t.c.getState().note).toBe('Chapter 3 of 3 · End');
-    m.currentTime = 950;
+    await playTo(m, 950);
     t.c.skipChapter(false);
     expect(m.currentTime).toBe(900);
     t.c.skipChapter(true);
@@ -742,7 +883,7 @@ describe('menus', () => {
     m.currentTime = 5;
     t.c.seekBy(-10);
     expect(m.currentTime).toBe(0);
-    m.currentTime = 1395;
+    await playTo(m, 1395);
     t.c.seekBy(10);
     expect(m.currentTime).toBe(1399);
   });
@@ -869,6 +1010,23 @@ describe('resting, so the screensaver can come', () => {
 });
 
 describe('the background', () => {
+  test('back from another app, playing on: said at once, so a phone does not go on showing it paused', async () => {
+    const t = setup();
+    await t.c.start();
+    await flush();
+    t.media().started();
+    await playTo(t.media(), 100);
+    await t.c.background();
+    expect(t.states().pop()).toBe('paused');
+    await t.c.foreground();
+    await flush();
+    t.media().started();
+    expect(t.states().pop()).toBe('playing');
+    const said = t.states().length;
+    t.media().emit('playing'); // only once
+    expect(t.states().length).toBe(said);
+  });
+
   test('let go in the background, carried on from there in front', async () => {
     const t = setup();
     await t.c.start();
@@ -1147,7 +1305,7 @@ describe('the phone remote', () => {
     u.c.remoteCommand(cmd('audio', {track: 'a1'}));
     await flush();
     u.media().started();
-    expect(u.media().currentTime).toBe(600); // started again from the point, not from 0
+    expect(u.media().currentTime).toBeCloseTo(600 + STREAM_LEAD_S); // started again from the point, not from 0
   });
 
   test('a sound track needs its id: none is not the first one', async () => {

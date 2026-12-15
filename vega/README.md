@@ -17,18 +17,19 @@ listing as a Vega release.
 - a sidebar, Home's rows, libraries (sort, filter, genre), film, show, season and episode pages, people, and search;
 - the player: films and episodes play as they are when the TV can (MP4, MKV, WebM, MPEG-TS) and are converted by the
   server when it can't (or when it shows no picture, doesn't start in 15 seconds, or can't jump to a point in the
-  file). Dolby sound plays as it is only where the TV takes it, and DTS sound is always converted (the picture copied
-  as it is); resume, progress reports, audio tracks (switched by the server), subtitles (drawn by the app, starting as
-  the server's **Settings → Languages** says), quality, chapters, Skip intro and Up next. The remote's Left and Right
-  skip 10 seconds, OK pauses, Up or Down brings up the controls, and Back hides them, then goes back to the page the
-  film was started from. The controls are laid out as the Android app's on a Fire TV (13 December): ←, the title and
-  the Subtitles, Audio and Quality buttons at the top; previous chapter, back 10 s, play/pause, forward 30 s and next
-  chapter in the middle of the screen; the seek bar, the times and ⚙ (Audio) at the bottom. Up and Down move between
-  those rows, Left and Right along them. Leaving the app releases the player, and coming back plays on from the same
-  place (Up next's countdown waits meanwhile). Paused for a minute with nothing pressed, the player is released too
-  and the film's picture shows instead, so the TV's screensaver can come (Vega keeps it away while an app has a
-  player, even a paused one); Play, or Resume on the phone, carries on from the same second. Paused as the screensaver
-  comes, it stays paused when Back brings the app back.
+  file). An MKV or WebM resumed, or jumped around in, comes as a stream with its picture copied as it is, as Vega's
+  player can't jump in those. Dolby sound plays as it is only where the TV takes it, and DTS sound is always converted
+  (the picture copied as it is); resume, progress reports, audio tracks (switched by the server), subtitles (drawn by
+  the app, starting as the server's **Settings → Languages** says), quality, chapters, Skip intro and Up next. The
+  remote's Left and Right skip 10 seconds, OK pauses, Up or Down brings up the controls, and Back hides them, then
+  goes back to the page the film was started from. The controls are laid out as the Android app's on a Fire TV (13
+  December): ←, the title and the Subtitles, Audio and Quality buttons at the top; previous chapter, back 10 s,
+  play/pause, forward 30 s and next chapter in the middle of the screen; the seek bar, the times and ⚙ (Audio) at the
+  bottom. Up and Down move between those rows, Left and Right along them. Leaving the app releases the player, and
+  coming back plays on from the same place (Up next's countdown waits meanwhile). Paused for a minute with nothing
+  pressed, the player is released too and the film's picture shows instead, so the TV's screensaver can come (Vega
+  keeps it away while an app has a player, even a paused one); Play, or Resume on the phone, carries on from the same
+  second. Paused as the screensaver comes, it stays paused when Back brings the app back.
 - Live TV and Radio (when the server's Live TV is on), from the sidebar: a guide grid by channel and time, with a day
   picker and the focused programme's details underneath; OK on a programme opens it, to watch or listen, record it,
   record or cancel the series. In the player, Up and Down (or the remote's channel buttons) change channel, OK or Left
@@ -40,6 +41,8 @@ listing as a Vega release.
   button, and go to the next or previous episode or channel. The TV shows who started something. It's on unless
   switched off in Settings, and only while the app is open on the TV; **Let others at home use it** shares it with
   the other accounts on the same network.
+- Typing (signing in, a pairing code, search, the TV's name): OK on a box opens the TV's keyboard, titled with what
+  the box is for; its Next goes on to the next box, and Done on the last one signs in.
 - Settings: the account and this TV's name in Reelhouse (renamed with OK: a second stick of the same model signs in
   as "Amazon AFTCA002 (2)", and "Living room" tells them apart on the phone's remote; Reelhouse 0.31.0 or later), the
   connection (and checking it again), the quality at home and away (or Automatic), the phone remote's two switches,
@@ -58,11 +61,14 @@ listing as a Vega release.
 
 Tried on a real stick (the Fire TV Stick 4K Select): signing in both ways, the QR way at home and away (through the
 app tunnel), films as they are and converted, Skip intro, Up next, subtitles, sound tracks, Live TV and Radio, the
-phone remote, and Home pressed as a film starts. The HDMI cable unplugged while a film plays: Vega closes every app on
-screen at once, the launcher too ("Killed processes in response to display disconnection"), before the app hears of
-it, and plugged back in the stick wakes to its profile picker; the film continues from Continue Watching, at most
-10 seconds back (the last progress report). The screensaver: a film paused, the player is released after a minute,
-the screensaver comes five minutes after the last key, and Back on it returns to the film, still paused and silent,
+phone remote, Home pressed as a film starts, another app opened mid-film, a restart, Bluetooth speakers, and Alexa:
+asked the time, the film pauses and goes on by itself; asked to open YouTube, the sound stops and the place is saved
+(Vega may then close Reelhouse to make room: these sticks have 1 GB of memory). The HDMI cable unplugged while a film
+plays: Vega closes every app on screen at once, the launcher too ("Killed processes in response to display
+disconnection"), and the TV switched off does the same (the app had just time to save the place); plugged back in (or
+on again), the stick wakes to its profile picker, and the film continues from Continue Watching, at most 10 seconds
+back (the last progress report). The screensaver: a film paused, the player is released after a minute, the
+screensaver comes five minutes after the last key, and Back on it returns to the film, still paused and silent,
 playing on from the same second (Amazon's test). Still to come: the Appstore release.
 Managing recordings (the Android app's Manage Recordings) and Requests come later.
 
@@ -113,7 +119,7 @@ screen draws it), made by `python scripts/make-splash.py`.
 | The app tunnel | `src/tunnel` (`tunnel.ts`: what's kept and what a running tunnel offers; `goTunnel.ts`: the Go library's answers), the native module `src/turbo-modules/RhTunnel.ts` → `kepler/turbo-modules/RhTunnel.cpp` (with `generated/` from Amazon's codegen), `kepler/AutoLinkInit.cpp`, `CMakeLists.txt`, `react-native.config.js`; the Go side is `../tunnel/vega` |
 | Sign-in | `src/pairing` (`pairer.ts`: pairing codes, passwords, TV codes and whole pairing links; `tvSignIn.ts`: Sign in with your phone's steps; `discovery.ts`: finding Reelhouse on the network through the Go library's `RhDiscover`; `qrPairing.ts`: Pair with your phone (away from home), with `handoff.ts` (the Go library's listener, `RhHandoff*`) and `pairingLink.ts` (reading `reelhouse://pair?d=…`)), `src/store/profileStore.ts`, `src/ui/SignInScreen.tsx`, `src/ui/components/QrCode.tsx` |
 | Focus and Back | `src/focus` (each screen remembers its focused item; `FocusGroup` holds the focus at a row's ends; `useBack` levels) |
-| Screens | `src/nav` (a stack of screens, all kept mounted), `src/ui` |
+| Screens | `src/nav` (a stack of screens, all kept mounted), `src/ui` (text boxes: `components/TypeBox.tsx` and `typing.ts`); `src/ready.ts` tells Vega when the app can be used |
 | The player | `src/player`: `PlayerController.ts` (playback, recovery, Up next, Skip intro, menus), `logic.ts` (pure rules ported from the Android app's `PlayerLogic.kt`), `caps.ts` (what the TV plays, in the server's terms), `vtt.ts`; the screen is `src/ui/PlayerScreen.tsx` |
 | Live TV and Radio | `src/livetv`: `guide.ts` and `live.ts` (pure rules from the Android app's `ui/livetv`), `GuideModel.ts` (the guide's data, days and recording), `LivePlayerController.ts` (the live stream, channel changes, the 10 s reports, how far behind live); the screens are `src/ui/GuideScreen.tsx` and `src/ui/LivePlayerScreen.tsx` |
 | Live updates | `src/events`: `serverEvents.ts` (reads the server's event stream), `liveUpdates.ts` (keeps `/api/events` open while the app is on screen and connected, and opens it again after a drop or a minute of silence), `xhrStream.ts` (the streamed request) |
@@ -144,8 +150,19 @@ Vega facts learned along the way (the emulator and a real stick, Vega SDK 2.0):
   whatever the TV, and `codecs="dtsc"` says yes wrongly. It says no to any 4K picture on an HD TV (the log's
   `Display resolution is 1920 x 1080`). Screenshots there come from `gwsi-tool-screenshooter2` (`screenshooter`
   hangs); `scripts/box.sh stick …` drives the stick.
-- Some files can't be jumped around in (`Seek failed … 50004` in the log): the player says nothing the app hears
-  and plays on from where it was, so the app checks that a jump got there and has the file converted if not.
+- The player can't jump in any MKV it plays as it is (`Seek failed … 50004` in the log; MP4 and MPEG-TS are fine): it
+  says nothing the app hears and plays on from where it was. So from a point an MKV or WebM is asked for as a stream
+  (`NO_JUMPS` in `PlayerController.ts`), and for any other file the app checks that a jump got there.
+- After a jump it says `seeked` at once, and `currentTime` then goes back to the old place until the stream has come
+  (`JumpWatch` in `logic.ts` keeps the place asked for meanwhile). In the server's streams `currentTime` runs 0.7 s
+  ahead of the picture and sound (`STREAM_LEAD_S`).
+- When two answers from the network arrive at the same moment, the app is handed one, and the other up to a second
+  later unless something else happens on the network (`src/api/networkNudge.ts` sees to that).
+- **The keyboard** opens only if the manifest asks for its service (`[[wants.service]]` with
+  `com.amazon.inputmethod.service`); without it OK on a text box does nothing, with only `missing wants declaration
+  for service` in the device's log. It opens as soon as a `TextInput` has the focus, so `TypeBox.tsx` puts one there
+  only on OK. `auxOptions="title:…"` is its title, and its Next does nothing by itself (`onSubmitEditing` with
+  `submitBehavior="submit"` opens the next box). Try it on a real stick for every release.
 - The live stream's `currentTime` counts from where the player joined, so how far behind live it is comes from the
   wall clock against `currentTime` since it last caught up.
 - `fetch` gives a response's body only at the end, but `XMLHttpRequest`'s progress events carry the text as it

@@ -345,6 +345,49 @@ export function playbackSummary(info: PlaybackInfo, qualityLabel: string | null)
 }
 
 /**
+ * Where the film is after a jump, until the player's clock can be believed again. Vega says a jump is done (`seeked`)
+ * at once, and while it then waits for the stream its clock goes back to where it was before: 94 s for five seconds
+ * after a jump from 94 s to 10 s (the Fire TV Stick 4K Select, 15 December 2026), which was then saved as the place.
+ * So the place is the one asked for until the clock runs on near it, or has run on somewhere else for a while (the
+ * player settled there after all).
+ */
+export class JumpWatch {
+  private target: number | null = null;
+  private last = 0;
+  private elsewhere = 0;
+  constructor(private readonly giveUpLooks: number) {}
+
+  jump(to: number): void {
+    this.target = to;
+    this.last = to;
+    this.elsewhere = 0;
+  }
+
+  clear(): void {
+    this.target = null;
+  }
+
+  /** The player's clock, looked at every quarter second. */
+  look(positionS: number): void {
+    if (this.target == null) return;
+    const step = positionS - this.last;
+    this.last = positionS;
+    if (step <= 0 || step >= JUMP_STEP_S) return; // waiting, or the clock itself jumped
+    if (Math.abs(positionS - this.target) <= JUMP_NEAR_S || ++this.elsewhere >= this.giveUpLooks) this.target = null;
+  }
+
+  /** Where the film is, given what the clock says. */
+  position(clockS: number): number {
+    return this.target ?? clockS;
+  }
+}
+
+/** The clock running on between two looks moves less than this. */
+const JUMP_STEP_S = 1;
+/** This near the place asked for is there (a jump may land on the picture's nearest keyframe). */
+const JUMP_NEAR_S = 5;
+
+/**
  * No progress while it should be playing. Vega's player sends no "waiting" when the network goes, nor an error (its
  * HLS reader retries quietly for ever), so after a moment a spinner shows, and after a while it's taken as a lost
  * connection. One look per tick: idle (not meant to play), moving, waiting, or stalled (once, then counted afresh).

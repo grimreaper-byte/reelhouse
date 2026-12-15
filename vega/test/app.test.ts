@@ -21,6 +21,11 @@ describe('the version', () => {
     expect(app.name).toBe('app.reelhouse.android.main');
     expect(manifest).toContain(`id = "${app.name}"`);
   });
+
+  it('asks for the on-screen keyboard, or the text boxes on a real stick open none', () => {
+    const manifest = readFileSync(join(root, 'manifest.toml'), 'utf8').replace(/\r/g, '');
+    expect(manifest).toContain('[[wants.service]]\nid = "com.amazon.inputmethod.service"\n');
+  });
 });
 
 describe('deviceNameFrom', () => {

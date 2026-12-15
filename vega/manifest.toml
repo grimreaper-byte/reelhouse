@@ -43,6 +43,10 @@ id = "com.amazon.media.server"
 [[wants.service]]
 id = "com.amazon.media.playersession.service"
 
+# The on-screen keyboard. Without it, OK on a text box (signing in, Search) does nothing, with no error in the app.
+[[wants.service]]
+id = "com.amazon.inputmethod.service"
+
 [[wants.privilege]]
 id = "com.amazon.devconf.privilege.accessibility"
 

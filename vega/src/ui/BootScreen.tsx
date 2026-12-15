@@ -7,14 +7,19 @@ import {Palette} from './theme';
 
 export const BOOT_SHOWN_MS = 2000;
 
-export function BootScreen() {
+export function BootScreen({onGone}: {onGone?: () => void}) {
   const [gone, setGone] = useState(false);
   const opacity = useRef(new Animated.Value(1)).current;
   const name = useRef(new Animated.Value(0)).current;
+  const whenGone = useRef(onGone);
+  whenGone.current = onGone;
   useEffect(() => {
     Animated.timing(name, {toValue: 1, duration: 400, useNativeDriver: true}).start();
     const t = setTimeout(() => {
-      Animated.timing(opacity, {toValue: 0, duration: 350, useNativeDriver: true}).start(() => setGone(true));
+      Animated.timing(opacity, {toValue: 0, duration: 350, useNativeDriver: true}).start(() => {
+        setGone(true);
+        whenGone.current?.();
+      });
     }, BOOT_SHOWN_MS);
     return () => clearTimeout(t);
   }, [opacity, name]);

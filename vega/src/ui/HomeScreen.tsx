@@ -7,7 +7,7 @@ import {HomeResponse, Hub} from '../api/types';
 import {FocusGroup} from '../focus/FocusGroup';
 import {useScreen} from '../focus/screenFocus';
 import {useNav} from '../nav/Nav';
-import {useConnection, useProfile, useServices} from '../services';
+import {useConnection, useContentShown, useProfile, useServices} from '../services';
 import {Avatar, ChannelCard, LandscapeCard, PosterCard} from './components/Cards';
 import {CardRow, CenteredMessage, EDGE, Loading} from './components/Common';
 import {IconButton} from './components/IconButton';
@@ -34,6 +34,8 @@ export function HomeScreen() {
   }, [rows]);
   // Up from the rows reaches the top bar anywhere along it, at Search.
   const [searchNode, setSearchNode] = useState<View | null>(null);
+
+  useContentShown(!!home.data || !!home.error || conn.phase === 'offline');
 
   let body: React.ReactNode;
   if (home.data) {

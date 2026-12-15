@@ -4,6 +4,7 @@ import AsyncStorage from '@amazon-devices/react-native-async-storage__async-stor
 import {getModel} from '@amazon-devices/react-native-device-info';
 import {createContext, useContext, useEffect, useState} from 'react';
 import {requestHeaders} from './api/http';
+import {nudgedFetch} from './api/networkNudge';
 import {ReelhouseApi} from './api/reelhouse';
 import {ConnectionManager, ConnectionState} from './connection/connection';
 import {deviceNameFrom} from './deviceName';
@@ -12,6 +13,7 @@ import {xhrStream} from './events/xhrStream';
 import {Pairer} from './pairing/pairer';
 import {Looker, nativeLooker} from './pairing/discovery';
 import {Handoff, nativeHandoff} from './pairing/handoff';
+import {ReadySignal} from './ready';
 import {liveStreamQuery, RemoteReceiver} from './remote/remote';
 import {PlayerPrefs} from './store/playerPrefs';
 import {ProfileStore, ServerProfile} from './store/profileStore';
@@ -52,7 +54,7 @@ export function createServices(): Services {
   // The connection is made before the API reads from it, so the API's base is a function of it.
   let connection: ConnectionManager | null = null;
   const api = new ReelhouseApi({
-    fetch: (url, init) => fetch(url, init),
+    fetch: nudgedFetch((url, init) => fetch(url, init)),
     base: () => connection?.baseUrl ?? null,
     token: () => store.profile?.token ?? null,
     onUnauthorized: () => {
@@ -124,6 +126,17 @@ export function useServices(): Services {
   const s = useContext(ServicesContext);
   if (!s) throw new Error('useServices outside ServicesContext');
   return s;
+}
+
+/** For telling Vega the app can be used (ready.ts). */
+export const ReadyContext = createContext<ReadySignal | null>(null);
+
+/** A screen that can be the first one says so once it shows something to use. */
+export function useContentShown(shown: boolean): void {
+  const ready = useContext(ReadyContext);
+  useEffect(() => {
+    if (shown) ready?.contentShown();
+  }, [ready, shown]);
 }
 
 /** The stored profile, following changes. */

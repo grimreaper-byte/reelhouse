@@ -26,6 +26,7 @@ import {
   DEFAULT_MARKER_MODES,
   DEFAULT_QUALITIES,
   errorAtTheEnd,
+  JumpWatch,
   MarkerModes,
   nextChapter,
   offeredQualities,
@@ -173,6 +174,21 @@ export const METADATA_WAIT_MS = 4_000;
 /** A jump in a file played as it is that hasn't got this near after this many ticks of playing: it never will. */
 const SEEK_CHECK_TICKS = 12; // 3 s
 const SEEK_SLACK_S = 5;
+/**
+ * Files Vega's player can't jump around in when it plays them as they are: every jump fails (`Seek failed. Internal
+ * error 0`, code 50004) and the app hears nothing of it. All five MKVs tried on the Fire TV Stick 4K Select on
+ * 15 December 2026 did this, mkvmerge's and ffmpeg's, with the index first or last; MP4 and MPEG-TS files jump
+ * fine, and so do the server's streams. (WebM is the same kind of file, read by the same part of the player.)
+ */
+const NO_JUMPS = ['mkv', 'webm'];
+/**
+ * Vega counts a stream's time from the clock in its MPEG-TS segments, which ffmpeg starts 0.7 s before the picture and
+ * sound (its "mux delay"): uncorrected, subtitles came 0.7 s early and the saved place was as much too far on. Measured
+ * on the Fire TV Stick 4K Select, 15 December 2026, copied and converted alike; files played as they are agree.
+ */
+export const STREAM_LEAD_S = 0.7;
+/** A start this near the beginning is no jump. */
+const JUMP_FROM_S = 1;
 
 const ERROR_WORDS: Record<number, string> = {
   1: 'it was stopped',
@@ -235,6 +251,9 @@ export class PlayerController {
    * with an MKV with bytes after its end): it says nothing that the app hears and plays on from where it was.
    */
   private seekCheck: {target: number; ticks: number} | null = null;
+  /** Playing again after the background, not said yet (onPlaying). */
+  private cameBack = false;
+  private readonly jump = new JumpWatch(SEEK_CHECK_TICKS);
   /** Waiting for the length to seek before playing (a start from a point). */
   private playOnMetadata = false;
   private startTimer: ReturnType<typeof setTimeout> | null = null;
@@ -428,6 +447,7 @@ export class PlayerController {
     const at = this.suspendedAt;
     if (this.closed || at == null) return;
     this.suspendedAt = null;
+    this.cameBack = !this.pausedAway;
     if (this.pausedAway) {
       // Paused when it went: still paused, and no player until Play (it would keep the screensaver away again).
       this.pausedAway = false;
@@ -524,7 +544,13 @@ export class PlayerController {
     await Promise.race([this.defaultsLoaded, sleep(DEFAULTS_WAIT_MS)]);
     let res: PlaybackInfo;
     try {
-      const caps = await this.deps.caps();
+      const all = await this.deps.caps();
+      // From a point: a file that can't be jumped around in comes as a stream, its picture copied if it can be. From
+      // the beginning it's still played as it is, until the first jump (seekFilm).
+      const caps =
+        (this.heldAt ?? at) >= JUMP_FROM_S
+          ? {...all, containers: all.containers.filter(c => !NO_JUMPS.includes(c))}
+          : all;
       const atHome = this.deps.atHome();
       const quality = chooseQuality(atHome, await this.deps.prefs.quality(atHome), this.remoteDefault);
       const ask = (force: boolean, previous: string | null | undefined) =>
@@ -539,7 +565,7 @@ export class PlayerController {
       res = await ask(this.forced, this.info?.sessionId);
       if (gen !== this.generation) return false;
       if (
-        res.mode !== 'hls' &&
+        (res.mode !== 'hls' || res.videoCopy) &&
         !this.forced &&
         res.video &&
         !(await this.deps.canDecodePicture(res.video.codec, res.video.width, res.video.height))
@@ -568,7 +594,9 @@ export class PlayerController {
     );
     this.pendingSeek = from > 0 ? from : null;
     this.seekCheck = null;
-    this.pictureExpected = res.mode !== 'hls' && res.video != null;
+    this.jump.clear();
+    // A picture copied into a stream is the file's own, as when the file is played as it is.
+    this.pictureExpected = (res.mode !== 'hls' || !!res.videoCopy) && res.video != null;
     this.pictureShown = false;
     this.watch = new PictureWatch(3);
     this.startTicks = res.mode !== 'hls' ? 0 : null;
@@ -612,6 +640,13 @@ export class PlayerController {
   private onMetadata(): void {
     const at = this.pendingSeek;
     this.pendingSeek = null;
+    if (at != null && !this.canJump()) {
+      // Moved while it was starting from the beginning: started again from there, as a stream.
+      this.playOnMetadata = false;
+      this.clearStartTimer();
+      this.streamFrom(at);
+      return;
+    }
     if (at != null) this.seekFilm(at);
     if (this.playOnMetadata) {
       this.playOnMetadata = false;
@@ -639,6 +674,9 @@ export class PlayerController {
   private onPlaying(): void {
     this.retries = 0;
     this.set({loading: false, buffering: false, playing: true, status: null});
+    // It was reported paused as the app went away: a phone would show that until the next report.
+    if (this.cameBack) this.report('playing');
+    this.cameBack = false;
   }
 
   private onPause(): void {
@@ -735,6 +773,7 @@ export class PlayerController {
     if (!media || !this.info || this.closed) return;
     if (this.watchStart()) return;
     if (this.restWhenIdle(media)) return;
+    this.jump.look(media.currentTime);
     const t = this.filmPosition();
     const cues = cuesAt(this.allCues, t);
     const same = cues.length === this.state.cues.length && cues.every((c, i) => c === this.state.cues[i]);
@@ -832,9 +871,9 @@ export class PlayerController {
 
   // ---------- where it is ----------
 
-  /** Seconds to add to the player's time for the film's (a converted stream with a copied picture). */
+  /** Seconds to add to the player's time for the film's: a stream's first picture, less its clock's head start. */
   private timeShift(): number {
-    return this.info?.mode === 'hls' ? this.info.timelineStart ?? 0 : 0;
+    return this.info?.mode === 'hls' ? (this.info.timelineStart ?? 0) - STREAM_LEAD_S : 0;
   }
 
   /** Where the film is; while it's starting from a point, that point (the player's own time is 0 until it gets there). */
@@ -842,7 +881,7 @@ export class PlayerController {
     if (this.heldAt != null) return this.heldAt;
     if (this.pendingSeek != null && this.state.loading) return this.pendingSeek;
     const t = this.media?.currentTime ?? 0;
-    return Math.max(0, (Number.isFinite(t) ? t : 0) + this.timeShift());
+    return Math.max(0, this.jump.position(Number.isFinite(t) ? t : 0) + this.timeShift());
   }
 
   private seekFilm(t: number): void {
@@ -856,10 +895,29 @@ export class PlayerController {
       return;
     }
     if (!this.media) return;
+    if (!this.canJump()) {
+      // Paused: the place moves and the player is let go, so Play carries on from there (it isn't started by itself).
+      if (this.media.paused && !this.state.loading) this.rest(Math.max(0, t));
+      else this.streamFrom(t);
+      return;
+    }
     const to = Math.max(0, t - this.timeShift());
     this.media.currentTime = to;
+    this.jump.jump(to);
     // A file played as it is: watched until it gets there.
     this.seekCheck = this.info != null && this.info.mode !== 'hls' ? {target: to, ticks: 0} : null;
+  }
+
+  /** Whether the player can jump around in what it's playing (NO_JUMPS; unknown counts as yes, and checkSeek watches). */
+  private canJump(): boolean {
+    if (this.info == null || this.info.mode === 'hls') return true;
+    return !NO_JUMPS.includes(this.state.item?.media?.container ?? '');
+  }
+
+  /** The same file from another point, asked for again (play() asks for a stream). More jumps meanwhile move the point. */
+  private streamFrom(t: number): void {
+    this.heldAt = Math.max(0, t);
+    this.restart(this.heldAt);
   }
 
   private duration(): number | null {
