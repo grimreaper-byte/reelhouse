@@ -16,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +39,18 @@ fun AvatarCircle(user: User, sizeDp: Int, modifier: Modifier = Modifier) {
         if (path != null && route != null && !failed) {
             RemoteImage(path, sizeDp.dp, null, Modifier.fillMaxSize(), onError = { failed = true })
         } else {
-            Text(user.username.take(1).uppercase(), fontSize = (sizeDp * 0.4f).sp, fontWeight = FontWeight.Bold, color = Palette.AccentText)
+            Text(user.username.take(1).uppercase(), style = letterStyle(sizeDp), color = Palette.AccentText)
         }
     }
+}
+
+/**
+ * The letter's own line height and no letter spacing: the theme's body text has a line of 24 and a little space after
+ * each letter, which in a circle of 18 put the letter low and to the left. In dp, so that it fits its circle whatever
+ * the text size set on the device.
+ */
+@Composable
+private fun letterStyle(sizeDp: Int): TextStyle {
+    val size = with(LocalDensity.current) { (sizeDp * 0.4f).dp.toSp() }
+    return TextStyle(fontSize = size, lineHeight = size, letterSpacing = 0.sp, fontWeight = FontWeight.Bold)
 }

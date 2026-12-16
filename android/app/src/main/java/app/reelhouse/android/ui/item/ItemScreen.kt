@@ -393,7 +393,7 @@ internal fun Header(d: ItemDetails, nav: ItemNav, toTop: () -> Unit, badges: Lis
                     }
                 }
                 if (item.genres.isNotEmpty()) {
-                    Text(item.genres.take(4).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
+                    Text(item.genres.take(4).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
                 }
             }
         }

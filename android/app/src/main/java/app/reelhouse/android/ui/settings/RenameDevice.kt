@@ -119,8 +119,9 @@ internal fun RenameDeviceDialog(device: OwnDevice, onDismiss: () -> Unit, onRena
                     color = Palette.TextDim,
                 )
                 Spacer(Modifier.height(12.dp))
-                RemoteTextBox(Modifier.fillMaxWidth()) { box ->
+                RemoteTextBox("Name of this device", Modifier.fillMaxWidth()) { box ->
                     OutlinedTextField(
+                        interactionSource = interactions,
                         value = text,
                         onValueChange = {
                             if (it.text.length <= DEVICE_NAME_MAX) text = it

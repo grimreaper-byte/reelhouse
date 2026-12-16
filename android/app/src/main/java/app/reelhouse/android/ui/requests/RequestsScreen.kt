@@ -354,8 +354,9 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     Column {
         Text("Ask for a movie or TV show that isn’t on the server. When it turns up in a library you can open, its request goes by itself.", color = Palette.TextDim)
         Spacer(Modifier.height(12.dp))
-        RemoteTextBox(Modifier.remoteFocus("find", first = true).fillMaxWidth()) { box ->
+        RemoteTextBox("Find a movie or TV show to request", Modifier.remoteFocus("find", first = true).fillMaxWidth()) { box ->
         OutlinedTextField(
+            interactionSource = interactions,
             value = query,
             onValueChange = onChange,
             placeholder = { Text("Find a movie or TV show to request") },

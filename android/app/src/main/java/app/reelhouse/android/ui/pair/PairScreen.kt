@@ -17,8 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,8 +43,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -65,11 +70,27 @@ import app.reelhouse.android.BuildConfig
 import app.reelhouse.android.container
 import app.reelhouse.android.data.pairing.PendingPairLink
 import app.reelhouse.android.ui.common.RemoteTextBox
+import app.reelhouse.android.ui.common.RemoteTextBoxHandle
 import app.reelhouse.android.ui.common.startFocus
 import app.reelhouse.android.ui.components.Button
 import app.reelhouse.android.ui.components.OutlinedButton
 import app.reelhouse.android.ui.theme.Palette
 import kotlinx.coroutines.delay
+
+/**
+ * What's typed in the forms. Kept by the screen, as a form goes away while it's tried: one that fails comes back as it
+ * was, to put right.
+ */
+private class Typed(address: String = "", username: String = "", password: String = "", code: String = "") {
+    var address by mutableStateOf(address)
+    var username by mutableStateOf(username)
+    var password by mutableStateOf(password)
+    var code by mutableStateOf(code)
+
+    companion object {
+        val Saver = listSaver<Typed, String>({ listOf(it.address, it.username, it.password, it.code) }, { Typed(it[0], it[1], it[2], it[3]) })
+    }
+}
 
 @Composable
 fun PairScreen() {
@@ -79,6 +100,12 @@ fun PairScreen() {
     val notice by c.notice.collectAsState()
     val pending by c.pendingPairLink.collectAsState()
     val pendingTv by c.pendingPairTv.collectAsState()
+    val typed = rememberSaveable(saver = Typed.Saver) { Typed() }
+    fun leaveForm() {
+        typed.password = ""
+        typed.code = ""
+        vm.show(PairViewModel.Mode.Choose)
+    }
 
     // A TV's code scanned with the camera app before this phone is signed in: it needs a sign-in to send.
     LaunchedEffect(pendingTv) {
@@ -122,7 +149,7 @@ fun PairScreen() {
         }
     }
 
-    BackHandler(enabled = vm.mode != PairViewModel.Mode.Choose && vm.busy == null) { vm.show(PairViewModel.Mode.Choose) }
+    BackHandler(enabled = vm.mode != PairViewModel.Mode.Choose && vm.busy == null) { leaveForm() }
 
     if (vm.mode == PairViewModel.Mode.Scan && vm.busy == null) {
         Box(Modifier.fillMaxSize()) {
@@ -185,15 +212,21 @@ fun PairScreen() {
                     TextButton(onClick = { vm.show(PairViewModel.Mode.Choose) }, modifier = Modifier.startFocus()) { Text("Back") }
                 }
                 PairViewModel.Mode.Servers -> ServerList(vm.servers, onPick = { vm.showTvCode(it.base, it.name) }, onBack = { vm.show(PairViewModel.Mode.Choose) })
-                PairViewModel.Mode.TvAddress -> TvAddressForm(onGo = { vm.showTvCode(it) }, onBack = { vm.show(PairViewModel.Mode.Choose) })
+                PairViewModel.Mode.TvAddress -> TvAddressForm(typed, onGo = { vm.showTvCode(it) }, onBack = ::leaveForm)
                 PairViewModel.Mode.TvCode -> vm.tvWait?.let { ApproveCode(it, onBack = { vm.show(PairViewModel.Mode.Choose) }) }
-                PairViewModel.Mode.Code -> CodeForm(onPair = vm::pairCode, onBack = { vm.show(PairViewModel.Mode.Choose) })
-                PairViewModel.Mode.Password -> PasswordForm(onSignIn = vm::signIn, onBack = { vm.show(PairViewModel.Mode.Choose) })
+                PairViewModel.Mode.Code -> CodeForm(typed, onPair = vm::pairCode, onBack = ::leaveForm)
+                PairViewModel.Mode.Password -> PasswordForm(typed, onSignIn = vm::signIn, onBack = ::leaveForm)
             }
 
             vm.error?.let {
+                // Below the form, so on a TV it can be past the screen's edge: shown once the form has taken the focus.
+                val view = remember { BringIntoViewRequester() }
+                LaunchedEffect(it, vm.busy) {
+                    repeat(3) { withFrameNanos { } }
+                    view.bringIntoView()
+                }
                 Spacer(Modifier.height(16.dp))
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.bringIntoViewRequester(view))
             }
         }
     }
@@ -336,8 +369,7 @@ private fun ServerList(servers: List<FoundServer>, onPick: (FoundServer) -> Unit
 
 /** Nothing answered on this network: Reelhouse's address, typed, to show the code from. */
 @Composable
-private fun TvAddressForm(onGo: (String) -> Unit, onBack: () -> Unit) {
-    var address by rememberSaveable { mutableStateOf("") }
+private fun TvAddressForm(typed: Typed, onGo: (String) -> Unit, onBack: () -> Unit) {
     Text(
         "Type Reelhouse's address (as you'd type it in a web browser at home). This TV then shows a code to approve on your phone.",
         style = MaterialTheme.typography.bodyMedium,
@@ -345,18 +377,19 @@ private fun TvAddressForm(onGo: (String) -> Unit, onBack: () -> Unit) {
         textAlign = TextAlign.Center,
     )
     Spacer(Modifier.height(16.dp))
-    AddressField(address) { address = it }
+    AddressField(typed, onDone = { if (typed.address.isNotBlank()) onGo(typed.address) })
     Spacer(Modifier.height(16.dp))
-    Button(onClick = { onGo(address) }, enabled = address.isNotBlank(), modifier = Modifier.fillMaxWidth(), height = 48.dp) {
+    Button(onClick = { onGo(typed.address) }, enabled = typed.address.isNotBlank(), modifier = Modifier.fillMaxWidth(), height = 48.dp) {
         Text("Show the code")
     }
     TextButton(onClick = onBack) { Text("Back") }
 }
 
 @Composable
-private fun CodeForm(onPair: (String, String) -> Unit, onBack: () -> Unit) {
-    var address by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
+private fun CodeForm(typed: Typed, onPair: (String, String) -> Unit, onBack: () -> Unit) {
+    val ready = typed.address.isNotBlank() && typed.code.count { it.isLetterOrDigit() } >= 8
+    val codeFirst = remember { typed.address.isNotBlank() }
+    val codeBox = remember { RemoteTextBoxHandle() }
     Text(
         "On the same network as Reelhouse, enter its address and the code shown under the QR code.",
         style = MaterialTheme.typography.bodyMedium,
@@ -364,31 +397,36 @@ private fun CodeForm(onPair: (String, String) -> Unit, onBack: () -> Unit) {
         textAlign = TextAlign.Center,
     )
     Spacer(Modifier.height(16.dp))
-    AddressField(address) { address = it }
+    AddressField(typed, first = !codeFirst, next = codeBox)
     Spacer(Modifier.height(8.dp))
-    RemoteTextBox(Modifier.fillMaxWidth()) { box ->
+    RemoteTextBox("Pairing code", Modifier.startFocusIf(codeFirst).fillMaxWidth(), example = "XXXX-XXXX", handle = codeBox) { box ->
     OutlinedTextField(
-        value = code,
-        onValueChange = { code = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(12) },
+        interactionSource = interactions,
+        value = typed.code,
+        onValueChange = { typed.code = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' || ch == ' ' }.take(12) },
         label = { Text("Pairing code") },
         placeholder = { Text("XXXX-XXXX") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+        keyboardActions = doneThen { if (ready) onPair(typed.address, typed.code) },
         modifier = Modifier.fillMaxWidth().then(box),
     )
     }
     Spacer(Modifier.height(16.dp))
-    Button(onClick = { onPair(address, code) }, enabled = address.isNotBlank() && code.count { it.isLetterOrDigit() } >= 8, modifier = Modifier.fillMaxWidth(), height = 48.dp) {
+    Button(onClick = { onPair(typed.address, typed.code) }, enabled = ready, modifier = Modifier.fillMaxWidth(), height = 48.dp) {
         Text("Pair")
     }
     TextButton(onClick = onBack) { Text("Back") }
 }
 
 @Composable
-private fun PasswordForm(onSignIn: (String, String, String) -> Unit, onBack: () -> Unit) {
-    var address by rememberSaveable { mutableStateOf("") }
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+private fun PasswordForm(typed: Typed, onSignIn: (String, String, String) -> Unit, onBack: () -> Unit) {
+    val ready = typed.address.isNotBlank() && typed.username.isNotBlank() && typed.password.isNotEmpty()
+    // With a remote: the first box still to fill, or the password when a sign-in has failed.
+    val addressFirst = remember { typed.address.isBlank() }
+    val usernameFirst = remember { !addressFirst && typed.username.isBlank() }
+    val usernameBox = remember { RemoteTextBoxHandle() }
+    val passwordBox = remember { RemoteTextBoxHandle() }
     Text(
         "Signing in with a password works at this address only. Pairing with the QR code also lets the app reach Reelhouse away from home.",
         style = MaterialTheme.typography.bodyMedium,
@@ -396,37 +434,58 @@ private fun PasswordForm(onSignIn: (String, String, String) -> Unit, onBack: () 
         textAlign = TextAlign.Center,
     )
     Spacer(Modifier.height(16.dp))
-    AddressField(address) { address = it }
+    AddressField(typed, first = addressFirst, next = usernameBox)
     Spacer(Modifier.height(8.dp))
-    RemoteTextBox(Modifier.fillMaxWidth()) { box ->
-        OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth().then(box))
+    RemoteTextBox("Username", Modifier.startFocusIf(usernameFirst).fillMaxWidth(), handle = usernameBox) { box ->
+    OutlinedTextField(
+        typed.username, { typed.username = it }, label = { Text("Username") }, singleLine = true, interactionSource = interactions,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onNext = { goOnTo(passwordBox) }),
+        modifier = Modifier.fillMaxWidth().then(box),
+    )
     }
     Spacer(Modifier.height(8.dp))
-    RemoteTextBox(Modifier.fillMaxWidth()) { box ->
+    RemoteTextBox("Password", Modifier.startFocusIf(!addressFirst && !usernameFirst).fillMaxWidth(), handle = passwordBox) { box ->
     OutlinedTextField(
-        password, { password = it }, label = { Text("Password") }, singleLine = true,
+        typed.password, { typed.password = it }, label = { Text("Password") }, singleLine = true, interactionSource = interactions,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        keyboardActions = doneThen { if (ready) onSignIn(typed.address, typed.username, typed.password) },
         modifier = Modifier.fillMaxWidth().then(box),
     )
     }
     Spacer(Modifier.height(16.dp))
-    Button(onClick = { onSignIn(address, username, password) }, enabled = address.isNotBlank() && username.isNotBlank() && password.isNotEmpty(), modifier = Modifier.fillMaxWidth(), height = 48.dp) {
+    Button(onClick = { onSignIn(typed.address, typed.username, typed.password) }, enabled = ready, modifier = Modifier.fillMaxWidth(), height = 48.dp) {
         Text("Sign in")
     }
     TextButton(onClick = onBack) { Text("Back") }
 }
 
+/** The keyboard's Done puts it away, as ever, and then does what the form's button does. */
+private fun doneThen(action: () -> Unit) = KeyboardActions(onDone = {
+    defaultKeyboardAction(ImeAction.Done)
+    action()
+})
+
 @Composable
-private fun AddressField(value: String, onChange: (String) -> Unit) {
-    RemoteTextBox(Modifier.startFocus().fillMaxWidth()) { box ->
+private fun Modifier.startFocusIf(first: Boolean): Modifier = if (first) startFocus() else this
+
+/**
+ * Reelhouse's address, where the focus starts if it's [first]. The keyboard's Next goes on to [next]; where it's the
+ * only box, there's Done instead.
+ */
+@Composable
+private fun AddressField(typed: Typed, first: Boolean = true, next: RemoteTextBoxHandle? = null, onDone: () -> Unit = {}) {
+    RemoteTextBox("Reelhouse address", Modifier.startFocusIf(first).fillMaxWidth(), example = "192.168.1.20:8484") { box ->
     OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
+        interactionSource = interactions,
+        value = typed.address,
+        onValueChange = { typed.address = it },
         label = { Text("Reelhouse address") },
         placeholder = { Text("192.168.1.20:8484") },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = if (next != null) ImeAction.Next else ImeAction.Done),
+        keyboardActions = if (next != null) KeyboardActions(onNext = { goOnTo(next) }) else doneThen(onDone),
         modifier = Modifier.fillMaxWidth().then(box),
     )
     }

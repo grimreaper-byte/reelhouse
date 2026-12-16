@@ -7,19 +7,24 @@ import android.content.res.Configuration
 import android.os.SystemClock
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
@@ -47,9 +53,13 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.PlatformTextInputSession
 import androidx.compose.ui.unit.dp
 import app.reelhouse.android.ui.theme.Palette
 import kotlinx.coroutines.launch
@@ -88,6 +98,7 @@ fun deviceForm(tvBox: Boolean, phone: Boolean, fireTv: Boolean): String? = when 
     else -> "tablet"
 }
 
+private val ARROWS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
 private const val ARROW_MOVED_FOCUS_MS = 400L
 private const val KEEP_FROM_EDGE = 0.12f
 private val ARROW_SCROLL = 160.dp
@@ -233,18 +244,36 @@ fun Modifier.endOfRow(last: Boolean): Modifier = if (last) focusProperties { rig
 /**
  * A text box, which on a touch screen is just that. A text box brings up the keyboard as soon as it has the focus, and on
  * a remote the keyboard takes over the screen, so moving past a box would trap you in it. So there the focus lands on
- * this instead, around the box, and OK on it opens the box. [content] puts the modifier it's given on its text box.
+ * this instead, around the box, and OK on it opens the box. [content] puts the modifier it's given on its text box, and
+ * [RemoteTextBoxScope.interactions], so that the box's own outline shows the focus; a box without one ([outlined] false)
+ * gets the usual ring. [title] is what to type, and [example] what that looks like, for a keyboard that covers the box:
+ * a Fire TV's shows the one at its top and the other, faintly, until something's typed.
  * [down] is where Down goes, for a box as wide as the screen: from that, the nearest thing below is whatever is closest to
  * the screen's middle. If it isn't on screen any more, the usual search decides. A button inside the box that empties it
- * (its ✕) gets [RemoteTextBoxScope.clearButton].
+ * (its ✕) gets [RemoteTextBoxScope.clearButton]. With a [handle], the box before it can go on to it
+ * ([RemoteTextBoxScope.goOnTo]).
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun RemoteTextBox(modifier: Modifier = Modifier, opened: Boolean = false, down: FocusRequester? = null, content: @Composable RemoteTextBoxScope.(Modifier) -> Unit) {
+fun RemoteTextBox(
+    title: String,
+    modifier: Modifier = Modifier,
+    example: String? = null,
+    opened: Boolean = false,
+    outlined: Boolean = true,
+    down: FocusRequester? = null,
+    handle: RemoteTextBoxHandle? = null,
+    content: @Composable RemoteTextBoxScope.(Modifier) -> Unit,
+) {
     if (!LocalRemoteDevice.current) {
-        Box(modifier) { TouchTextBox.content(Modifier) }
+        val box = remember { FocusRequester() }
+        val touch = remember { TouchTextBox() }
+        SideEffect { handle?.open = { runCatching { box.requestFocus() } } }
+        Box(modifier) { touch.content(Modifier.focusRequester(box)) }
         return
     }
     var open by rememberSaveable { mutableStateOf(opened) } // coming back to the screen, the focus goes where it was
+    SideEffect { handle?.open = { open = true } }
     var hadFocus by remember { mutableStateOf(false) }
     var comeBack by remember { mutableStateOf(false) }
     val state = remember {
@@ -252,17 +281,20 @@ fun RemoteTextBox(modifier: Modifier = Modifier, opened: Boolean = false, down: 
             var lastArrowAt = 0L
             var onTheBox = false // rather than a button inside it (Clear)
             var onTheFrame = false // the box while it's shut: the focus on it, not on its ✕
+            var goingOn = false // to the next box, with the keyboard's Next
         }
     }
     val inner = remember { FocusRequester() }
     val outer = remember { FocusRequester() }
     val clear = remember { FocusRequester() }
+    val view = remember { BringIntoViewRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    // An arrow is noted before it moves the focus, as the box hears that it has lost it during the move.
     val toDown = Modifier.onPreviewKeyEvent { event ->
-        val moved = down != null && event.key == Key.DirectionDown && event.type == KeyEventType.KeyDown && runCatching { down.requestFocus() }.isSuccess
-        if (moved) state.lastArrowAt = SystemClock.uptimeMillis()
-        moved
+        if (down == null || event.key != Key.DirectionDown || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        state.lastArrowAt = SystemClock.uptimeMillis()
+        runCatching { down.requestFocus() }.isSuccess
     }
     // The ✕ is inside the box, where moving the focus never looks from the box itself: Right goes there by hand (when
     // there is one: not with the box empty), and Left back.
@@ -271,6 +303,13 @@ fun RemoteTextBox(modifier: Modifier = Modifier, opened: Boolean = false, down: 
     }
     val scope = remember {
         object : RemoteTextBoxScope {
+            override val interactions = MutableInteractionSource()
+
+            override fun goOnTo(next: RemoteTextBoxHandle) {
+                state.goingOn = true
+                next.open()
+            }
+
             override fun Modifier.clearButton(): Modifier = focusRequester(clear).onPreviewKeyEvent { event ->
                 when (event.key) {
                     Key.DirectionLeft -> {
@@ -289,9 +328,11 @@ fun RemoteTextBox(modifier: Modifier = Modifier, opened: Boolean = false, down: 
         }
     }
     Box(
-        modifier.focusRequester(outer).focusProperties { canFocus = !open }.then(toDown).then(toClear)
-            .onFocusChanged { state.onTheFrame = it.isFocused }.clickable { open = true },
+        modifier.bringIntoViewRequester(view).focusRequester(outer).focusProperties { canFocus = !open }.then(toDown).then(toClear)
+            .onFocusChanged { state.onTheFrame = it.isFocused }
+            .clickable(if (outlined) scope.interactions else null, if (outlined) null else LocalIndication.current) { open = true },
     ) {
+        InterceptPlatformTextInput(remember(title, example) { TitledKeyboard(title, example) }) {
         scope.content(
             Modifier
                 .focusProperties { canFocus = open }
@@ -300,12 +341,13 @@ fun RemoteTextBox(modifier: Modifier = Modifier, opened: Boolean = false, down: 
                     state.onTheBox = it.isFocused
                     if (it.hasFocus) {
                         hadFocus = true
+                        state.goingOn = false
                     } else if (hadFocus) { // not when it's only just been opened and is yet to get the focus
                         hadFocus = false
                         open = false
                         // Android lets go of the focus when the keyboard goes away, and it lands on the sidebar: back
-                        // here, unless it was an arrow key that moved it on.
-                        comeBack = SystemClock.uptimeMillis() - state.lastArrowAt > ARROW_MOVED_FOCUS_MS
+                        // here, unless it was an arrow key or the keyboard's Next that moved it on.
+                        comeBack = !state.goingOn && SystemClock.uptimeMillis() - state.lastArrowAt > ARROW_MOVED_FOCUS_MS
                     }
                 }
                 .onPreviewKeyEvent { event ->
@@ -316,18 +358,27 @@ fun RemoteTextBox(modifier: Modifier = Modifier, opened: Boolean = false, down: 
                         }
                         // The arrows move on rather than along the text in it.
                         else -> {
-                            val arrow = keepFocus(event, focus)
-                            if (arrow) state.lastArrowAt = SystemClock.uptimeMillis()
-                            arrow
+                            if (event.key in ARROWS) state.lastArrowAt = SystemClock.uptimeMillis()
+                            val sideways = event.key == Key.DirectionLeft || event.key == Key.DirectionRight
+                            when {
+                                !state.onTheBox && sideways -> false // on the ✕, which has its own (clearButton)
+                                event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown && runCatching { clear.requestFocus() }.isSuccess -> {
+                                    open = false // as when the ✕ is reached from the frame: the focus can go back to that
+                                    true
+                                }
+                                else -> keepFocus(event, focus)
+                            }
                         }
                     }
                 },
         )
+        }
     }
     LaunchedEffect(open) {
         if (open) {
             withFrameNanos { }
             runCatching { inner.requestFocus() }
+            view.bringIntoView() // reached with Next, it may be under the keyboard, which is up already
         }
     }
     LaunchedEffect(comeBack) {
@@ -339,14 +390,41 @@ fun RemoteTextBox(modifier: Modifier = Modifier, opened: Boolean = false, down: 
     }
 }
 
+/** Another box's way to a [RemoteTextBox], to open it: remembered by what holds them both. */
+class RemoteTextBoxHandle {
+    internal var open: () -> Unit = {}
+}
+
 /** What a [RemoteTextBox]'s content has besides its text box's modifier. */
 interface RemoteTextBoxScope {
+    /** For the text box's `interactionSource`: it then looks the same with the focus on it as when it's typed in. */
+    val interactions: MutableInteractionSource
+
+    /** For the keyboard's Next: on to the box with this handle, to type in that. */
+    fun goOnTo(next: RemoteTextBoxHandle)
+
     /** For the button inside the box that empties it (its ✕), so a remote can reach it: Right from the box. */
     fun Modifier.clearButton(): Modifier
 }
 
-private object TouchTextBox : RemoteTextBoxScope {
+private class TouchTextBox : RemoteTextBoxScope {
+    override val interactions = MutableInteractionSource()
+    override fun goOnTo(next: RemoteTextBoxHandle) = next.open()
     override fun Modifier.clearButton(): Modifier = this
+}
+
+/** Tells the keyboard what's being typed, which Compose's own text boxes don't. */
+@OptIn(ExperimentalComposeUiApi::class)
+private class TitledKeyboard(private val title: String, private val example: String?) : PlatformTextInputInterceptor {
+    override suspend fun interceptStartInputMethod(request: PlatformTextInputMethodRequest, nextHandler: PlatformTextInputSession): Nothing =
+        nextHandler.startInputMethod(
+            PlatformTextInputMethodRequest { info ->
+                request.createInputConnection(info).also {
+                    info.label = title
+                    info.hintText = example
+                }
+            },
+        )
 }
 
 /**

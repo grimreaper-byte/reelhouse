@@ -123,7 +123,7 @@ fun SearchScreen(initial: String, onOpenItem: (Item) -> Unit, onBack: () -> Unit
             TopAppBar(
                 title = {
                     // Opened straight away, on a remote too: typing is what this screen is for.
-                    RemoteTextBox(Modifier.fillMaxWidth(), opened = initial.isEmpty(), down = firstResult.takeIf { (results as? SearchViewModel.Results.Done)?.results?.isEmpty == false }) { box ->
+                    RemoteTextBox("Search movies, shows, people", Modifier.fillMaxWidth(), outlined = false, opened = initial.isEmpty(), down = firstResult.takeIf { (results as? SearchViewModel.Results.Done)?.results?.isEmpty == false }) { box ->
                     TextField(
                         value = query,
                         onValueChange = vm::setQuery,
