@@ -121,6 +121,52 @@ class ReelhouseApiTest {
     }
 
     @Test
+    fun `a film that isn't on the server - its page, what goes with it, and someone in its cast`() = runTest {
+        server.enqueue(json(200, """{"film":{"type":"movie","tmdbId":9361,"title":"The Last of the Mohicans","year":1992,"duration":6720,"genres":["Action"],
+            "cast":[{"name":"Daniel Day-Lewis","role":"Hawkeye","profile":null,"tmdbId":11856}],"images":{"poster":"/api/tmdb-image/poster/m.jpg","backdrop":null,"thumb":null}},
+            "itemId":null,"request":{"id":5,"username":"kid","mine":false,"canRemove":true},"requests":{"enabled":true,"limit":{"max":3,"open":1}}}"""))
+        val page = api().film(9361)
+        assertEquals("/api/films/9361", server.takeRequest().url.encodedPath)
+        assertEquals("The Last of the Mohicans", page.film.title)
+        assertEquals(11856L, page.film.cast.single().tmdbId)
+        assertNull(page.itemId)
+        assertTrue(page.request!!.canRemove)
+        assertEquals(3, page.requests.limit?.max)
+
+        server.enqueue(json(200, """{"similar":[],"byCast":[]}"""))
+        api().filmRelated(9361)
+        assertEquals("/api/films/9361/related", server.takeRequest().url.encodedPath)
+
+        server.enqueue(json(200, """{"name":"Daniel Day-Lewis","others":{"status":"ok","items":[{"tmdbId":9361,"title":"The Last of the Mohicans"}]},"filmPages":true}"""))
+        assertTrue(api().person("Daniel Day-Lewis", null, 11856).filmPages)
+        server.takeRequest().url.let {
+            assertEquals("11856", it.queryParameter("tmdb"))
+            assertNull(it.queryParameter("item"))
+        }
+
+        // A server from before these pages: the films are listed, with nothing to open.
+        server.enqueue(json(200, """{"name":"Daniel Day-Lewis","others":{"status":"ok","items":[]}}"""))
+        assertEquals(false, api().person("Daniel Day-Lewis", 7).filmPages)
+    }
+
+    @Test
+    fun `Home asks for Coming soon, and a show in it has its own page and request`() = runTest {
+        server.enqueue(json(200, """{"hubs":[],"libraries":[]}"""))
+        api().home()
+        assertEquals("channels=1&soon=1", server.takeRequest().url.encodedQuery)
+        server.enqueue(json(200, """{"film":{"type":"show","tmdbId":7,"title":"A Show","comingOn":"2027-01-06"},"itemId":null,"request":null,"requests":{"enabled":true,"limit":null}}"""))
+        assertEquals("2027-01-06", api().film(7, show = true).film.comingOn)
+        assertEquals("/api/shows/7", server.takeRequest().url.encodedPath)
+        server.enqueue(json(200, """{"similar":[],"byCast":[]}"""))
+        api().filmRelated(7, show = true)
+        assertEquals("/api/shows/7/related", server.takeRequest().url.encodedPath)
+        val asked = """{"request":{"id":3,"type":"show","tmdbId":7,"title":"A Show","requestedAt":1,"user":{"id":2,"username":"sam"}}}"""
+        server.enqueue(json(201, asked))
+        assertEquals("show", api().addRequest(7, show = true).type)
+        assertEquals("""{"tmdbId":7,"type":"show"}""", server.takeRequest().body?.utf8())
+    }
+
+    @Test
     fun `requests - the list, finding films, asking and removing`() = runTest {
         server.enqueue(json(200, """{"available":true,"requests":[{"id":4,"tmdbId":949,"title":"Heat","year":1995,"poster":"/api/tmdb-image/poster/heat.jpg",
             "overview":null,"requestedAt":1793145600000,"user":{"id":2,"username":"sam","avatar":null},"canRemove":true}]}"""))
@@ -129,12 +175,15 @@ class ReelhouseApiTest {
         assertEquals("sam", list.requests.single().user.username)
 
         server.enqueue(json(200, """{"results":[{"tmdbId":949,"title":"Heat","year":1995,"poster":null,"onServer":7,"request":null},
-            {"tmdbId":9361,"title":"The Last of the Mohicans","year":1992,"onServer":null,"request":{"id":5,"username":"kid","mine":false}}]}"""))
+            {"type":"show","tmdbId":949,"title":"Heat","year":2023,"onServer":null,"request":{"id":5,"username":"kid","mine":false}}]}"""))
         val films = api().searchFilms("heat & dust 1995")
         assertEquals(7L, films[0].onServer)
         assertEquals("kid", films[1].request?.username)
         server.takeRequest() // the list
-        assertEquals("heat & dust 1995", server.takeRequest().url.queryParameter("q"))
+        val found = server.takeRequest().url
+        assertEquals("heat & dust 1995", found.queryParameter("q"))
+        assertEquals("1", found.queryParameter("shows"))
+        assertEquals(listOf("movie-949", "show-949"), films.map { it.key }) // TMDB numbers them separately
 
         server.enqueue(json(201, """{"request":{"id":6,"tmdbId":9361,"title":"The Last of the Mohicans","requestedAt":1,"user":{"id":1,"username":"me"},"canRemove":true}}"""))
         assertEquals(6L, api().addRequest(9361).id)

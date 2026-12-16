@@ -36,6 +36,7 @@ import app.reelhouse.android.ui.common.keepFocus
 import app.reelhouse.android.ui.downloads.DownloadsScreen
 import app.reelhouse.android.ui.home.HomeNav
 import app.reelhouse.android.ui.home.HomeScreen
+import app.reelhouse.android.ui.item.FilmScreen
 import app.reelhouse.android.ui.item.ItemNav
 import app.reelhouse.android.ui.item.ItemScreen
 import app.reelhouse.android.ui.library.LibraryScreen
@@ -81,8 +82,11 @@ import kotlinx.serialization.Serializable
 /** Watching a channel (or listening to a station) from the guide. */
 @Serializable data class LiveKey(val channel: String, val radio: Boolean = false) : NavKey
 
-/** A cast member's page; [fromItem] is the movie or show they were picked from. */
-@Serializable data class PersonKey(val name: String, val fromItem: Long? = null) : NavKey
+/** A film ([show]: a show) that isn't on the server, by its TMDB id (from a cast member's page or Coming soon): to read about it and ask for it. */
+@Serializable data class FilmKey(val tmdbId: Long, val show: Boolean = false) : NavKey
+
+/** A cast member's page; [fromItem] is the movie or show they were picked from, [tmdbId] theirs when picked from a [FilmKey]. */
+@Serializable data class PersonKey(val name: String, val fromItem: Long? = null, val tmdbId: Long? = null) : NavKey
 
 /**
  * [startAt] in seconds; -1 resumes where the item was left. [request]: a phone's play command (its id), so playing the
@@ -147,7 +151,7 @@ private fun SignedIn() {
         ItemNav(
             open = { id -> backStack.add(ItemKey(id)) },
             play = play,
-            person = { name, fromItem -> backStack.add(PersonKey(name, fromItem)) },
+            person = { who, fromItem -> backStack.add(PersonKey(who.name, fromItem, who.tmdbId.takeIf { fromItem == null })) },
             back = backFrom(key),
             remote = openRemote,
         )
@@ -203,6 +207,7 @@ private fun SignedIn() {
                     HomeScreen(
                         HomeNav(
                             openItem = { backStack.add(ItemKey(it.id)) },
+                            openFilm = { tmdbId, show -> backStack.add(FilmKey(tmdbId, show)) },
                             watchChannel = { watch(it.uuid, it.radio) },
                             search = { backStack.add(SearchKey()) },
                             settings = { backStack.add(SettingsKey) },
@@ -215,7 +220,14 @@ private fun SignedIn() {
                 entry<LibraryKey> { key -> LibraryScreen(key.id, key.name, onOpenItem = { backStack.add(ItemKey(it.id)) }, onBack = backFrom(key)) }
                 entry<ItemKey> { key -> ItemScreen(key.id, itemNav(key)) }
                 entry<SearchKey> { key -> SearchScreen(key.query, onOpenItem = { backStack.add(ItemKey(it.id)) }, onBack = backFrom(key)) }
-                entry<PersonKey> { key -> PersonScreen(key.name, key.fromItem, onOpenItem = { backStack.add(ItemKey(it.id)) }, onBack = backFrom(key)) }
+                entry<PersonKey> { key -> PersonScreen(key.name, key.fromItem, key.tmdbId, onOpenItem = { backStack.add(ItemKey(it.id)) }, onOpenFilm = { backStack.add(FilmKey(it)) }, onBack = backFrom(key)) }
+                entry<FilmKey> { key ->
+                    // On the server by now: its own page takes this one's place.
+                    FilmScreen(key.tmdbId, key.show, itemNav(key), onArrived = { id ->
+                        val at = backStack.indexOf(key)
+                        if (at >= 0) backStack[at] = ItemKey(id)
+                    })
+                }
                 entry<GuideKey> { key -> GuideScreen(key.radio, onPlay = { watch(it.uuid, it.radio) }, onBack = backFrom(key)) }
                 entry<LiveKey> { key -> LivePlayerScreen(key.channel, key.radio, onBack = backFrom(key)) }
                 entry<SettingsKey> { SettingsScreen(onBack = backFrom(SettingsKey), onLicences = { backStack.add(LicencesKey) }, onPairTv = { backStack.add(PairTvKey()) }) }

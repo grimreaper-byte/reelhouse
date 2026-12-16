@@ -5,6 +5,7 @@ import {
   initialStack,
   isDestination,
   push,
+  replace,
   Route,
   sameDestination,
   sameRoute,
@@ -68,6 +69,26 @@ describe('the screen stack', () => {
     );
     expect(isDestination(film)).toBe(false);
     expect(isDestination({name: 'settings'})).toBe(true);
+  });
+
+  it("has pages for films and shows that aren't on the server, told apart by kind", () => {
+    const heat: Route = {name: 'film', tmdbId: 949, show: false};
+    const s = push(goTo(initialStack(), {name: 'requests'}), heat);
+    expect(names(s)).toEqual(['home', 'requests', 'film']);
+    expect(selectedIn(s)).toEqual({name: 'requests'});
+    expect(push(s, {name: 'film', tmdbId: 949, show: false})).toBe(s);
+    expect(push(s, {name: 'film', tmdbId: 949, show: true})).toHaveLength(4);
+    expect(sameRoute({name: 'person', person: 'Sam', tmdbId: 5}, {name: 'person', person: 'Sam', tmdbId: 6})).toBe(false);
+  });
+
+  it("puts a film's own page in its place once it's on the server, keeping the rest", () => {
+    const heat: Route = {name: 'film', tmdbId: 949, show: false};
+    const s = push(goTo(initialStack(), {name: 'requests'}), heat);
+    const t = replace(s, heat, film);
+    expect(names(t)).toEqual(['home', 'requests', 'item']);
+    expect([t[0], t[1]]).toEqual([s[0], s[1]]);
+    expect(t[2].key).not.toBe(s[2].key);
+    expect(replace(t, heat, film)).toBe(t); // it isn't open any more
   });
 
   it('has Live TV and Radio as sidebar pages, with the live player over everything', () => {

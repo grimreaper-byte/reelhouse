@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -90,6 +92,7 @@ import app.reelhouse.android.data.model.MediaInfo
 import app.reelhouse.android.data.model.Related
 import app.reelhouse.android.data.model.Version
 import app.reelhouse.android.ui.common.LoadableContent
+import app.reelhouse.android.ui.common.dayText
 import app.reelhouse.android.ui.common.focusRow
 import app.reelhouse.android.ui.common.formatDuration
 import app.reelhouse.android.ui.common.formatPosition
@@ -118,14 +121,13 @@ class ItemNav(
     val open: (Long) -> Unit,
     /** Plays an item from a position in seconds; -1 resumes where it was left. */
     val play: (Long, Double) -> Unit,
-    /** A cast member's page, with the movie or show they were picked from. */
-    val person: (String, Long) -> Unit,
+    /** A cast member's page, with the movie or show they were picked from (none for a film that isn't on the server). */
+    val person: (CastMember, Long?) -> Unit,
     val back: () -> Unit,
     /** The phone remote's screen (ui/remote). */
     val remote: () -> Unit = {},
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ItemScreen(id: Long, nav: ItemNav) {
     val c = LocalContext.current.container
@@ -144,10 +146,78 @@ fun ItemScreen(id: Long, nav: ItemNav) {
         }
     }
 
+    var menuOpen by remember { mutableStateOf(false) }
+    var pickingVersion by remember { mutableStateOf(false) }
+    DetailPage(
+        title = details.data?.let { titleFor(it) } ?: "",
+        backdrop = details.data?.let { backdropOf(it) },
+        back = nav.back,
+        snackbar = snackbar,
+        actions = {
+            CastButton(onRemote = nav.remote)
+            // A film with more than one copy (SD and HD, say): pick which one to play.
+            if ((details.data?.item?.versions?.size ?: 0) > 1) {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Play version…") },
+                            leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                pickingVersion = true
+                            },
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding, list, toTop ->
+        LoadableContent(details, onRetry = vm::load, modifier = Modifier.padding(padding)) { d ->
+            LazyColumn(Modifier.fillMaxSize().padding(padding), state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
+                item(key = "header") {
+                    Header(d, nav, toTop) {
+                        PlayButtons(d, nav)
+                        val watched = d.item.isWatched
+                        FilledTonalButton(onClick = { vm.setWatched(d.item, !watched) }, enabled = d.item.id !in busy) {
+                            Icon(if (watched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (watched) "Watched" else "Mark watched")
+                        }
+                        if (d.item.type == "season") SeasonDownloadButton(d.children, d.show?.title, d.show?.id)
+                        else DownloadButton(d.item, d.show?.title, d.show?.id)
+                        remaining(d.item)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextDim) }
+                    }
+                }
+                when (d.item.type) {
+                    "show" -> showSections(d, related, nav)
+                    "season" -> seasonSections(d, busy, downloaded, nav, vm::setWatched)
+                    "episode" -> episodeSections(d, nav)
+                    else -> movieSections(d, related, nav)
+                }
+            }
+        }
+    }
+    if (pickingVersion) details.data?.let { VersionsDialog(it.item, nav, onDismiss = { pickingVersion = false }) }
+}
+
+/**
+ * What every title's page is laid out on, that of a film that isn't on the server included (FilmScreen): its artwork,
+ * the top bar, and [content], given the room the bar takes, the list to scroll and how to go back to its top.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DetailPage(
+    title: String,
+    backdrop: String?,
+    back: () -> Unit,
+    snackbar: SnackbarHostState,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable (PaddingValues, LazyListState, toTop: () -> Unit) -> Unit,
+) {
     // The artwork stays still behind the page, as in the web app, and the page scrolls over it, starting just under
     // the top bar: dimmed behind it, and darker all over as the page is scrolled, so what comes up stays readable.
     // The server offers a backdrop address even when it may have nothing to show; then there's none.
-    val backdrop = details.data?.let { backdropOf(it) }
     var backdropFailed by remember(backdrop) { mutableStateOf(false) }
     val art = backdrop != null && !backdropFailed
     val window = LocalWindowInfo.current.containerSize
@@ -165,8 +235,6 @@ fun ItemScreen(id: Long, nav: ItemNav) {
     }
     // The top bar is clear over the artwork and turns solid once the page has scrolled.
     val bar = TopAppBarDefaults.pinnedScrollBehavior()
-    var menuOpen by remember { mutableStateOf(false) }
-    var pickingVersion by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Palette.Background)) {
         if (art) Backdrop(backdrop!!, dim, onError = { backdropFailed = true })
@@ -176,27 +244,9 @@ fun ItemScreen(id: Long, nav: ItemNav) {
             containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
-                    title = { Text(details.data?.let { titleFor(it) } ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { IconButton(onClick = nav.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
-                    actions = {
-                        CastButton(onRemote = nav.remote)
-                        // A film with more than one copy (SD and HD, say): pick which one to play.
-                        if ((details.data?.item?.versions?.size ?: 0) > 1) {
-                            Box {
-                                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
-                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Play version…") },
-                                        leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
-                                        onClick = {
-                                            menuOpen = false
-                                            pickingVersion = true
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    },
+                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+                    actions = actions,
                     expandedHeight = statusRow.height,
                     windowInsets = statusRow.insets,
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Palette.Background),
@@ -204,22 +254,7 @@ fun ItemScreen(id: Long, nav: ItemNav) {
                 )
             },
             snackbarHost = { SnackbarHost(snackbar) },
-        ) { padding ->
-            LoadableContent(details, onRetry = vm::load, modifier = Modifier.padding(padding)) { d ->
-                LazyColumn(Modifier.fillMaxSize().padding(padding), state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
-                    item(key = "header") {
-                        Header(d, nav, watchedBusy = d.item.id in busy, onWatched = { vm.setWatched(d.item, it) }, toTop = { scope.launch { list.animateScrollToItem(0) } })
-                    }
-                    when (d.item.type) {
-                        "show" -> showSections(d, related, nav)
-                        "season" -> seasonSections(d, busy, downloaded, nav, vm::setWatched)
-                        "episode" -> episodeSections(d, nav)
-                        else -> movieSections(d, related, nav)
-                    }
-                }
-            }
-        }
-        if (pickingVersion) details.data?.let { VersionsDialog(it.item, nav, onDismiss = { pickingVersion = false }) }
+        ) { padding -> content(padding, list) { scope.launch { list.animateScrollToItem(0) } } }
     }
 }
 
@@ -321,10 +356,10 @@ private fun titleFor(d: ItemDetails) = when (d.item.type) {
 
 // ---------- header ----------
 
-/** The poster, title, buttons and overview, at the top of the page. */
+/** The poster, title, [buttons] and overview, at the top of the page. [badges] follow the year and length. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Header(d: ItemDetails, nav: ItemNav, watchedBusy: Boolean, onWatched: (Boolean) -> Unit, toTop: () -> Unit) {
+internal fun Header(d: ItemDetails, nav: ItemNav, toTop: () -> Unit, badges: List<String> = qualityLabels(d.item), buttons: @Composable () -> Unit) {
     val item = d.item
     Column {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -346,8 +381,7 @@ private fun Header(d: ItemDetails, nav: ItemNav, watchedBusy: Boolean, onWatched
                 }
                 Text(item.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 val meta = metaLine(d)
-                val qualities = qualityLabels(item)
-                if (meta.isNotEmpty() || qualities.isNotEmpty()) {
+                if (meta.isNotEmpty() || badges.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -355,7 +389,7 @@ private fun Header(d: ItemDetails, nav: ItemNav, watchedBusy: Boolean, onWatched
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
-                        qualities.forEach { QualityBadge(it) }
+                        badges.forEach { QualityBadge(it) }
                     }
                 }
                 if (item.genres.isNotEmpty()) {
@@ -370,16 +404,7 @@ private fun Header(d: ItemDetails, nav: ItemNav, watchedBusy: Boolean, onWatched
             verticalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayButtons(d, nav)
-            val watched = item.isWatched
-            FilledTonalButton(onClick = { onWatched(!watched) }, enabled = !watchedBusy) {
-                Icon(if (watched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (watched) "Watched" else "Mark watched")
-            }
-            if (item.type == "season") SeasonDownloadButton(d.children, d.show?.title, d.show?.id)
-            else DownloadButton(item, d.show?.title, d.show?.id)
-            remaining(item)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextDim) }
+            buttons()
         }
         item.tagline?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = Palette.TextDim, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
@@ -427,10 +452,11 @@ private fun PlayButtons(d: ItemDetails, nav: ItemNav) {
     }
 }
 
-private fun metaLine(d: ItemDetails): String {
+internal fun metaLine(d: ItemDetails): String {
     val i = d.item
     return buildList {
-        when (i.type) {
+        if (i.comingOn != null) add("Coming ${dayText(i.comingOn)}") // (not on the server: the year is in it)
+        else when (i.type) {
             "episode" -> {
                 i.episodeLabel?.let(::add)
                 i.airDate?.let(::add)
@@ -544,27 +570,27 @@ private fun LazyListScope.episodeSections(d: ItemDetails, nav: ItemNav) {
     mediaSection(d.item.media)
 }
 
-private fun LazyListScope.movieSections(d: ItemDetails, related: Related?, nav: ItemNav) {
+internal fun LazyListScope.movieSections(d: ItemDetails, related: Related?, nav: ItemNav) {
     val i = d.item
     if (i.directors.isNotEmpty() || i.studio != null) {
         item(key = "credits") {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                if (i.directors.isNotEmpty()) Labelled("Directed by", i.directors.joinToString(", "))
-                i.studio?.let { Labelled("Studio", it) }
+                if (i.directors.isNotEmpty()) Labelled(if (i.type == "show") "Created by" else "Directed by", i.directors.joinToString(", "))
+                i.studio?.let { Labelled(if (i.type == "show") "Network" else "Studio", it) }
             }
         }
     }
-    castSection(i.cast, i.id, nav)
+    castSection(i.cast, i.id.takeIf { it > 0 }, nav)
     mediaSection(i.media, i.versions)
     relatedSections(related, nav)
 }
 
-private fun LazyListScope.castSection(cast: List<CastMember>, fromItem: Long, nav: ItemNav) {
+private fun LazyListScope.castSection(cast: List<CastMember>, fromItem: Long?, nav: ItemNav) {
     if (cast.isEmpty()) return
     item(key = "cast") {
         SectionTitle("Cast")
         LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(cast.take(30)) { person -> CastCard(person, onClick = { nav.person(person.name, fromItem) }) }
+            items(cast.take(30)) { person -> CastCard(person, onClick = { nav.person(person, fromItem) }) }
         }
     }
 }

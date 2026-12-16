@@ -181,7 +181,7 @@ data class ItemState(
 data class ShowRef(val id: Long, val title: String, val poster: String? = null)
 
 @Serializable
-data class CastMember(val name: String, val role: String? = null, val profile: String? = null)
+data class CastMember(val name: String, val role: String? = null, val profile: String? = null, val tmdbId: Long? = null)
 
 /** A movie, show, season or episode (serializeItem in server/items.js). */
 @Serializable
@@ -212,6 +212,10 @@ data class Item(
     val newCount: Int? = null,
     /** Continue Watching, when Settings → Live TV shows channels there: nothing else of this item says anything. */
     val channel: Channel? = null,
+    /** A film or show that isn't on the server (its page, and Home's Coming soon): its TMDB id, in place of [id]. */
+    val tmdbId: Long? = null,
+    /** On such a page: the day it's out ("2026-12-18"), while that's still to come. */
+    val comingOn: String? = null,
     // Only on detail pages (full = true):
     val originalTitle: String? = null,
     val tagline: String? = null,
@@ -395,6 +399,8 @@ data class PersonPage(
     val info: PersonInfo? = null,
     val items: List<Item> = emptyList(),
     val others: OtherMovies = OtherMovies(),
+    /** Those movies have pages to open (GET /api/films); servers before 0.32.0 have none. */
+    val filmPages: Boolean = false,
 )
 
 /** GET /api/search */

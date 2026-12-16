@@ -2,10 +2,12 @@ package app.reelhouse.android.ui.requests
 
 import app.reelhouse.android.data.model.FilmRequest
 import app.reelhouse.android.data.model.FilmResult
+import app.reelhouse.android.data.model.RequestLimit
 import app.reelhouse.android.data.model.RequestedBy
 import app.reelhouse.android.data.model.User
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
@@ -21,6 +23,14 @@ class RequestsLogicTest {
         assertEquals(FilmAction.AskedFor("Asked for by kid"), filmAction(film.copy(request = RequestedBy(5, "kid"))))
         assertEquals(FilmAction.AskedFor("You asked for it"), filmAction(film.copy(request = RequestedBy(5, "me", mine = true))))
         assertEquals(FilmAction.Ask, filmAction(film))
+    }
+
+    @Test
+    fun `why another film can't be asked for, only once the limit is reached`() {
+        assertNull(limitReached(null))
+        assertNull(limitReached(RequestLimit(max = 3, open = 2)))
+        assertTrue(limitReached(RequestLimit(max = 3, open = 3))!!.startsWith("You can have 3 requests waiting at a time; you have 3."))
+        assertTrue(limitReached(RequestLimit(max = 1, open = 2))!!.startsWith("You can have 1 request waiting at a time; you have 2."))
     }
 
     @Test

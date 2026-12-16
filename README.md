@@ -48,7 +48,10 @@ Everything runs on your own computer: no cloud accounts, no subscriptions, no pa
 - **Live TV** from [Tvheadend](#live-tv-tvheadend): a TV guide, live channels in the browser and the Android app, and
   recordings scheduled from the guide, one at a time or a whole series, for the accounts you allow, each person seeing
   their own on a Manage Recordings page, and, if you like, the channels they've watched in Continue Watching
-- **[Requests](#requests)**: anyone can ask for a movie that isn't on the server, and see what everyone has asked for
+- **[Requests](#requests)**: anyone can ask for a movie or TV show that isn't on the server, and see what everyone has
+  asked for
+- **[Coming soon](#coming-soon)** on Home, if you like: movies and new TV shows out in the next three months, each
+  with its own page and a Request button
 - **[Skip intro](#skip-intro-and-credits)** in every player, and **Up next** as soon as an episode's end credits
   start: Reelhouse finds them by listening for the music a show's episodes share, at a time of night you choose, or
   from files whose chapters name them
@@ -257,8 +260,8 @@ each is an age, so other countries' ratings compare too: PG-13 counts as 13, a U
 
 - **Titles without a rating** (home videos, recordings, anything with no rating from TMDB or an .nfo file) are hidden
   from a limited account, unless **Also show titles without a rating** is ticked for it.
-- **Requests**, and the films that aren't on the server on people's pages, are hidden from a limited account: they
-  come from TMDB with no rating to check.
+- **Requests**, **Coming soon**, and the films that aren't on the server on people's pages, are hidden from a limited
+  account: they come from TMDB with no rating to check.
 - **Live TV and recordings** have no ratings: use the account's Live TV switches on the same page.
 - **Admins** are never limited.
 - **Titles added before 0.26.0** get the US rating where your country has none when their metadata is refreshed
@@ -643,26 +646,48 @@ Tvheadend's web port (9981).
 
 ## Requests
 
-**Requests** in the sidebar (web app and Android app) is where anyone can ask for a movie that isn't on the server.
-Search for it (a year after the title narrows it down, e.g. "Heat 1995"): each film found on TMDB either opens
-(it's already on the server), says who has already asked for it, or has a **Request** button. Below the search is
-every request, newest first, with its poster, who asked and when; the sidebar shows how many there are. Accounts
-with a [content rating](#content-ratings) limit don't have Requests.
+**Requests** in the sidebar (web app and Android app) is where anyone can ask for a movie or TV show that isn't on the
+server (shows since 0.32.0, and in the Android app from 0.22.0). Search for it (a year after the title narrows it
+down, e.g. "Heat 1995"): each one found on TMDB either opens (it's already on the server), says who has already asked
+for it, or has a **Request** button. Below the search is every request, newest first, with its poster, who asked and
+when; the sidebar shows how many there are. Accounts with a [content rating](#content-ratings) limit don't have
+Requests.
+
+You can also ask from an actor's page (since 0.32.0). Press someone in a film's cast, and under **Not on this server**
+are the other movies they've been in; each opens a page like any film's, with its poster, description, rating and
+cast, and a **Request** button where Play would be, or who has already asked for it. Once the film is on the server,
+its own page opens instead. In the Android app this needs app 0.22.0 or later.
+[Coming soon](#coming-soon) on Home opens the same pages, for movies and new TV shows.
 
 You can remove your own requests; admins can remove anyone's, or all of them at once. A request also goes by itself
-once its movie is in a library the person who asked can open (checked after each library scan, matched by its TMDB
-entry). Requests needs a TMDB key (see [Posters and descriptions](#posters-and-descriptions-free-tmdb-key)): it stays
-off until one is set up, as on a fresh install, with its box in Settings → General unticked and greyed out, and turns
-on by itself once one is added (since 0.11.0).
+once its movie or show is in a library the person who asked can open (checked after each library scan, matched by its
+TMDB entry). Requests needs a TMDB key (see [Posters and descriptions](#posters-and-descriptions-free-tmdb-key)): it
+stays off until one is set up, as on a fresh install, with its box in Settings → General unticked and greyed out, and
+turns on by itself once one is added (since 0.11.0).
 
 Admins can turn Requests on or off in **Settings → General** (since 0.10.0; on once there's a key). Turned off, it's
 gone from everyone's sidebar, an open Requests page says so, and nothing can be asked for or removed; the list is
 kept, and comes back when it's turned on again. The Android app hides it the next time it's opened.
 
 The same panel can limit how many requests each person has waiting at once (since 0.11.0; 0 for no limit, which is
-where it starts). Admins aren't limited, and a request stops counting once its film arrives or it's removed. Someone
+where it starts). Admins aren't limited, and a request stops counting once it arrives or it's removed. Someone
 at their limit sees how many they have on the Requests page, with the Request buttons greyed out; the Android app
 says why if they try.
+
+### Coming soon
+
+A row at the end of Home with what's out in the next three months: the 12 most popular movies and the 12 most popular
+new TV shows on TMDB, the next one out first, each with its date. Turn it on in **Settings → General → Coming soon**
+(since 0.32.0). It's off until you do, needs a TMDB key, and is for everyone's Home in the web app and in the
+Android app from 0.22.0.
+
+Pressing one opens its page, with its poster, description and cast, the day it's out, and a **Request** button (while
+Requests is on). What's already on the server isn't in the row. Movies have the day they reach cinemas in your
+metadata language's country (the UK with English (UK), say), and shows the day their first episode is on. Only titles
+made in English or in your metadata language are in it; **Include titles in other languages** under the same setting
+adds the rest of the world's, such as Korean dramas and anime. A title with no poster, or no description in your
+metadata language, is left out, and so are news, talk shows, reality TV and soaps. Reelhouse asks TMDB for the list a
+few times a day at most. Accounts with a [content rating](#content-ratings) limit don't get the row.
 
 ## Kodi
 

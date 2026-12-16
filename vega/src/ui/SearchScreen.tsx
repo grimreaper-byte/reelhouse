@@ -5,14 +5,12 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, ScrollView, StyleSheet, View} from 'react-native';
 import {Item, SearchResults} from '../api/types';
-import {useFocusKey} from '../focus/screenFocus';
 import {useNav} from '../nav/Nav';
 import {useServices} from '../services';
 import {LandscapeCard, PosterCard} from './components/Cards';
-import {CardRow, CenteredMessage, EDGE} from './components/Common';
-import {Icon} from './components/Icon';
-import {TypeBox} from './components/TypeBox';
-import {Palette, Type} from './theme';
+import {CardRow, CenteredMessage} from './components/Common';
+import {SearchBox} from './components/SearchBox';
+import {Palette} from './theme';
 import {errorText} from './useLoad';
 import {nothingFound} from './format';
 
@@ -24,7 +22,6 @@ type Results =
   | {kind: 'done'; query: string; results: SearchResults}
   | {kind: 'failed'; message: string};
 
-/** Whether a search found nothing at all. */
 export function SearchScreen() {
   const {api} = useServices();
   const [query, setQuery] = useState('');
@@ -74,49 +71,42 @@ export function SearchScreen() {
 
   return (
     <View style={styles.screen}>
-      <SearchBox value={query} onChange={setQuery} />
+      <SearchBox label="Search" placeholder="Search movies, shows, people" value={query} onChange={setQuery} />
       {body}
     </View>
   );
 }
 
-function SearchBox({value, onChange}: {value: string; onChange: (s: string) => void}) {
-  const [active, setActive] = useState(false);
-  const key = useFocusKey('search-box', true);
-  return (
-    <View style={[styles.box, active && styles.boxFocused]}>
-      <Icon name="search" size={22} color={active ? Palette.accent : Palette.textDim} />
-      <TypeBox
-        label="Search"
-        boxRef={key.ref}
-        hasTVPreferredFocus={key.preferred}
-        onFocus={key.onFocus}
-        onActive={setActive}
-        value={value}
-        onChangeText={onChange}
-        placeholder="Search movies, shows, people"
-        returnKeyType="search"
-        autoCorrect={false}
-        autoCapitalize="none"
-        boxStyle={styles.input}
-        textStyle={styles.inputText}
-      />
-    </View>
-  );
-}
-
 function Found({query, r}: {query: string; r: SearchResults}) {
+  // The first row brings the page right to its top, so the next Up reaches the box (as on Home).
+  const page = useRef<ScrollView>(null);
+  const toTop = () => page.current?.scrollTo({y: 0, animated: true});
+  const sections = [
+    {title: 'Movies', items: r.movies ?? []},
+    {title: 'Shows', items: r.shows ?? []},
+    {title: 'Episodes', items: r.episodes ?? [], landscape: true},
+    {title: `With “${query}” in the cast or crew`, items: r.people ?? []},
+  ].filter(s => s.items.length > 0);
   return (
-    <ScrollView contentContainerStyle={styles.results} showsVerticalScrollIndicator={false}>
-      <Section title="Movies" items={r.movies ?? []} />
-      <Section title="Shows" items={r.shows ?? []} />
-      <Section title="Episodes" items={r.episodes ?? []} landscape />
-      <Section title={`With “${query}” in the cast or crew`} items={r.people ?? []} />
+    <ScrollView ref={page} contentContainerStyle={styles.results} showsVerticalScrollIndicator={false}>
+      {sections.map((s, n) => (
+        <Section key={s.title} {...s} onFocus={n === 0 ? toTop : undefined} />
+      ))}
     </ScrollView>
   );
 }
 
-function Section({title, items, landscape}: {title: string; items: Item[]; landscape?: boolean}) {
+function Section({
+  title,
+  items,
+  landscape,
+  onFocus,
+}: {
+  title: string;
+  items: Item[];
+  landscape?: boolean;
+  onFocus?: () => void;
+}) {
   const nav = useNav();
   return (
     <CardRow
@@ -127,9 +117,9 @@ function Section({title, items, landscape}: {title: string; items: Item[]; lands
         const open = () => nav.push({name: 'item', id: i.id});
         const focusKey = `${title}/${i.id}`;
         return landscape ? (
-          <LandscapeCard item={i} focusKey={focusKey} onPress={open} />
+          <LandscapeCard item={i} focusKey={focusKey} onFocus={onFocus} onPress={open} />
         ) : (
-          <PosterCard item={i} focusKey={focusKey} onPress={open} />
+          <PosterCard item={i} focusKey={focusKey} onFocus={onFocus} onPress={open} />
         );
       }}
     />
@@ -138,22 +128,6 @@ function Section({title, items, landscape}: {title: string; items: Item[]; lands
 
 const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: Palette.background},
-  box: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 48,
-    marginHorizontal: EDGE,
-    marginTop: 14,
-    marginBottom: 4,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: Palette.border,
-    backgroundColor: Palette.elevated,
-  },
-  boxFocused: {borderColor: Palette.accent, backgroundColor: Palette.elevated2},
-  input: {flex: 1, alignSelf: 'stretch', justifyContent: 'center', marginLeft: 10},
-  inputText: {fontSize: Type.body + 2},
   center: {flex: 1, alignItems: 'center', justifyContent: 'center'},
   results: {paddingBottom: 32},
 });

@@ -83,6 +83,9 @@ export function libraryChanged(libraryId, changes = {}) {
   send('library', data, changes.deleted || changes.order ? null : (user) => canAccessLibrary(user, libraryId));
 }
 
+/** Home's rows changed for everyone (Coming soon turned on or off, say): what's open looks again, as for a new order. */
+export const homeChanged = () => libraryChanged(null, { order: true });
+
 /**
  * What someone can see changed (an admin changed their library access or content rating limit): only their pages and
  * apps hear of it, as for a deleted library, which every one of them already takes as "look at everything again"

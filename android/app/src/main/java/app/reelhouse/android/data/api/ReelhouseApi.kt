@@ -17,6 +17,7 @@ import app.reelhouse.android.data.model.RecordResponse
 import app.reelhouse.android.data.model.RecordingsResponse
 import app.reelhouse.android.data.model.SeriesResponse
 import app.reelhouse.android.data.model.DeletedRecordings
+import app.reelhouse.android.data.model.FilmPage
 import app.reelhouse.android.data.model.FilmRequest
 import app.reelhouse.android.data.model.FilmResult
 import app.reelhouse.android.data.model.FilmSearchResponse
@@ -126,8 +127,9 @@ class ReelhouseApi(
 
     suspend fun tunnel(): TunnelSettings? = get("/api/me/tunnel", TunnelResponse.serializer()).tunnel
 
-    // channels=1: this app knows what a channel in Continue Watching is (older ones are sent only titles).
-    suspend fun home(): HomeResponse = get("/api/hubs/home?channels=1", HomeResponse.serializer())
+    // channels=1 and soon=1: this app knows what a channel in Continue Watching is, and can open what's in Coming soon
+    // (older ones are sent only titles on the server).
+    suspend fun home(): HomeResponse = get("/api/hubs/home?channels=1&soon=1", HomeResponse.serializer())
 
     suspend fun libraries(): List<Library> = get("/api/libraries", LibrariesResponse.serializer()).libraries
 
@@ -150,9 +152,20 @@ class ReelhouseApi(
 
     suspend fun search(query: String): SearchResults = get("/api/search?q=" + enc(query), SearchResults.serializer())
 
-    /** A cast member's page; [fromItem] is the movie or show they were picked from (it tells same-named people apart). */
-    suspend fun person(name: String, fromItem: Long?): PersonPage =
-        get("/api/people?name=" + enc(name) + (fromItem?.let { "&item=$it" } ?: ""), PersonPage.serializer())
+    /**
+     * A cast member's page. What tells same-named people apart: [fromItem], the movie or show they were picked from, or
+     * [tmdbId], their own TMDB id (picked from a film that isn't on the server).
+     */
+    suspend fun person(name: String, fromItem: Long?, tmdbId: Long? = null): PersonPage =
+        get("/api/people?name=" + enc(name) + (fromItem?.let { "&item=$it" } ?: "") + (tmdbId?.let { "&tmdb=$it" } ?: ""), PersonPage.serializer())
+
+    /** The page of a film that isn't on the server, by its TMDB id. */
+    suspend fun film(tmdbId: Long, show: Boolean = false): FilmPage = get(filmPath(tmdbId, show), FilmPage.serializer())
+
+    /** The films and shows on the server that go with it. */
+    suspend fun filmRelated(tmdbId: Long, show: Boolean = false): Related = get(filmPath(tmdbId, show) + "/related", Related.serializer())
+
+    private fun filmPath(tmdbId: Long, show: Boolean) = if (show) "/api/shows/$tmdbId" else "/api/films/$tmdbId"
 
     /** Marks a movie or episode, or everything in a show or season, watched or unwatched. */
     suspend fun setWatched(id: Long, watched: Boolean) {
@@ -286,12 +299,16 @@ class ReelhouseApi(
 
     suspend fun requests(): RequestsResponse = get("/api/requests", RequestsResponse.serializer())
 
-    /** Films on TMDB to ask for (a trailing year narrows it down), each marked as on the server or already asked for. */
-    suspend fun searchFilms(query: String): List<FilmResult> = get("/api/requests/search?q=" + enc(query), FilmSearchResponse.serializer()).results
+    /** Films and shows on TMDB to ask for (a trailing year narrows it down), each marked as on the server or already asked for. */
+    suspend fun searchFilms(query: String): List<FilmResult> = get("/api/requests/search?shows=1&q=" + enc(query), FilmSearchResponse.serializer()).results
 
-    suspend fun addRequest(tmdbId: Long): FilmRequest {
+    suspend fun addRequest(tmdbId: Long, show: Boolean = false): FilmRequest {
         val b = base() ?: throw OfflineException()
-        return call("POST", joinUrl(b, "/api/requests"), buildJsonObject { put("tmdbId", tmdbId) }, RequestResponse.serializer(), 30_000, signedIn = true).request
+        val body = buildJsonObject {
+            put("tmdbId", tmdbId)
+            if (show) put("type", "show")
+        }
+        return call("POST", joinUrl(b, "/api/requests"), body, RequestResponse.serializer(), 30_000, signedIn = true).request
     }
 
     /** Your own request, or any for an admin. */

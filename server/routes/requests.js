@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { requireAdmin, requireUser } from '../auth.js';
 import { tmdbConfigured } from '../metadata/tmdb.js';
 import {
-  addRequest, fulfilRequests, listRequests, removeAllRequests, removeRequest, requestLimit, requestsFor, requestsOn, searchFilms,
+  addRequest, fulfilRequests, listRequests, removeAllRequests, removeRequest, requestLimit, requestsFor, requestsOn, searchTitles,
 } from '../requests.js';
 
 const router = Router();
@@ -33,22 +33,23 @@ router.get('/requests', requireUser, (req, res) => {
   res.json({ available: tmdbConfigured(), requests: listRequests(req.user), limit: requestLimit(req.user) });
 });
 
-// Films to ask for: ?q=title (a trailing year narrows it down).
+// Films to ask for: ?q=title (a trailing year narrows it down), and TV shows too with &shows=1.
 router.get('/requests/search', requireUser, async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 200);
   if (!q) return res.json({ results: [] });
   try {
-    res.json({ results: await searchFilms(req.user, q) });
+    res.json({ results: await searchTitles(req.user, q, { shows: !!req.query.shows }) });
   } catch (err) {
     if (err.status) return answer(res, err);
     res.status(502).json({ error: `TMDB didn’t answer: ${err.message}` });
   }
 });
 
-// Ask for a film: { tmdbId }. 409 when it's on the server ({ itemId }) or already asked for.
+// Ask for a film or a show: { tmdbId, type: movie (the default) | show }. 409 when it's on the server ({ itemId }) or
+// already asked for.
 router.post('/requests', requireUser, async (req, res) => {
   try {
-    res.status(201).json({ request: await addRequest(req.user, Number(req.body?.tmdbId)) });
+    res.status(201).json({ request: await addRequest(req.user, Number(req.body?.tmdbId), req.body?.type) });
   } catch (err) {
     if (err.status) return answer(res, err);
     res.status(502).json({ error: `TMDB didn’t answer: ${err.message}` });

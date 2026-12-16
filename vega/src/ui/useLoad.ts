@@ -3,21 +3,47 @@
 // Android app's screens follow Reelhouse's change events. The data stays while it reloads.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {errorText} from '../api/http';
+import {ApiError, errorText} from '../api/http';
+import {LiveEvent} from '../events/liveUpdates';
 import {useScreen} from '../focus/screenFocus';
-import {useConnection} from '../services';
+import {useConnection, useServices} from '../services';
 
 export {errorText};
 
 export interface Loaded<T> {
   data: T | null;
+  /** Why there's none; with data there too, why Reelhouse refused it when it was asked for again (turned off, say). */
   error: string | null;
   loading: boolean;
   /** Loads again (Try again); quiet keeps what's showing until the answer is there. */
   reload: (quiet?: boolean) => void;
 }
 
-/** What to say for a failed call. */
+const LIVE_WAIT_MS = 300;
+
+/**
+ * Calls again after something happened at Reelhouse (the live update stream), while the screen is on top: one that
+ * isn't loads again as it comes back. A few events close together make one call.
+ */
+export function useLiveReload(wants: (e: LiveEvent) => boolean, again: () => void) {
+  const {live} = useServices();
+  const active = useScreen()?.active ?? true;
+  const latest = useRef({wants, again});
+  latest.current = {wants, again};
+  useEffect(() => {
+    if (!active) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = live.subscribe(e => {
+      if (!latest.current.wants(e)) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => latest.current.again(), LIVE_WAIT_MS);
+    });
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [live, active]);
+}
 
 export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]): Loaded<T> {
   const conn = useConnection();
@@ -46,8 +72,8 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]): Lo
       })
       .catch(e => {
         if (mine !== generation.current) return;
-        // A quiet reload that fails keeps what's showing.
-        if (!quiet) setError(errorText(e));
+        // A quiet reload that gets no answer keeps what's showing.
+        if (!quiet || e instanceof ApiError) setError(errorText(e));
         setLoading(false);
       });
   }, []);

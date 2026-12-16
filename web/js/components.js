@@ -140,6 +140,16 @@ export function landscapeCard(item) {
   );
 }
 
+/** A film or show in Home's Coming soon, which isn't on the server: the day it's out, and its page to ask for it. */
+export function comingCard(item) {
+  const day = new Date(`${item.airDate}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return h('a.card', { href: `/${item.type === 'show' ? 'show' : 'film'}/${item.tmdbId}`, title: item.title },
+    h('div.card-img', lazyImg(item.images.poster, { width: 160, alt: '', fallback: () => placeholder(item) }) || placeholder(item)),
+    h('div.card-title', item.title),
+    h('div.card-sub', `${item.type === 'show' ? 'TV show' : 'Movie'} · ${day}`),
+  );
+}
+
 /** A channel in Continue Watching: its logo and name, nothing about what's on. It plays straight away. */
 export function channelCard({ channel: c }) {
   const fallback = () => h('div.card-placeholder', icon('tv', 28), h('div', c.name));
@@ -155,6 +165,7 @@ export function channelCard({ channel: c }) {
 /** Seasons in "recently added" hubs are labelled with their show. */
 export function hubCard(item, style) {
   if (item.type === 'channel') return channelCard(item);
+  if (!item.id && item.tmdbId) return comingCard(item);
   if (style === 'landscape') return landscapeCard(item);
   if (item.type === 'season' && item.show) {
     return posterCard(item, { title: item.show.title, subtitle: `${item.title}${item.newCount ? ` · ${item.newCount} new` : ''}` });

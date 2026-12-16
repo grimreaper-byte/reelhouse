@@ -72,6 +72,8 @@ export interface ScreenInfo {
   /** The screen on top, the one showing. */
   active: boolean;
   memory: FocusMemory;
+  /** Whether the focus is on this screen now, not in the sidebar beside it: only then may the screen move it. */
+  holdsFocus: () => boolean;
 }
 
 export const ScreenContext = createContext<ScreenInfo | null>(null);

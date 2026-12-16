@@ -2,6 +2,8 @@ package app.reelhouse.android.ui.requests
 
 import app.reelhouse.android.data.model.FilmRequest
 import app.reelhouse.android.data.model.FilmResult
+import app.reelhouse.android.data.model.RequestLimit
+import app.reelhouse.android.data.model.RequestedBy
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -17,8 +19,17 @@ sealed interface FilmAction {
 
 fun filmAction(film: FilmResult): FilmAction = when {
     film.onServer != null -> FilmAction.Open(film.onServer)
-    film.request != null -> FilmAction.AskedFor(if (film.request.mine) "You asked for it" else "Asked for by ${film.request.username}")
+    film.request != null -> FilmAction.AskedFor(askedFor(film.request))
     else -> FilmAction.Ask
+}
+
+/** Who asked for a film. */
+fun askedFor(request: RequestedBy): String = if (request.mine) "You asked for it" else "Asked for by ${request.username}"
+
+/** Why someone can't ask for another: they have as many requests waiting as they may. Null when they can. */
+fun limitReached(limit: RequestLimit?): String? = limit?.takeIf { it.open >= it.max }?.let {
+    "You can have ${it.max} request${if (it.max == 1) "" else "s"} waiting at a time; you have ${it.open}. " +
+        "To ask for another, remove one of yours, or wait for one of them to arrive."
 }
 
 /** The day a film was asked for, as the phone writes dates: "28 Oct 2026". */

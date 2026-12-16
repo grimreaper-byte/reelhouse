@@ -2,6 +2,7 @@
 import { all, get, run, tx } from '../db.js';
 import { getSetting } from '../settings.js';
 import { sortTitle } from '../scanner/parse.js';
+import { codesFor, languageOfRegion } from '../media/languages.js';
 import { withNfo } from '../scanner/local.js';
 import { createLimiter } from '../lib/limit.js';
 import { logger } from '../lib/log.js';
@@ -46,6 +47,8 @@ const country = () => (getSetting('metadataLanguage') || 'en-US').split('-')[1] 
 /** The country of the metadata language (GB for en-GB): whose content ratings are asked for first. */
 export const metadataCountry = () => country().toUpperCase();
 const img = (p) => (p ? `tmdb:${p}` : null);
+/** Where a page gets one of TMDB's pictures from its ref ("tmdb:/abc.jpg"): the server's own copy. Null for anything else. */
+export const tmdbImageUrl = (kind, ref) => (/^tmdb:\/[\w-]+\.(jpe?g|png|webp)$/i.test(ref || '') ? `/api/tmdb-image/${kind}${ref.slice(5)}` : null);
 const isLocal = (ref) => typeof ref === 'string' && ref.startsWith('file:');
 
 /** Artwork an admin chose by hand ({ poster, backdrop, thumb } refs); refreshes leave those alone. */
@@ -114,16 +117,133 @@ export async function tvEpisodeStills(tmdbId, season) {
   return Object.fromEntries((data?.episodes || []).filter((e) => e.still_path).map((e) => [e.episode_number, e.still_path]));
 }
 
-/** A film's title, year, poster path and overview (what a request keeps), or null when TMDB doesn't know the id. */
-export async function movieSummary(tmdbId) {
-  const m = await tmdb(`/movie/${tmdbId}`);
+/** A film's or show's title, year, poster path and overview (what a request keeps), or null when TMDB doesn't know the id. */
+export async function titleSummary(type, tmdbId) {
+  const m = await tmdb(`/${type === 'show' ? 'tv' : 'movie'}/${tmdbId}`);
   if (!m?.id) return null;
   return {
     tmdbId: m.id,
-    title: m.title || m.original_title,
-    year: yearOf(m.release_date),
+    title: m.title || m.name || m.original_title || m.original_name,
+    year: yearOf(m.release_date || m.first_air_date),
     posterPath: /^\/[\w-]+\.(jpe?g|png|webp)$/i.test(m.poster_path || '') ? m.poster_path : null,
     overview: m.overview || null,
+  };
+}
+
+/**
+ * The languages of titles most people here can follow, as TMDB has them: the metadata language's and English (the big
+ * films are, wherever the server is). TMDB gives Norwegian as no or nb, and Chinese as zh or, for Cantonese, cn.
+ */
+function ownLanguages() {
+  const codes = codesFor(languageOfRegion(getSetting('metadataLanguage'))).filter((c) => c.length === 2);
+  return [...new Set([...codes, ...(codes.includes('zh') ? ['cn'] : []), 'en'])];
+}
+
+/**
+ * What's out between two days ("2026-12-16"), the most popular first, as TMDB lists it: films in cinemas in the
+ * metadata language's country (a film first out long ago, back for a few showings, isn't coming), or shows whose first
+ * series starts then (no news, talk shows, reality or soaps). Titles without a poster, or a description in the metadata
+ * language, are left out: TMDB lists many that are only known elsewhere, or not really known yet. So are titles made
+ * in other languages, unless allLanguages: TMDB's popular new shows are from everywhere, and many never come here.
+ * @returns {Promise<{ tmdbId, title, year, airDate, poster }[]>}
+ */
+export async function comingTitles(type, from, to, { allLanguages = false } = {}) {
+  const show = type === 'show';
+  const recently = new Date(Date.parse(from) - 180 * 24 * 3600e3).toISOString().slice(0, 10);
+  const query = show
+    ? { 'first_air_date.gte': from, 'first_air_date.lte': to, without_genres: '10763,10764,10766,10767' }
+    : { region: metadataCountry(), with_release_type: '2|3', 'release_date.gte': from, 'release_date.lte': to, 'primary_release_date.gte': recently };
+  const pages = await Promise.all([1, 2].map((page) => tmdb(`/discover/${show ? 'tv' : 'movie'}`, {
+    ...query, with_original_language: allLanguages ? null : ownLanguages().join('|'), page, sort_by: 'popularity.desc', include_adult: false,
+  })));
+  const found = new Map();
+  for (const r of pages.flatMap((p) => p?.results || [])) {
+    const airDate = (show ? r.first_air_date : r.release_date) || '';
+    // A film's date here is its first in that country, which can be a preview that has been.
+    if (!r.poster_path || !r.overview || airDate < from || airDate > to) continue;
+    found.set(r.id, { tmdbId: r.id, title: show ? r.name : r.title, year: yearOf(airDate), airDate, poster: img(r.poster_path) });
+  }
+  return [...found.values()];
+}
+
+/** A film's rating for the metadata language's country, else the US one (TMDB often has none for other countries). */
+function movieCertification(m) {
+  const certIn = (code) => m.release_dates?.results
+    ?.find((r) => r.iso_3166_1 === code)
+    ?.release_dates?.find((d) => d.certification)?.certification;
+  return certIn(country()) || certIn('US') || null;
+}
+
+/** A show's rating, likewise. */
+function showCertification(s) {
+  const ratingIn = (code) => s.content_ratings?.results?.find((r) => r.iso_3166_1 === code && r.rating)?.rating;
+  return ratingIn(country()) || ratingIn('US') || null;
+}
+
+/**
+ * The day a film is out in the metadata language's country: its first in cinemas there, else the first of any kind but
+ * a premiere, else TMDB's own date for it.
+ */
+function movieReleased(m) {
+  const there = m.release_dates?.results?.find((r) => r.iso_3166_1 === country())?.release_dates || [];
+  const first = (types) => there.filter((d) => types.includes(d.type) && d.release_date).map((d) => d.release_date.slice(0, 10)).sort()[0];
+  return first([2, 3]) || first([4, 5, 6]) || m.release_date || null;
+}
+
+const directorsOf = (credits) => (credits?.crew || []).filter((c) => c.job === 'Director').map((c) => c.name);
+
+/**
+ * Everything a film's page shows, for one that isn't on the server: the same values applyMovie stores for one that is
+ * (artwork as tmdb: refs, duration in seconds). Null when TMDB doesn't know the id.
+ */
+export async function movieDetails(tmdbId) {
+  const m = await tmdb(`/movie/${tmdbId}`, { append_to_response: 'credits,release_dates' });
+  if (!m?.id || m.adult) return null;
+  const title = m.title || m.original_title || '';
+  return {
+    tmdbId: m.id,
+    title,
+    originalTitle: m.original_title && m.original_title !== title ? m.original_title : null,
+    year: yearOf(m.release_date),
+    airDate: m.release_date || null,
+    released: movieReleased(m),
+    overview: m.overview || null,
+    tagline: m.tagline || null,
+    rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : null,
+    contentRating: movieCertification(m),
+    duration: m.runtime ? m.runtime * 60 : null,
+    genres: (m.genres || []).map((g) => g.name),
+    cast: castOf(m.credits),
+    directors: directorsOf(m.credits),
+    studio: m.production_companies?.[0]?.name || null,
+    poster: img(m.poster_path),
+    backdrop: img(m.backdrop_path),
+  };
+}
+
+/** The same for a show that isn't on the server: what applyShow stores for one that is. */
+export async function showDetails(tmdbId) {
+  const s = await tmdb(`/tv/${tmdbId}`, { append_to_response: 'credits,content_ratings' });
+  if (!s?.id || s.adult) return null;
+  const title = s.name || s.original_name || '';
+  return {
+    tmdbId: s.id,
+    title,
+    originalTitle: s.original_name && s.original_name !== title ? s.original_name : null,
+    year: yearOf(s.first_air_date),
+    airDate: s.first_air_date || null,
+    released: s.first_air_date || null,
+    overview: s.overview || null,
+    tagline: s.tagline || null,
+    rating: s.vote_average ? Math.round(s.vote_average * 10) / 10 : null,
+    contentRating: showCertification(s),
+    duration: null,
+    genres: (s.genres || []).map((g) => g.name),
+    cast: castOf(s.credits),
+    directors: (s.created_by || []).map((c) => c.name),
+    studio: s.networks?.[0]?.name || s.production_companies?.[0]?.name || null,
+    poster: img(s.poster_path),
+    backdrop: img(s.backdrop_path),
   };
 }
 
@@ -146,11 +266,6 @@ async function applyMovie(item, tmdbId) {
   const m = await tmdb(`/movie/${tmdbId}`, { append_to_response: 'credits,release_dates' });
   if (!m) return false;
   const preferLocal = getSetting('preferLocalArtwork');
-  // The rating for the metadata language's country, else the US one (TMDB often has none for other countries).
-  const certIn = (code) => m.release_dates?.results
-    ?.find((r) => r.iso_3166_1 === code)
-    ?.release_dates?.find((d) => d.certification)?.certification;
-  const cert = certIn(country()) || certIn('US');
   // Values from the item's .nfo (if any) win over TMDB's.
   setFields(item.id, withNfo({
     tmdb_id: m.id,
@@ -162,10 +277,10 @@ async function applyMovie(item, tmdbId) {
     overview: m.overview || item.overview,
     tagline: m.tagline || null,
     rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : null,
-    content_rating: cert || item.content_rating,
+    content_rating: movieCertification(m) || item.content_rating,
     genres: JSON.stringify((m.genres || []).map((g) => g.name)),
     cast_json: JSON.stringify(castOf(m.credits)),
-    directors: JSON.stringify((m.credits?.crew || []).filter((c) => c.job === 'Director').map((c) => c.name)),
+    directors: JSON.stringify(directorsOf(m.credits)),
     studio: m.production_companies?.[0]?.name || null,
     air_date: m.release_date || null,
     poster: artFor(item, 'poster', m.poster_path, preferLocal),
@@ -180,9 +295,6 @@ async function applyShow(item, tmdbId) {
   const s = await tmdb(`/tv/${tmdbId}`, { append_to_response: 'credits,content_ratings,external_ids' });
   if (!s) return false;
   const preferLocal = getSetting('preferLocalArtwork');
-  // As for films: the metadata language's country's rating, else the US one.
-  const ratingIn = (code) => s.content_ratings?.results?.find((r) => r.iso_3166_1 === code && r.rating)?.rating;
-  const rating = ratingIn(country()) || ratingIn('US');
   setFields(item.id, withNfo({
     tmdb_id: s.id,
     imdb_id: s.external_ids?.imdb_id || item.imdb_id,
@@ -193,7 +305,7 @@ async function applyShow(item, tmdbId) {
     overview: s.overview || item.overview,
     tagline: s.tagline || null,
     rating: s.vote_average ? Math.round(s.vote_average * 10) / 10 : null,
-    content_rating: rating || item.content_rating,
+    content_rating: showCertification(s) || item.content_rating,
     genres: JSON.stringify((s.genres || []).map((g) => g.name)),
     cast_json: JSON.stringify(castOf(s.credits)),
     directors: JSON.stringify((s.created_by || []).map((c) => c.name)),

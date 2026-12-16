@@ -15,6 +15,11 @@ const { createApp } = await import('../server/app.js');
 const { fulfilRequests } = await import('../server/requests.js');
 
 const TMDB = {
+  '/3/search/tv': { results: [
+    { id: 70, name: 'Heat of the Night', first_air_date: '1988-03-06', poster_path: '/night.jpg', popularity: 25, overview: 'A town…' },
+    { id: 949, name: 'Heated', first_air_date: '2023-01-01', popularity: 5 },
+  ] },
+  '/3/tv/949': { id: 949, name: 'Heated', first_air_date: '2023-01-01' },
   '/3/search/movie': { results: [
     { id: 949, title: 'Heat', release_date: '1995-12-15', poster_path: '/heat.jpg', popularity: 30, overview: 'A thief…' },
     { id: 9361, title: 'The Last of the Mohicans', release_date: '1992-08-26', poster_path: '/mohicans.jpg', popularity: 20 },
@@ -109,6 +114,26 @@ test('asking for a film keeps TMDB’s details and who asked; one request per fi
   assert.deepEqual(search.data.results[1].request, { id: r.id, username: 'sam', mine: false });
 });
 
+test('a search finds TV shows too, for pages and apps that ask', async () => {
+  const found = (await call('kid', 'GET', '/api/requests/search?q=heat&shows=1')).data.results;
+  // TMDB's order of each kept, the more popular of the two next.
+  assert.deepEqual(found.map((r) => [r.type, r.tmdbId, r.title, r.year]), [
+    ['movie', 949, 'Heat', 1995],
+    ['show', 70, 'Heat of the Night', 1988],
+    ['movie', 9361, 'The Last of the Mohicans', 1992],
+    ['movie', 1878, 'Fear and Loathing', 1998],
+    ['show', 949, 'Heated', 2023],
+  ]);
+  assert.equal(found[1].poster, '/api/tmdb-image/poster/night.jpg');
+  assert.deepEqual([found[0].onServer, found[4].onServer], [1, null], 'the film with the show’s number is here, the show isn’t');
+  const asked = await call('kid', 'POST', '/api/requests', { tmdbId: 949, type: 'show' });
+  assert.equal(asked.status, 201);
+  const again = (await call('sam', 'GET', '/api/requests/search?q=heat&shows=1')).data.results;
+  assert.deepEqual(again.map((r) => r.request?.username ?? null), [null, null, 'sam', 'sam', 'kid']);
+  assert.ok((await call('sam', 'GET', '/api/requests/search?q=heat')).data.results.every((r) => r.type === 'movie'));
+  assert.equal((await call('kid', 'DELETE', `/api/requests/${asked.data.request.id}`)).status, 200);
+});
+
 test('everyone sees every request, newest first; you can remove your own, an admin any', async () => {
   const list = async (who) => (await call(who, 'GET', '/api/requests')).data;
   const sam = await list('sam');
@@ -173,7 +198,7 @@ test('an admin can turn Requests off: hidden from everyone, nothing answers, and
   assert.ok([201, 409].includes((await call('sam', 'POST', '/api/requests', { tmdbId: 1878 })).status));
   const before = (await call('owner', 'GET', '/api/requests')).data.requests.length;
   assert.ok(before > 0);
-  assert.deepEqual((await call('sam', 'GET', '/api/me')).data.requests, { enabled: true, count: before, available: true });
+  assert.deepEqual((await call('sam', 'GET', '/api/me')).data.requests, { enabled: true, count: before, available: true, filmPages: true });
   assert.equal((await call('sam', 'PUT', '/api/settings', { requestsEnabled: false })).status, 403); // admins only
   const off = await call('owner', 'PUT', '/api/settings', { requestsEnabled: false });
   assert.equal(off.status, 200);
@@ -193,7 +218,7 @@ test('an admin can turn Requests off: hidden from everyone, nothing answers, and
     await call('owner', 'PUT', '/api/settings', { requestsEnabled: true });
   }
   assert.equal((await call('sam', 'GET', '/api/requests')).data.requests.length, before);
-  assert.deepEqual((await call('sam', 'GET', '/api/me')).data.requests, { enabled: true, count: before, available: true });
+  assert.deepEqual((await call('sam', 'GET', '/api/me')).data.requests, { enabled: true, count: before, available: true, filmPages: true });
 });
 
 test('an admin can limit how many requests each person has waiting; admins are not limited', async () => {

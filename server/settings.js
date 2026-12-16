@@ -50,6 +50,10 @@ const DEFAULTS = {
   requestsEnabled: true,
   requestsLimit: 0, // the most requests one person (not an admin) can have waiting at once; 0: no limit
 
+  // Home's Coming soon row (server/coming-soon.js): films and shows out in the next months, from TMDB (needs tmdbApiKey).
+  comingSoon: false,
+  comingSoonAllLanguages: false, // off: only titles made in English or the metadata language
+
   // Remote access
   https: {
     mode: 'off', // off | custom | letsencrypt

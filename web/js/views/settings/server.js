@@ -21,13 +21,21 @@ export async function generalTab(ctx) {
     : null;
   // The masked key (or nothing): finding films to ask for needs one, so without it Requests is off and the box says so.
   const noKey = !s.tmdbApiKey;
-  const requests = checkField('Let people request movies', s.requestsEnabled && !noKey, {
+  const requests = checkField('Let people request movies and TV shows', s.requestsEnabled && !noKey, {
     disabled: noKey,
-    hint: 'Adds Requests to the sidebar, where anyone signed in can ask for a movie that isn’t on the server and see what others asked for. Turned off, it’s hidden for everyone and the list is kept.',
+    hint: 'Adds Requests to the sidebar, where anyone signed in can ask for a movie or TV show that isn’t on the server and see what others asked for. Turned off, it’s hidden for everyone and the list is kept.',
   });
   const requestsLimit = textField('Most requests waiting per person', s.requestsLimit || 0, {
     type: 'number', min: 0, max: 1000,
-    hint: '0 for no limit. Admins aren’t limited. A request stops counting once its film arrives or it’s removed.',
+    hint: '0 for no limit. Admins aren’t limited. A request stops counting once it arrives or it’s removed.',
+  });
+  const comingSoon = checkField('Show Coming soon on Home', s.comingSoon && !noKey, {
+    disabled: noKey,
+    hint: 'A row at the end of everyone’s Home with movies and TV shows out in the next three months, from TMDB. Each opens its page, where it can be requested while Requests is on. Movie dates are for cinemas in the metadata language’s country. Accounts with a content rating limit don’t get it.',
+  });
+  const allLanguages = checkField('Include titles in other languages', s.comingSoonAllLanguages, {
+    disabled: noKey,
+    hint: 'Movies and TV shows made in any language, from anywhere in the world. Turned off, only those made in English or in the metadata language are shown.',
   });
 
   return h('div',
@@ -50,7 +58,7 @@ export async function generalTab(ctx) {
         },
       }))),
     panel('Requests',
-      h('span', 'Requests uses TMDB to find movies, which needs a free TMDB API key: get one from ',
+      h('span', 'Requests uses TMDB to find movies and TV shows, which needs a free TMDB API key: get one from ',
         h('a', { href: 'https://www.themoviedb.org/settings/api', target: '_blank', rel: 'noopener' }, 'themoviedb.org'),
         ' and add it in ', h('a', { href: '/settings/metadata' }, 'Settings → Metadata'), '.'),
       noKey && h('div.callout', h('strong', 'No TMDB API key yet,'), ' so Requests is off. ',
@@ -58,6 +66,10 @@ export async function generalTab(ctx) {
       requests.el, requestsLimit.el,
       // Without a key the box isn't a choice: what's saved stays for when one is added.
       h('div.panel-actions', saveButton('Save', () => ({ ...(noKey ? {} : { requestsEnabled: requests.value }), requestsLimit: requestsLimit.value })))),
+    panel('Coming soon',
+      noKey && h('span', 'This needs a TMDB API key too: add one in ', h('a', { href: '/settings/metadata' }, 'Settings → Metadata'), '.'),
+      comingSoon.el, allLanguages.el,
+      !noKey && h('div.panel-actions', saveButton('Save', () => ({ comingSoon: comingSoon.value, comingSoonAllLanguages: allLanguages.value })))),
     panel('Library scanning', null, interval.el, watch.el,
       h('div.panel-actions', saveButton('Save', () => ({ scanIntervalMinutes: interval.value, watchFolders: watch.value }), {
         after: () => refreshLibraries(),

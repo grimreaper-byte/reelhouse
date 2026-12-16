@@ -61,8 +61,11 @@ Status: milestones 1–5 are done. You can:
   each under its cover, their picture and name as in Requests (since 0.10.0); since 0.11.0 (Reelhouse 0.20.0) your
   series recordings in a section of their own, × cancelling one, and how full Tvheadend's recordings drive is on the
   line under the title;
-- ask for movies that aren't on the server in **Requests** (since 0.3.0), see everyone's requests with who asked and
-  when, and remove your own (an admin can remove any, or all);
+- ask for movies (and TV shows, since 0.22.0) that aren't on the server in **Requests** (since 0.3.0), see everyone's
+  requests with who asked and when, and remove your own (an admin can remove any, or all); since 0.22.0 (Reelhouse
+  0.32.0) also from the page of a film that isn't on the server, opened from an actor's page or from **Coming soon**
+  at the end of Home (movies and new TV shows out in the next three months, when the server's **Settings → General**
+  has it on);
 - read Reelhouse's licence and those of the open-source projects it's built with in **Settings → About →
   Open-source licences**;
 - use all of it with a remote on a TV box, since 0.13.0 ([below](#on-a-fire-tv-or-android-tv-box)).
@@ -280,7 +283,7 @@ adb shell "am start -a android.intent.action.VIEW -d 'reelhouse://pair?d=…'"
 | Updates | `data/update`: downloads a newer APK from Reelhouse's `/android/` and hands it to Android's installer |
 | UI | `ui/`: Jetpack Compose, Material 3, Navigation 3, in the web app's colours. `ui/Sidebar.kt` is the sidebar (strip, pop-out, pin, drawer) around the screens; `ui/BootScreen.kt` the boot screen over the app as it starts |
 | Live TV | `ui/livetv`: the guide (`GuideScreen`: list, or a grid placed by `Timeline` with one shared horizontal scroll; `GuideLogic` holds the web app's rules), the live player (`LivePlayerViewModel`: `POST /api/livetv/play` with the channel left as `previousSession`, waits for the playlist's first seconds, 10-second heartbeats, `stopped` on leaving; `LiveLogic`). Shown when `GET /api/me` says `liveTv.available`, asked again on the `livetv` live event |
-| Requests | `ui/requests`: the search (`GET /api/requests/search`), the list and asking/removing (`RequestsViewModel`), `RequestsLogic` for what a found film offers and when removing asks first. The sidebar's row and count come from `GET /api/me` (`requests`), kept up by the `requests` live event |
+| Requests | `ui/requests`: the search (`GET /api/requests/search`), the list and asking/removing (`RequestsViewModel`), `RequestsLogic` for what a found film offers and when removing asks first. The sidebar's row and count come from `GET /api/me` (`requests`), kept up by the `requests` live event. The page of a film or show that isn't on the server (`GET /api/films/:tmdbId`, `/api/shows/:tmdbId`) is `ui/item/FilmScreen`, on the same layout as a film's (`DetailPage`, `Header`); a person's page links it when the server says it has such pages (`filmPages`), and so do Home's Coming soon cards (`soon=1` on `GET /api/hubs/home`; they have a `tmdbId` and no `id`) |
 | Licences | `ui/settings/OpenSourceLibraries.kt`: every project built into the APK (AndroidX and the other Maven libraries, direct and indirect, and the tunnel's Go modules), with the licence texts in `assets/licences`. `OpenSourceLibrariesTest` fails when a library in `build.gradle.kts` or a module in `tunnel/mobile/go.mod` has no entry, and when `assets/licences/reelhouse.txt` differs from the repository's `LICENSE`. After changing dependencies, check the indirect ones with `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` |
 
 The app checks that it found the right Reelhouse by the server id in `GET /api/server` before sending its token

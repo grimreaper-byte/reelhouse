@@ -302,6 +302,27 @@ const MIGRATIONS = [
   `
   ALTER TABLE tunnel_peers ADD COLUMN last_handshake_at INTEGER;
   `,
+  // v24: shows can be asked for too (from Home's Coming soon). TMDB numbers films and shows separately, so one request
+  // per type and id; those there already are films.
+  `
+  CREATE TABLE requests_v24 (
+    id         INTEGER PRIMARY KEY,
+    type       TEXT NOT NULL DEFAULT 'movie' CHECK (type IN ('movie', 'show')),
+    tmdb_id    INTEGER NOT NULL,
+    title      TEXT NOT NULL,
+    year       INTEGER,
+    poster     TEXT,
+    overview   TEXT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    UNIQUE (type, tmdb_id)
+  );
+  INSERT INTO requests_v24 (id, tmdb_id, title, year, poster, overview, user_id, created_at)
+    SELECT id, tmdb_id, title, year, poster, overview, user_id, created_at FROM requests;
+  DROP TABLE requests;
+  ALTER TABLE requests_v24 RENAME TO requests;
+  CREATE INDEX requests_user ON requests(user_id);
+  `,
 ];
 
 export function openDb(file = path.join(DATA_DIR, 'reelhouse.db')) {

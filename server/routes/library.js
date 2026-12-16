@@ -16,7 +16,9 @@ import { resolveItemImage, resolveTmdbImage, resolveLocalImage } from '../media/
 import { ART_KINDS, listArtwork, setArtwork, localArtworkFiles } from '../artwork.js';
 import { relatedFor } from '../related.js';
 import { personPage } from '../people.js';
+import { filmPage, filmRelated } from '../films.js';
 import { watchedByOthers } from '../hubs.js';
+import { comingSoon } from '../coming-soon.js';
 import { channelsToContinue } from '../livetv/recent-channels.js';
 import { addLibraryPaths, mergeLibraries, sameNamedLibrary } from '../libraries.js';
 import { versionsOf, versionOut, regroupVersions } from '../versions.js';
@@ -355,6 +357,10 @@ router.get('/hubs/home', requireUser, async (req, res) => {
   }
   const others = watchedByOthers(req.user, libIds);
   if (others.length) hubs.push({ id: 'others', title: 'Watched by Others', style: 'poster', items: others });
+  // Titles that aren't on the server, so (as for channels) only for pages and apps that ask: ?soon=1. Not on an empty
+  // Home, which says what to do about it.
+  const soon = req.query.soon && hubs.length ? await comingSoon(req.user) : [];
+  if (soon.length) hubs.push({ id: 'soon', title: 'Coming soon', style: 'poster', items: soon });
   res.json({ hubs, libraries: libs.map((l) => libraryOut(l, false, req.user)) });
 });
 
@@ -425,14 +431,31 @@ router.get('/items/:id/related', requireUser, (req, res) => {
 });
 
 // A cast member's page: their titles here, and (from TMDB) the movies they've been in that aren't.
-// ?item= is the movie or show they were picked from, which tells TMDB's people with the same name apart.
+// ?item= is the movie or show they were picked from, which tells TMDB's people with the same name apart; ?tmdb= is
+// their TMDB id, when they were picked from a film that isn't here.
 router.get('/people', requireUser, async (req, res) => {
   const name = String(req.query.name || '').trim();
   if (!name || name.length > 200) return res.status(400).json({ error: 'name is required' });
   let from = req.query.item ? getAccessibleItem(req.user, req.query.item) : null;
   if (from?.show_id && from.type !== 'show') from = getAccessibleItem(req.user, from.show_id);
-  res.json(await personPage(req.user, name, from));
+  const tmdbId = Number(req.query.tmdb);
+  res.json(await personPage(req.user, name, from, Number.isInteger(tmdbId) && tmdbId > 0 ? tmdbId : null));
 });
+
+// A film or show that isn't on the server (picked on a person's page, or from Coming soon), by its TMDB id: its page, and
+// the rows under it.
+const filmAnswer = (make, type) => async (req, res) => {
+  try {
+    res.json(await make(req.user, type, Number(req.params.tmdbId)));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    res.status(502).json({ error: `TMDB didn’t answer: ${err.message}` });
+  }
+};
+for (const [at, type] of [['films', 'movie'], ['shows', 'show']]) {
+  router.get(`/${at}/:tmdbId`, requireUser, filmAnswer(filmPage, type));
+  router.get(`/${at}/:tmdbId/related`, requireUser, filmAnswer(filmRelated, type));
+}
 
 router.post('/items/:id/watched', requireUser, (req, res) => {
   const row = getAccessibleItem(req.user, req.params.id);

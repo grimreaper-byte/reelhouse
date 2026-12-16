@@ -98,7 +98,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-// Requests, as in the web app (web/js/views/requests.js): find a film on TMDB to ask for (one on the server opens
+// Requests, as in the web app (web/js/views/requests.js): find a film or show on TMDB to ask for (one on the server opens
 // instead; one someone asked for says who), and under it every request, newest first, with who asked and when. You
 // can remove your own; an admin any (asked first), or all. The list follows other people's changes as they happen.
 
@@ -116,9 +116,9 @@ class RequestsViewModel(private val c: AppContainer) : ViewModel() {
     val query: StateFlow<String> = _query.asStateFlow()
     private val _search = MutableStateFlow<Search>(Search.Idle)
     val search: StateFlow<Search> = _search.asStateFlow()
-    /** Films being asked for (TMDB ids) and requests being removed (ids). */
-    private val _asking = MutableStateFlow<Set<Long>>(emptySet())
-    val asking: StateFlow<Set<Long>> = _asking.asStateFlow()
+    /** Films and shows being asked for (by [FilmResult.key]) and requests being removed (ids). */
+    private val _asking = MutableStateFlow<Set<String>>(emptySet())
+    val asking: StateFlow<Set<String>> = _asking.asStateFlow()
     private val _removing = MutableStateFlow<Set<Long>>(emptySet())
     val removing: StateFlow<Set<Long>> = _removing.asStateFlow()
     /** One-off notes for the snackbar. */
@@ -174,9 +174,9 @@ class RequestsViewModel(private val c: AppContainer) : ViewModel() {
 
     fun ask(film: FilmResult) {
         viewModelScope.launch {
-            _asking.value += film.tmdbId
+            _asking.value += film.key
             try {
-                c.api.addRequest(film.tmdbId)
+                c.api.addRequest(film.tmdbId, show = film.type == "show")
                 _messages.emit("Requested “${film.title}”")
                 reload()
             } catch (e: CancellationException) {
@@ -184,7 +184,7 @@ class RequestsViewModel(private val c: AppContainer) : ViewModel() {
             } catch (e: Exception) {
                 _messages.emit(c.errorText(e))
             } finally {
-                _asking.value -= film.tmdbId
+                _asking.value -= film.key
             }
         }
     }
@@ -285,7 +285,7 @@ fun RequestsScreen(onOpenItem: (Long) -> Unit, onBack: () -> Unit) {
                 }
                 wide { SectionTitle(if (data.requests.isEmpty()) "Requested" else "Requested (${data.requests.size})") }
                 if (data.requests.isEmpty()) {
-                    wide { Text(if (data.available) "Nothing requested yet. Search for a movie above to ask for it." else "Nothing requested yet.", color = Palette.TextDim) }
+                    wide { Text(if (data.available) "Nothing requested yet. Search for a movie or TV show above to ask for it." else "Nothing requested yet.", color = Palette.TextDim) }
                 } else {
                     items(data.requests, key = { "r${it.id}" }) { r ->
                         RequestCard(r, removing = r.id in removing) {
@@ -329,7 +329,7 @@ private fun LazyGridScope.wide(content: @Composable () -> Unit) {
     item(span = { GridItemSpan(maxLineSpan) }) { content() }
 }
 
-private fun LazyGridScope.searchResults(search: RequestsViewModel.Search, asking: Set<Long>, onAsk: (FilmResult) -> Unit, onOpen: (Long) -> Unit) {
+private fun LazyGridScope.searchResults(search: RequestsViewModel.Search, asking: Set<String>, onAsk: (FilmResult) -> Unit, onOpen: (Long) -> Unit) {
     when (search) {
         RequestsViewModel.Search.Idle -> Unit
         RequestsViewModel.Search.Searching -> wide {
@@ -339,9 +339,9 @@ private fun LazyGridScope.searchResults(search: RequestsViewModel.Search, asking
         is RequestsViewModel.Search.Done -> {
             wide { SectionTitle("Results for “${search.query}”") }
             if (search.films.isEmpty()) {
-                wide { Text("TMDB has no film by that name. Try another spelling, or add the year (e.g. “Heat 1995”).", color = Palette.TextDim) }
+                wide { Text("TMDB has nothing by that name. Try another spelling, or add the year (e.g. “Heat 1995”).", color = Palette.TextDim) }
             } else {
-                items(search.films, key = { "f${it.tmdbId}" }) { film -> FilmCard(film, film.tmdbId in asking, onAsk, onOpen) }
+                items(search.films, key = { "f${it.key}" }) { film -> FilmCard(film, film.key in asking, onAsk, onOpen) }
             }
             wide { Spacer(Modifier.height(8.dp)) }
         }
@@ -352,13 +352,13 @@ private fun LazyGridScope.searchResults(search: RequestsViewModel.Search, asking
 private fun SearchField(query: String, onChange: (String) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     Column {
-        Text("Ask for a movie that isn’t on the server. When it turns up in a library you can open, its request goes by itself.", color = Palette.TextDim)
+        Text("Ask for a movie or TV show that isn’t on the server. When it turns up in a library you can open, its request goes by itself.", color = Palette.TextDim)
         Spacer(Modifier.height(12.dp))
         RemoteTextBox(Modifier.remoteFocus("find", first = true).fillMaxWidth()) { box ->
         OutlinedTextField(
             value = query,
             onValueChange = onChange,
-            placeholder = { Text("Find a movie to request") },
+            placeholder = { Text("Find a movie or TV show to request") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onChange("") }, modifier = Modifier.clearButton()) { Icon(Icons.Filled.Close, contentDescription = "Clear") } },
             singleLine = true,
@@ -375,15 +375,15 @@ private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
 }
 
-/** A film's poster, or a film strip and its title when it has none. */
+/** A film's or show's poster, or a film strip (a TV) and its title when it has none. */
 @Composable
-private fun Poster(path: String?, title: String) {
+private fun Poster(path: String?, title: String, show: Boolean) {
     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(PosterShape).background(Palette.Elevated2), contentAlignment = Alignment.Center) {
         if (path != null) {
             RemoteImage(path, PosterWidth, null, Modifier.fillMaxSize())
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
-                Icon(WebIcons.Film, contentDescription = null, tint = Palette.TextFaint, modifier = Modifier.size(28.dp))
+                Icon(if (show) WebIcons.Tv else WebIcons.Film, contentDescription = null, tint = Palette.TextFaint, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(title, style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint, textAlign = TextAlign.Center, maxLines = 3)
             }
@@ -392,16 +392,16 @@ private fun Poster(path: String?, title: String) {
 }
 
 @Composable
-private fun TitleAndYear(title: String, year: Int?) {
+private fun TitleAndYear(title: String, year: Int?, show: Boolean) {
     Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-    Text(year?.toString() ?: "", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, maxLines = 1)
+    Text(listOfNotNull("TV show".takeIf { show }, year).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, maxLines = 1)
 }
 
 @Composable
 private fun FilmCard(film: FilmResult, asking: Boolean, onAsk: (FilmResult) -> Unit, onOpen: (Long) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Poster(film.poster, film.title)
-        TitleAndYear(film.title, film.year)
+        Poster(film.poster, film.title, show = film.type == "show")
+        TitleAndYear(film.title, film.year, show = film.type == "show")
         Spacer(Modifier.height(6.dp))
         val small = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
         when (val action = filmAction(film)) {
@@ -428,7 +428,7 @@ private fun FilmCard(film: FilmResult, asking: Boolean, onAsk: (FilmResult) -> U
 private fun RequestCard(request: FilmRequest, removing: Boolean, onRemove: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Box {
-            Poster(request.poster, request.title)
+            Poster(request.poster, request.title, show = request.type == "show")
             if (request.canRemove) {
                 // A small dark circle in the corner; the button around it keeps a full-size touch target.
                 IconButton(onClick = onRemove, enabled = !removing, modifier = Modifier.align(Alignment.TopEnd)) {
@@ -438,7 +438,7 @@ private fun RequestCard(request: FilmRequest, removing: Boolean, onRemove: () ->
                 }
             }
         }
-        TitleAndYear(request.title, request.year)
+        TitleAndYear(request.title, request.year, show = request.type == "show")
         // Who asked (a long name can't push the day out of sight: it has its own line).
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
             AvatarCircle(request.user, 18)

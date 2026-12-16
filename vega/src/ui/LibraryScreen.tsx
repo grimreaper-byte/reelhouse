@@ -2,7 +2,7 @@
 // In progress, Watched), Genre and Sort, then its posters in a grid. Up from the grid's top row reaches the chips;
 // Left from its first column, the sidebar.
 
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Dimensions, FlatList, StyleSheet, Text, View} from 'react-native';
 import {LibraryQuery} from '../api/reelhouse';
 import {Genre, Item, LibraryItemsResponse} from '../api/types';
@@ -52,6 +52,9 @@ export function LibraryScreen({id, title}: {id: number; title: string}) {
 
   const {columns, cardWidth} = gridColumns(Dimensions.get('window').width - RAIL_WIDTH - EDGE * 2, MIN_CARD, GAP);
   const list = items.data?.items ?? [];
+  // The top row brings the grid right to its top, so the next Up reaches the chips (as on Home).
+  const grid = useRef<FlatList<Item>>(null);
+  const toTop = () => grid.current?.scrollToOffset({offset: 0, animated: true});
   // A new filter: the old list's cards go, so its answer shows the spinner rather than the old cards.
   const showing = items.loading && items.data ? null : items.data;
 
@@ -71,6 +74,7 @@ export function LibraryScreen({id, title}: {id: number; title: string}) {
         <CenteredMessage text={emptyText(options)} />
       ) : (
         <FlatList
+          ref={grid}
           key={columns}
           data={list}
           numColumns={columns}
@@ -78,7 +82,13 @@ export function LibraryScreen({id, title}: {id: number; title: string}) {
           columnWrapperStyle={columns > 1 ? styles.gridRow : undefined}
           contentContainerStyle={styles.grid}
           renderItem={({item, index}) => (
-            <GridCard item={item} width={cardWidth} first={index === 0} onPress={() => nav.push({name: 'item', id: item.id})} />
+            <GridCard
+              item={item}
+              width={cardWidth}
+              first={index === 0}
+              onFocus={index < columns ? toTop : undefined}
+              onPress={() => nav.push({name: 'item', id: item.id})}
+            />
           )}
           initialNumToRender={columns * 3}
           windowSize={7}
@@ -135,8 +145,22 @@ export function LibraryScreen({id, title}: {id: number; title: string}) {
   );
 }
 
-function GridCard({item, width, first, onPress}: {item: Item; width: number; first: boolean; onPress: () => void}) {
-  return <PosterCard item={item} width={width} focusKey={`item-${item.id}`} first={first} onPress={onPress} />;
+function GridCard({
+  item,
+  width,
+  first,
+  onFocus,
+  onPress,
+}: {
+  item: Item;
+  width: number;
+  first: boolean;
+  onFocus?: () => void;
+  onPress: () => void;
+}) {
+  return (
+    <PosterCard item={item} width={width} focusKey={`item-${item.id}`} first={first} onFocus={onFocus} onPress={onPress} />
+  );
 }
 
 const styles = StyleSheet.create({

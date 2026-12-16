@@ -4,8 +4,12 @@ import { posterCard, lazyImg } from '../components.js';
 import { liveRefresh } from '../live.js';
 import { isAdmin } from '../state.js';
 
-/** A cast member's page; `itemId` is the movie or show they were picked from (it tells same-named people apart). */
-export const personUrl = (name, itemId) => `/person/${encodeURIComponent(name)}${itemId ? `?item=${itemId}` : ''}`;
+/**
+ * A cast member's page. What tells same-named people apart: `itemId`, the movie or show they were picked from, or
+ * `tmdbId`, their own TMDB id (picked from a film that isn't on the server).
+ */
+export const personUrl = (name, itemId, tmdbId) => `/person/${encodeURIComponent(name)}${
+  itemId ? `?item=${itemId}` : tmdbId ? `?tmdb=${tmdbId}` : ''}`;
 
 const initials = (name) => name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('');
 
@@ -22,6 +26,7 @@ const part = (it) => (it.role ? `as ${it.role}` : it.directed ? 'Director' : nul
 export async function personView(ctx) {
   const query = new URLSearchParams({ name: ctx.params.name });
   if (ctx.query.item) query.set('item', ctx.query.item);
+  if (ctx.query.tmdb) query.set('tmdb', ctx.query.tmdb);
   const p = await api.get(`/api/people?${query}`, { signal: ctx.signal });
   liveRefresh('all');
   document.title = `${p.name} · Reelhouse`;
@@ -71,18 +76,18 @@ function biography(text) {
   return el;
 }
 
-// Movies they've been in that aren't on the server (TMDB's list): for reading, there's nothing to open.
+// Movies they've been in that aren't on the server (TMDB's list): each opens its page, to read about or ask for it.
 function othersSection(p) {
   const { status, items } = p.others;
   let body;
   if (status === 'ok' && items.length) {
-    body = h('ul.film-list', items.map((f) => h('li.film-row',
+    body = h('ul.film-list', items.map((f) => h('li', h('a.film-row', { href: `/film/${f.tmdbId}`, title: f.title },
       h('div.film-poster', lazyImg(f.poster, { width: 46, alt: '', fallback: () => icon('film', 18) }) || icon('film', 18)),
       h('div.film-text',
-        h('div.film-title', { title: f.title }, f.title),
+        h('div.film-title', f.title),
         h('div.film-sub', [f.year, f.role && `as ${f.role}`].filter(Boolean).join(' · ')),
       ),
-    )));
+    ))));
   } else if (status === 'ok') {
     body = h('p.hint', `Every movie TMDB lists for ${p.name} is on this server.`);
   } else if (status === 'failed') {

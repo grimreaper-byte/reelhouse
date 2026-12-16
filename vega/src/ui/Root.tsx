@@ -16,6 +16,7 @@ import {
   initialStack,
   openPlayer,
   push,
+  replace,
   Route,
   sameDestination,
   selectedIn,
@@ -25,6 +26,7 @@ import {followServerName} from '../deviceName';
 import {commandAction} from '../remote/dispatch';
 import {useConnection, useProfile, useServices} from '../services';
 import {useToast} from './components/Toast';
+import {FilmScreen} from './FilmScreen';
 import {GuideScreen} from './GuideScreen';
 import {HomeScreen} from './HomeScreen';
 import {ItemScreen} from './ItemScreen';
@@ -33,6 +35,7 @@ import {LicencesScreen} from './LicencesScreen';
 import {LivePlayerScreen} from './LivePlayerScreen';
 import {PersonScreen} from './PersonScreen';
 import {PlayerScreen} from './PlayerScreen';
+import {RequestsScreen} from './RequestsScreen';
 import {SearchScreen} from './SearchScreen';
 import {SettingsScreen} from './SettingsScreen';
 import {RAIL_WIDTH, Sidebar} from './Sidebar';
@@ -58,37 +61,44 @@ export function Root() {
         setStack(b);
         return true;
       },
+      replace: (from: Route, to: Route) => setStack(s => replace(s, from, to)),
       goTo: (route: Route) => setStack(s => goTo(s, route)),
     }),
     [],
   );
   useBack(() => nav.back(), true, BACK_STACK);
 
-  // The libraries for the sidebar, and whether this account has Live TV and Radio: when there's a route, and each
-  // time the focus goes into the sidebar.
+  // The libraries for the sidebar, and whether this account has Live TV, Radio and Requests: when there's a route, and
+  // each time the focus goes into the sidebar.
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [liveTv, setLiveTv] = useState<NonNullable<MeResponse['liveTv']>>({});
+  /** How many titles are asked for; null without Requests (or from a server older than this app's Requests needs). */
+  const [requests, setRequests] = useState<number | null>(null);
   const base = conn.route?.baseUrl ?? null;
-  const loadSidebar = useCallback(() => {
-    api
-      .libraries()
-      .then(setLibraries)
-      .catch(() => {}); // kept as they were; the screens say what's wrong
+  const loadAccount = useCallback(() => {
     api
       .me()
       .then(me => {
         followServerName(store, me).catch(() => {});
         return me;
       })
-      .then(me =>
+      .then(me => {
         setLiveTv(old => {
           const now = me.liveTv ?? {};
           const same = !!old.available === !!now.available && !!old.radio === !!now.radio;
           return same ? old : now;
-        }),
-      )
+        });
+        setRequests(me.requests?.available && me.requests.filmPages ? me.requests.count ?? 0 : null);
+      })
       .catch(() => {});
   }, [api, store]);
+  const loadSidebar = useCallback(() => {
+    api
+      .libraries()
+      .then(setLibraries)
+      .catch(() => {}); // kept as they were; the screens say what's wrong
+    loadAccount();
+  }, [api, loadAccount]);
   useEffect(() => {
     if (base) loadSidebar();
   }, [base, loadSidebar]);
@@ -107,12 +117,13 @@ export function Root() {
     });
     const off = live.subscribe(e => {
       if (e.kind === 'livetv' || e.kind === 'resync') loadSidebar();
+      else if (e.kind === 'requests') loadAccount();
     });
     return () => {
       change.remove();
       off();
     };
-  }, [appState, live, connection, loadSidebar]);
+  }, [appState, live, connection, loadSidebar, loadAccount]);
 
   // A phone's commands (the phone remote): a play opens the player, in place of one that's open; Stop leaves it; the
   // rest go to the player on screen.
@@ -149,6 +160,7 @@ export function Root() {
   const playing = fullScreen(top.route);
   const toPage = () => memories.get(top.key)?.restore() ?? false;
   const selected = selectedIn(stack);
+  const inSidebar = useRef(false);
 
   return (
     <NavContext.Provider value={nav}>
@@ -156,7 +168,13 @@ export function Root() {
         <View style={styles.page}>
           {stack.map((e, i) =>
             fullScreen(e.route) ? null : (
-              <ScreenHost key={e.key} entry={e} active={i === stack.length - 1} memories={memories} />
+              <ScreenHost
+                key={e.key}
+                entry={e}
+                active={i === stack.length - 1}
+                memories={memories}
+                inSidebar={inSidebar}
+              />
             ),
           )}
         </View>
@@ -167,7 +185,11 @@ export function Root() {
             libraries={libraries}
             liveTv={!!liveTv.available}
             radio={!!liveTv.available && !!liveTv.radio}
+            requests={requests}
             onEnter={loadSidebar}
+            onOpen={open => {
+              inSidebar.current = open;
+            }}
             onLeave={toPage}
             onPick={route => {
               // The page already showing: back to it, where it had the focus.
@@ -178,7 +200,14 @@ export function Root() {
         </View>
         {stack.map((e, i) =>
           fullScreen(e.route) ? (
-            <ScreenHost key={e.key} entry={e} active={i === stack.length - 1} memories={memories} full />
+            <ScreenHost
+              key={e.key}
+              entry={e}
+              active={i === stack.length - 1}
+              memories={memories}
+              inSidebar={inSidebar}
+              full
+            />
           ) : null,
         )}
       </View>
@@ -190,11 +219,13 @@ function ScreenHost({
   entry,
   active,
   memories,
+  inSidebar,
   full = false,
 }: {
   entry: Entry;
   active: boolean;
   memories: Map<string, FocusMemory>;
+  inSidebar: {readonly current: boolean};
   /** Over the whole screen (the player). */
   full?: boolean;
 }) {
@@ -205,7 +236,10 @@ function ScreenHost({
       memories.delete(entry.key);
     };
   }, [entry.key, memories, memory]);
-  const info = useMemo(() => ({active, memory}), [active, memory]);
+  const info = useMemo(
+    () => ({active, memory, holdsFocus: () => active && !inSidebar.current}),
+    [active, memory, inSidebar],
+  );
 
   // Back on top: the focus goes back to what had it, once the screen above has gone.
   const wasActive = useRef(active);
@@ -233,8 +267,12 @@ function screenFor(route: Route): React.ReactElement {
       return <LibraryScreen id={route.id} title={route.title} />;
     case 'item':
       return <ItemScreen id={route.id} />;
+    case 'film':
+      return <FilmScreen tmdbId={route.tmdbId} show={route.show} />;
     case 'person':
-      return <PersonScreen name={route.person} fromItem={route.fromItem ?? null} />;
+      return <PersonScreen name={route.person} fromItem={route.fromItem ?? null} tmdbId={route.tmdbId ?? null} />;
+    case 'requests':
+      return <RequestsScreen />;
     case 'search':
       return <SearchScreen />;
     case 'settings':

@@ -1,5 +1,6 @@
 package app.reelhouse.android.ui.components
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,6 +33,9 @@ import app.reelhouse.android.data.model.User
 import app.reelhouse.android.ui.common.timeAgo
 import app.reelhouse.android.ui.theme.Palette
 import app.reelhouse.android.ui.theme.pictureHighlight
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val CardShape = RoundedCornerShape(6.dp)
 
@@ -109,6 +113,13 @@ fun LandscapeCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier
 /** A poster's title: a season's or an episode's show when known (Home's rows: the show is what's recognised). */
 internal fun posterTitle(item: Item): String =
     item.show?.title?.takeIf { item.type == "season" || item.type == "episode" } ?: item.title
+
+/** Under a title in Home's Coming soon: what it is and the day it's out, "TV show · 25 Dec" in the phone's language. */
+internal fun comingLine(item: Item, locale: Locale = Locale.getDefault()): String {
+    val pattern = DateFormat.getBestDateTimePattern(locale, "dMMM") ?: "d MMM" // (null only in unit tests)
+    val day = runCatching { LocalDate.parse(item.airDate).format(DateTimeFormatter.ofPattern(pattern, locale)) }.getOrNull()
+    return listOfNotNull(if (item.type == "show") "TV show" else "Movie", day).joinToString(" · ")
+}
 
 internal fun defaultSubtitle(item: Item): String = when {
     item.watchedBy.isNotEmpty() -> watchedByLine(item)

@@ -108,7 +108,14 @@ export function defaultSubtitle(item: Item, now: number = Date.now()): string {
   if (item.type === 'episode' && item.show) return [episodeLabel(item), item.title].filter(Boolean).join(' · ');
   if (item.type === 'episode') return episodeLabel(item) ?? item.title;
   if (item.type === 'show' && item.childCount != null) return plural(item.childCount, 'season');
+  if (item.tmdbId != null && !item.id) return comingLine(item);
   return item.year != null ? String(item.year) : '';
+}
+
+/** Under a title in Home's Coming soon: what it is and the day it's out, "TV show · 25 Dec". */
+export function comingLine(item: Item): string {
+  const day = /^\d{4}-/.test(item.airDate ?? '') ? formatDay(item.airDate!).replace(/ \d{4}$/, '') : null;
+  return [item.type === 'show' ? 'TV show' : 'Movie', day].filter(Boolean).join(' · ');
 }
 
 /** A wide card's two lines: the show (or the title), then which episode. */
@@ -168,6 +175,8 @@ export function metaLine(d: ItemDetails): string {
     if (i.airDate) parts.push(i.airDate);
   } else if (i.type === 'season') {
     if (i.leafCount != null) parts.push(plural(i.leafCount, 'episode'));
+  } else if (i.comingOn) {
+    parts.push(`Coming ${formatDay(i.comingOn)}`);
   } else if (i.type === 'show') {
     if (i.year != null) parts.push(String(i.year));
     if (i.childCount != null) parts.push(plural(i.childCount, 'season'));
@@ -364,6 +373,12 @@ export function formatDay(iso: string): string {
   const month = Number(m[2]);
   if (month < 1 || month > 12) return iso;
   return `${Number(m[3])} ${MONTHS[month - 1]} ${m[1]}`;
+}
+
+/** "28 Oct 2026" for a moment in epoch milliseconds, on this TV's clock. */
+export function formatDate(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 /** "Born 30 May 1971 (age 55)", "in Queens, New York, USA", "Died …": whatever TMDB knows. */

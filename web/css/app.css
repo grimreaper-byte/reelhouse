@@ -336,6 +336,10 @@ textarea.input { height: auto; min-height: 120px; padding: 10px 12px; font-famil
 .meta .star { color: var(--accent); display: inline-flex; align-items: center; gap: 4px; }
 .genres { color: var(--text-faint); margin-bottom: 18px; font-size: 14px; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 22px; align-items: center; }
+/* A film or show that isn't on the server (views/film.js): the day it's out, and who asked for it, where Play would be. */
+.film-coming { color: var(--accent); font-weight: 600; }
+.film-asked { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--accent); margin-right: 6px; }
+.film-limit { margin: -10px 0 20px; max-width: 620px; }
 .tagline { font-style: italic; color: var(--text-dim); margin-bottom: 10px; }
 .overview { color: #d3d8de; line-height: 1.6; max-width: 820px; white-space: pre-line; }
 .overview.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
@@ -487,7 +491,9 @@ a.person:focus-visible .face { box-shadow: 0 0 0 2px var(--accent); }
 .person-bio .overview { font-size: 14px; }
 .hub-head .count { color: var(--text-faint); font-size: 14px; font-weight: 600; }
 .film-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px 24px; }
+.film-list li { min-width: 0; }
 .film-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.film-row:hover .film-title, .film-row:focus-visible .film-title { color: var(--accent); }
 .film-poster {
   width: 46px; aspect-ratio: 2 / 3; flex: none; border-radius: 4px; overflow: hidden; background: var(--bg-elev2);
   display: grid; place-items: center; color: var(--text-faint);

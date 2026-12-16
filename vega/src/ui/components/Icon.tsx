@@ -29,6 +29,7 @@ const ICONS = {
   pauseCircle: require('../../assets/icons/pauseCircle.png'),
   play: require('../../assets/icons/play.png'),
   playCircle: require('../../assets/icons/playCircle.png'),
+  plus: require('../../assets/icons/plus.png'),
   radio: require('../../assets/icons/radio.png'),
   record: require('../../assets/icons/record.png'),
   request: require('../../assets/icons/request.png'),

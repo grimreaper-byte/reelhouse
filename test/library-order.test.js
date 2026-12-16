@@ -43,7 +43,7 @@ test('the upgrade keeps the order libraries had (by name), and the order is kept
   closeDb();
 
   openDb(file);
-  assert.equal(get('PRAGMA user_version').user_version, 23);
+  assert.equal(get('PRAGMA user_version').user_version, 24);
   assert.deepEqual(names(), ['Anime', 'movies', 'Recorded TV', 'TV Shows']);
 
   // Recorded TV under TV Shows, as someone would set it; still so after the server starts again.

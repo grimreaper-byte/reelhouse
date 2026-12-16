@@ -6,7 +6,8 @@ import { serializeMany } from './items.js';
 import { limitOf, ratingSql } from './ratings.js';
 import { getSetting } from './settings.js';
 import { sortTitle } from './scanner/parse.js';
-import { tmdbConfigured, castMemberId, findPersonId, personCredits } from './metadata/tmdb.js';
+import { tmdbConfigured, tmdbImageUrl, castMemberId, findPersonId, personCredits } from './metadata/tmdb.js';
+import { expiringCache } from './lib/expiring.js';
 import { logger } from './lib/log.js';
 
 const log = logger('people');
@@ -17,25 +18,6 @@ const OTHERS_LIMIT = 300;
 const HOUR = 3600e3;
 
 const yearOf = (date) => (date && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null);
-const tmdbUrl = (kind, ref) => (/^tmdb:\/[\w-]+\.(jpe?g|png|webp)$/i.test(ref || '') ? `/api/tmdb-image/${kind}${ref.slice(5)}` : null);
-
-/** A small cache whose entries expire: TMDB's answers change slowly, and a page opened twice shouldn't ask twice. */
-function expiringCache(max) {
-  const map = new Map();
-  return {
-    get(key) {
-      const hit = map.get(key);
-      if (hit && hit.until < Date.now()) map.delete(key);
-      return hit && hit.until >= Date.now() ? hit.value : undefined;
-    },
-    set(key, value, ms) {
-      map.delete(key);
-      map.set(key, { value, until: Date.now() + ms });
-      if (map.size > max) map.delete(map.keys().next().value);
-    },
-    clear: () => map.clear(),
-  };
-}
 
 const personIds = expiringCache(1000); // name + photo → TMDB person id (0 = TMDB doesn't know them)
 const filmographies = expiringCache(200); // person id + language → their credits
@@ -117,15 +99,17 @@ function onServer(credits, libIds) {
  * @param user  the signed-in user: only their libraries count as "on the server"
  * @param name  the person's name as cast lists have it
  * @param from  the movie or show row they were picked from (optional): finds them on TMDB exactly
- * @returns {{ name, profile, info, items: object[], others: { status, items: { tmdbId, title, year, role, poster }[] } }}
+ * @param tmdbId  their TMDB id, when it's known (picked from the page of a film that isn't on the server)
+ * @returns {{ name, profile, info, items: object[], others: { status, items: { tmdbId, title, year, role, poster }[] }, filmPages }}
  *   info:   from TMDB, { biography, birthday, deathday, birthplace, age } (dates YYYY-MM-DD; age at death if they've
  *           died; any of them may be null), or null when TMDB isn't asked or doesn't know them
  *   items:  their movies and shows on the server, newest first, each with the part they played (`role`) and
  *           `directed: true` on ones they directed
  *   others: movies they've acted in that aren't on the server, newest first; status is 'ok', 'off' (no TMDB key),
  *           'unknown' (TMDB doesn't know them) or 'failed' (TMDB couldn't be asked)
+ *   filmPages: those movies have a page to open (server/films.js); an app doesn't link them on a server without
  */
-export async function personPage(user, name, from = null) {
+export async function personPage(user, name, from = null, tmdbId = null) {
   const libIds = allowedLibraryIds(user);
   const inLibs = libIds.length ? `i.library_id IN (${placeholders(libIds)})` : '0';
   const castRows = all(
@@ -156,7 +140,7 @@ export async function personPage(user, name, from = null) {
   let info = null;
   if (tmdbConfigured()) {
     try {
-      const personId = await tmdbPersonId(name, profileRef, castRows, from);
+      const personId = tmdbId || await tmdbPersonId(name, profileRef, castRows, from);
       const film = personId ? await filmography(personId) : null;
       if (!film) {
         others.status = 'unknown';
@@ -196,7 +180,7 @@ export async function personPage(user, name, from = null) {
         others.items = [...byId.values()]
           .sort((a, b) => (b.date || '').localeCompare(a.date || '')) // newest first; undated last
           .slice(0, OTHERS_LIMIT)
-          .map((c) => ({ tmdbId: c.tmdbId, title: c.title, year: yearOf(c.date), role: c.roles.join(' / ') || null, poster: tmdbUrl('poster', c.poster) }));
+          .map((c) => ({ tmdbId: c.tmdbId, title: c.title, year: yearOf(c.date), role: c.roles.join(' / ') || null, poster: tmdbImageUrl('poster', c.poster) }));
       }
     } catch (err) {
       log.warn(`Couldn't get ${name}'s films from TMDB: ${err.message}`);
@@ -218,5 +202,5 @@ export async function personPage(user, name, from = null) {
     it.role = entries[i].role || null;
     if (entries[i].directed) it.directed = true;
   });
-  return { name, profile: tmdbUrl('profile', profileRef), info, items, others };
+  return { name, profile: tmdbImageUrl('profile', profileRef), info, items, others, filmPages: true };
 }

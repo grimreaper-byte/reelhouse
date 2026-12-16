@@ -60,6 +60,7 @@ import app.reelhouse.android.ui.components.ConnectionChip
 import app.reelhouse.android.ui.remote.CastButton
 import app.reelhouse.android.ui.components.LandscapeCard
 import app.reelhouse.android.ui.components.PosterCard
+import app.reelhouse.android.ui.components.comingLine
 import app.reelhouse.android.ui.components.statusRowBar
 import app.reelhouse.android.ui.livetv.ChannelCard
 import app.reelhouse.android.ui.theme.Palette
@@ -71,6 +72,8 @@ import app.reelhouse.android.ui.theme.Palette
  */
 class HomeNav(
     val openItem: (Item) -> Unit,
+    /** A film, or a show, that isn't on the server, by its TMDB id (Coming soon). */
+    val openFilm: (tmdbId: Long, show: Boolean) -> Unit,
     val watchChannel: (Channel) -> Unit,
     val search: () -> Unit,
     val settings: () -> Unit,
@@ -138,7 +141,7 @@ fun HomeScreen(nav: HomeNav) {
                         if (ui.hubs.isEmpty()) {
                             item { CenteredMessage(if (LocalRemoteDevice.current) "Nothing to show yet. Add libraries in Reelhouse." else "Nothing to show yet. Add libraries in Reelhouse, or pull down to refresh.") }
                         } else {
-                            itemsIndexed(ui.hubs, key = { _, hub -> hub.id }) { n, hub -> HubRow(hub, first = n == 0, nav.openItem, nav.watchChannel) }
+                            itemsIndexed(ui.hubs, key = { _, hub -> hub.id }) { n, hub -> HubRow(hub, first = n == 0, nav) }
                         }
                     }
                 }
@@ -174,21 +177,26 @@ private fun Brand(modifier: Modifier = Modifier) {
     }
 }
 
+/** What tells the cards of a row apart: films and shows that aren't on the server have no id, and TMDB numbers them separately. */
+internal fun cardKey(item: Item): Any = item.channel?.uuid ?: item.tmdbId?.let { "${item.type}-$it" } ?: item.id
+
 @Composable
-private fun HubRow(hub: Hub, first: Boolean, onOpenItem: (Item) -> Unit, onWatchChannel: (Channel) -> Unit) {
+private fun HubRow(hub: Hub, first: Boolean, nav: HomeNav) {
     Text(
         hub.title,
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
     )
     LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        itemsIndexed(hub.items, key = { _, item -> item.channel?.uuid ?: item.id }) { n, item ->
+        itemsIndexed(hub.items, key = { _, item -> cardKey(item) }) { n, item ->
             val channel = item.channel
-            val focus = Modifier.remoteFocus("${hub.id}/${channel?.uuid ?: item.id}", first = first && n == 0)
+            val tmdbId = item.tmdbId
+            val focus = Modifier.remoteFocus("${hub.id}/${cardKey(item)}", first = first && n == 0)
             when {
-                channel != null -> ChannelCard(channel, onClick = { onWatchChannel(channel) }, modifier = focus)
-                hub.style == "landscape" -> LandscapeCard(item, onClick = { onOpenItem(item) }, modifier = focus)
-                else -> PosterCard(item, onClick = { onOpenItem(item) }, modifier = focus)
+                channel != null -> ChannelCard(channel, onClick = { nav.watchChannel(channel) }, modifier = focus)
+                tmdbId != null -> PosterCard(item, onClick = { nav.openFilm(tmdbId, item.type == "show") }, modifier = focus, subtitle = comingLine(item))
+                hub.style == "landscape" -> LandscapeCard(item, onClick = { nav.openItem(item) }, modifier = focus)
+                else -> PosterCard(item, onClick = { nav.openItem(item) }, modifier = focus)
             }
         }
     }

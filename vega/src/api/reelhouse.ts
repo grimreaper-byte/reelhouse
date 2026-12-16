@@ -6,6 +6,9 @@ import {ApiError, FetchFn, NetworkError, OfflineError, requestHeaders, requestJs
 import {RemoteControls} from '../remote/remote';
 import {
   Channel,
+  FilmPage,
+  FilmRequest,
+  FilmResult,
   Genre,
   GuideResponse,
   LivePlayInfo,
@@ -23,6 +26,7 @@ import {
   MeResponse,
   PersonPage,
   Related,
+  RequestsResponse,
   SearchResults,
   ServerInfo,
   SignInResponse,
@@ -135,9 +139,12 @@ export class ReelhouseApi {
     return (await this.get<{tunnel?: TunnelSettings | null}>('/api/me/tunnel')).tunnel ?? null;
   }
 
-  /** Home's rows. channels=1: this app knows what a channel in Continue Watching is. */
+  /**
+   * Home's rows. channels=1 and soon=1: this app knows what a channel in Continue Watching is, and a film or show that
+   * isn't on the server (Coming soon).
+   */
   home(): Promise<HomeResponse> {
-    return this.get('/api/hubs/home?channels=1');
+    return this.get('/api/hubs/home?channels=1&soon=1');
   }
 
   async libraries(): Promise<Library[]> {
@@ -165,9 +172,48 @@ export class ReelhouseApi {
     return this.get(`/api/search?q=${encodeURIComponent(query)}`);
   }
 
-  /** A cast member's page; fromItem is the movie or show they were picked from (it tells same-named people apart). */
-  person(name: string, fromItem?: number | null): Promise<PersonPage> {
-    return this.get(`/api/people?name=${encodeURIComponent(name)}${fromItem != null ? `&item=${fromItem}` : ''}`);
+  /**
+   * A cast member's page; fromItem is the movie or show they were picked from (it tells same-named people apart), or
+   * tmdbId their own TMDB id, from one that isn't on the server.
+   */
+  person(name: string, fromItem?: number | null, tmdbId?: number | null): Promise<PersonPage> {
+    const from = `${fromItem != null ? `&item=${fromItem}` : ''}${tmdbId != null ? `&tmdb=${tmdbId}` : ''}`;
+    return this.get(`/api/people?name=${encodeURIComponent(name)}${from}`);
+  }
+
+  // ---------- films and shows that aren't on the server, and Requests ----------
+
+  /** The page of a film (or show) that isn't on the server, by its TMDB id. */
+  film(tmdbId: number, show: boolean): Promise<FilmPage> {
+    return this.get(`/api/${show ? 'shows' : 'films'}/${tmdbId}`);
+  }
+
+  /** The films and shows on the server that go with it. */
+  filmRelated(tmdbId: number, show: boolean): Promise<Related> {
+    return this.get(`/api/${show ? 'shows' : 'films'}/${tmdbId}/related`);
+  }
+
+  requests(): Promise<RequestsResponse> {
+    return this.get('/api/requests');
+  }
+
+  /** Films and shows on TMDB to ask for (a trailing year narrows it down). */
+  async searchTitles(query: string): Promise<FilmResult[]> {
+    return (await this.get<{results?: FilmResult[]}>(`/api/requests/search?shows=1&q=${encodeURIComponent(query)}`)).results ?? [];
+  }
+
+  async addRequest(tmdbId: number, show: boolean): Promise<FilmRequest> {
+    const body = {tmdbId, type: show ? 'show' : 'movie'};
+    return (await this.call<{request: FilmRequest}>('/api/requests', {method: 'POST', body, timeoutMs: 20_000})).request;
+  }
+
+  async removeRequest(id: number): Promise<void> {
+    await this.call(`/api/requests/${id}`, {method: 'DELETE', timeoutMs: 15_000});
+  }
+
+  /** Everyone's (admins). */
+  async removeAllRequests(): Promise<void> {
+    await this.call('/api/requests', {method: 'DELETE', timeoutMs: 15_000});
   }
 
   /** Marks a movie or episode, or everything in a show or season, watched or unwatched. */

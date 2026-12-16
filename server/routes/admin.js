@@ -9,7 +9,7 @@ import {
 import { analyseNow, fingerprintsAvailable, markerStatus, stopAnalysis } from '../markers/index.js';
 import { parseTime } from '../markers/scheduler.js';
 import { LANGUAGES } from '../media/languages.js';
-import { defaultsChanged, liveTvChanged } from '../events.js';
+import { defaultsChanged, homeChanged, liveTvChanged } from '../events.js';
 import { announceRequests } from '../requests.js';
 import { appInfo, saveApk, removeApk, ApkError } from '../android.js';
 import { addonZip } from '../kodi.js';
@@ -102,6 +102,8 @@ function validate(update) {
     }
   }
   if ('requestsEnabled' in u) u.requestsEnabled = !!u.requestsEnabled;
+  if ('comingSoon' in u) u.comingSoon = !!u.comingSoon;
+  if ('comingSoonAllLanguages' in u) u.comingSoonAllLanguages = !!u.comingSoonAllLanguages;
   if ('requestsLimit' in u) u.requestsLimit = int(u.requestsLimit || 0, 0, 1000, 'Requests per person');
   if ('x264Preset' in u && !['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].includes(u.x264Preset)) {
     throw new Error('Unknown x264 preset');
@@ -194,6 +196,9 @@ router.put('/settings', (req, res) => {
   if (changed.liveTv) liveTvChanged();
   // Pages and apps show or hide Requests (turned on or off, or a TMDB key added or taken away).
   if ('requestsEnabled' in changed || 'tmdbApiKey' in changed) announceRequests();
+  // Home shows or drops its Coming soon row, or has other titles in it.
+  if ('comingSoon' in changed
+    || (getSetting('comingSoon') && ['comingSoonAllLanguages', 'tmdbApiKey', 'metadataLanguage'].some((k) => k in changed))) homeChanged();
   res.json({ settings: publicSettings(), changed: Object.keys(changed) });
 });
 

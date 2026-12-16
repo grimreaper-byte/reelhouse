@@ -25,22 +25,22 @@ export async function itemView(ctx) {
     document.title = 'Reelhouse';
   });
   switch (item.type) {
-    case 'movie': return withRelated(movieView(data), item, ctx);
-    case 'show': return withRelated(showView(data), item, ctx);
+    case 'movie': return withRelated(movieView(data), `/api/items/${item.id}/related`, 'movie', ctx);
+    case 'show': return withRelated(showView(data), `/api/items/${item.id}/related`, 'show', ctx);
     case 'season': return seasonView(data);
     default: return episodeView(data);
   }
 }
 
 // Related titles and "More with <actor>" rows, loaded after the page appears (a live refresh waits for
-// them, so the page is full height again before its scroll position is restored).
-function withRelated(page, item, ctx) {
+// them, so the page is full height again before its scroll position is restored). [url] answers with them.
+export function withRelated(page, url, type, ctx) {
   const host = h('div.related');
   page.querySelector('.detail-body').append(host);
-  const ready = api.get(`/api/items/${item.id}/related`, { signal: ctx.signal }).then((r) => {
+  const ready = api.get(url, { signal: ctx.signal }).then((r) => {
     const rows = [];
     if (r.similar.length) {
-      rows.push(hubRow({ title: item.type === 'movie' ? 'Related movies' : 'Related shows', items: r.similar }));
+      rows.push(hubRow({ title: type === 'movie' ? 'Related movies' : 'Related shows', items: r.similar }));
     }
     for (const person of r.byCast) {
       rows.push(hubRow({
@@ -60,9 +60,9 @@ function withRelated(page, item, ctx) {
   return ctx.refresh || ctx.restoring ? ready.then(() => page) : page;
 }
 
-// ---------- shared pieces ----------
+// ---------- shared pieces (also of a film that isn't on the server, views/film.js) ----------
 
-function backdrop(url) {
+export function backdrop(url) {
   const wrap = h('div.detail-backdrop');
   if (url) {
     const img = h('img', { src: imgUrl(url, 1280), alt: '', decoding: 'async' });
@@ -73,21 +73,21 @@ function backdrop(url) {
   return wrap;
 }
 
-function posterBlock(src, { landscape = false, title } = {}) {
+export function posterBlock(src, { landscape = false, title } = {}) {
   return h(`div.detail-poster${landscape ? '.landscape' : ''}`,
     h('div.card-img', lazyImg(src, { width: landscape ? 380 : 250, fallback: () => h('div.card-placeholder', icon('film', 28), h('div', title)) })
       || h('div.card-placeholder', icon('film', 28), h('div', title))));
 }
 
-function metaLine(parts) {
+export function metaLine(parts) {
   return h('div.meta', parts.filter(Boolean));
 }
 
-function ratingEl(r) {
+export function ratingEl(r) {
   return r ? h('span.star', icon('star', 15), r.toFixed(1)) : null;
 }
 
-function overviewEl(text) {
+export function overviewEl(text) {
   if (!text) return null;
   const el = h('p.overview', text);
   if (text.length > 420) {
@@ -264,10 +264,10 @@ async function refresh(item) {
   }
 }
 
-/** The cast row; each person opens their page (`fromId` is the movie or show they're listed on). */
-function castSection(cast, fromId) {
+/** The cast row; each person opens their page, `urlOf(person)`. */
+export function castSection(cast, urlOf) {
   if (!cast?.length) return null;
-  const row = h('div.cast-row', cast.map((c) => h('a.person', { href: personUrl(c.name, fromId), title: `More with ${c.name}` },
+  const row = h('div.cast-row', cast.map((c) => h('a.person', { href: urlOf(c), title: `More with ${c.name}` },
     h('div.face', c.profile ? lazyImg(c.profile, { width: 128, alt: c.name, fallback: () => h('span', initials(c.name)) }) : initials(c.name)),
     h('div.name', c.name),
     c.role && h('div.role', c.role),
@@ -278,9 +278,9 @@ function castSection(cast, fromId) {
 
 const initials = (name) => name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('');
 
-function credits(item) {
+export function credits(item) {
   const rows = [];
-  if (item.directors?.length) rows.push(['Director', item.directors.join(', ')]);
+  if (item.directors?.length) rows.push([item.type === 'show' ? 'Created by' : 'Director', item.directors.join(', ')]);
   if (item.studio) rows.push([item.type === 'show' ? 'Network' : 'Studio', item.studio]);
   if (item.originalTitle) rows.push(['Original title', item.originalTitle]);
   if (!rows.length) return null;
@@ -410,7 +410,7 @@ function movieView({ item }) {
           mediaChips(media, item),
         ),
       ),
-      castSection(item.cast, item.id),
+      castSection(item.cast, (c) => personUrl(c.name, item.id)),
     ),
   );
 }
@@ -454,7 +454,7 @@ function showView({ item, children, onDeck }) {
         ),
       ),
       h('div.section', h('h3', 'Seasons'), h('div.grid', children.map((s) => posterCard(s)))),
-      castSection(item.cast, item.id),
+      castSection(item.cast, (c) => personUrl(c.name, item.id)),
     ),
   );
 }
@@ -551,7 +551,7 @@ function seasonView({ item, children, show, seasons, onDeck }) {
         episodes.list,
       ),
       // Seasons have no cast of their own in the metadata: show the series cast under the episodes.
-      castSection(show?.cast, show?.id),
+      castSection(show?.cast, (c) => personUrl(c.name, show.id)),
     ),
   );
 }

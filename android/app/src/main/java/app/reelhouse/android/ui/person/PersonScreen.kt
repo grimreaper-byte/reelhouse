@@ -3,6 +3,7 @@ package app.reelhouse.android.ui.person
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,7 @@ import app.reelhouse.android.data.model.PersonInfo
 import app.reelhouse.android.data.model.PersonPage
 import app.reelhouse.android.ui.common.Loadable
 import app.reelhouse.android.ui.common.LoadableContent
+import app.reelhouse.android.ui.common.dayText
 import app.reelhouse.android.ui.common.endOfRow
 import app.reelhouse.android.ui.common.errorText
 import app.reelhouse.android.ui.common.refreshOnServerEvents
@@ -72,9 +74,7 @@ import app.reelhouse.android.ui.components.RemoteImage
 import app.reelhouse.android.ui.components.statusRowBar
 import app.reelhouse.android.ui.theme.Palette
 import app.reelhouse.android.ui.theme.TextRing
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import app.reelhouse.android.ui.theme.pictureHighlight
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,7 +83,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class PersonViewModel(private val c: AppContainer, private val name: String, private val fromItem: Long?) : ViewModel() {
+class PersonViewModel(private val c: AppContainer, private val name: String, private val fromItem: Long?, private val tmdbId: Long?) : ViewModel() {
     private val _page = MutableStateFlow(Loadable<PersonPage>())
     val page: StateFlow<Loadable<PersonPage>> = _page.asStateFlow()
 
@@ -100,7 +100,7 @@ class PersonViewModel(private val c: AppContainer, private val name: String, pri
 
     private suspend fun fetch() {
         try {
-            _page.value = Loadable(c.api.person(name, fromItem), loading = false)
+            _page.value = Loadable(c.api.person(name, fromItem, tmdbId), loading = false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -109,12 +109,15 @@ class PersonViewModel(private val c: AppContainer, private val name: String, pri
     }
 }
 
-/** A cast member: their titles on the server, then the movies they've been in that aren't on it. */
+/**
+ * A cast member: their titles on the server, then the movies they've been in that aren't on it, each opening a page to
+ * read about it and ask for it ([onOpenFilm], by TMDB id). [tmdbId]: theirs, when they're from such a page.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PersonScreen(name: String, fromItem: Long?, onOpenItem: (Item) -> Unit, onBack: () -> Unit) {
+fun PersonScreen(name: String, fromItem: Long?, tmdbId: Long?, onOpenItem: (Item) -> Unit, onOpenFilm: (Long) -> Unit, onBack: () -> Unit) {
     val c = LocalContext.current.container
-    val vm = viewModel(key = "person-$name-$fromItem") { PersonViewModel(c, name, fromItem) }
+    val vm = viewModel(key = "person-$name-$fromItem-$tmdbId") { PersonViewModel(c, name, fromItem, tmdbId) }
     val page by vm.page.collectAsState()
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -154,7 +157,7 @@ fun PersonScreen(name: String, fromItem: Long?, onOpenItem: (Item) -> Unit, onBa
                         PosterCard(item, modifier = Modifier.remoteFocus(item.id, first = n == 0).endOfRow(n == p.items.lastIndex), onClick = { onOpenItem(item) }, fill = true, subtitle = partLine(item.year, item.role, item.directed))
                     }
                 }
-                otherMovies(p)
+                otherMovies(p, onOpenFilm)
             }
         }
     }
@@ -167,7 +170,7 @@ private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) =
 private fun partLine(year: Int?, role: String?, directed: Boolean = false) =
     listOfNotNull(year?.toString(), role?.let { "as $it" } ?: if (directed) "Director" else null).joinToString(" · ")
 
-private fun LazyGridScope.otherMovies(p: PersonPage) {
+private fun LazyGridScope.otherMovies(p: PersonPage, onOpenFilm: (Long) -> Unit) {
     val others = p.others.items
     val note = when (p.others.status) {
         "ok" -> if (others.isEmpty()) "Every movie TMDB lists for ${p.name} is on this server." else null
@@ -181,7 +184,9 @@ private fun LazyGridScope.otherMovies(p: PersonPage) {
         return
     }
     // tmdbId is unique per movie: the server makes one entry of someone's parts in the same movie.
-    items(others, key = { "tmdb-${it.tmdbId}" }, span = { GridItemSpan(maxLineSpan) }) { OtherMovieRow(it) }
+    items(others, key = { "tmdb-${it.tmdbId}" }, span = { GridItemSpan(maxLineSpan) }) { m ->
+        OtherMovieRow(m, onClick = if (p.filmPages) ({ onOpenFilm(m.tmdbId) }) else null)
+    }
 }
 
 /** The photo, with the name level with its top and what's known about them underneath; then the biography. */
@@ -237,13 +242,10 @@ internal fun hereLine(items: List<Item>): String {
 /** "Born 30 May 1971 (age 55)", "in Queens, New York, USA", "Died …" — whatever TMDB knows. */
 internal fun factLines(info: PersonInfo, locale: Locale = Locale.getDefault()): List<String> = buildList {
     val age = info.age
-    info.birthday?.let { add("Born ${day(it, locale)}" + if (age != null && info.deathday == null) " (age $age)" else "") }
+    info.birthday?.let { add("Born ${dayText(it, locale)}" + if (age != null && info.deathday == null) " (age $age)" else "") }
     info.birthplace?.let { add(if (info.birthday != null) "in $it" else "Born in $it") }
-    info.deathday?.let { add("Died ${day(it, locale)}" + if (age != null) " (aged $age)" else "") }
+    info.deathday?.let { add("Died ${dayText(it, locale)}" + if (age != null) " (aged $age)" else "") }
 }
-
-private fun day(iso: String, locale: Locale): String =
-    runCatching { LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)) }.getOrDefault(iso)
 
 @Composable
 private fun Biography(text: String) {
@@ -262,11 +264,13 @@ private fun Biography(text: String) {
 }
 
 @Composable
-private fun OtherMovieRow(m: OtherMovie) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun OtherMovieRow(m: OtherMovie, onClick: (() -> Unit)?) {
+    val press = remember { MutableInteractionSource() }
+    val opens = if (onClick == null) Modifier else Modifier.remoteFocus("film-${m.tmdbId}").clickable(press, null, onClick = onClick)
+    Row(opens.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         var posterFailed by remember(m.poster) { mutableStateOf(false) }
         Box(
-            Modifier.width(46.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)).background(Palette.Elevated2),
+            Modifier.width(46.dp).aspectRatio(2f / 3f).pictureHighlight(press, RoundedCornerShape(4.dp)).background(Palette.Elevated2),
             contentAlignment = Alignment.Center,
         ) {
             if (m.poster != null && !posterFailed) {

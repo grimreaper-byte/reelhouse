@@ -1,7 +1,7 @@
 // A film's, show's, season's or episode's page, as in the Android app (ui/item/ItemScreen.kt): the artwork behind,
 // the poster, title and details, Play (Stage 4) and Watched, the overview, then what each kind has: a show's next
 // episode, seasons and cast; a season's episodes; an episode's neighbours and file; a film's credits, cast, file and
-// related films.
+// related films. The page of one that isn't on the server (FilmScreen.tsx) is laid out the same, from these parts.
 
 import React, {useEffect, useRef, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
@@ -48,7 +48,6 @@ export function ItemScreen({id}: {id: number}) {
   }, [id]);
   const [related, setRelated] = useState<Related | null>(null);
   const [busy, setBusy] = useState<number[]>([]);
-  const scroll = useRef<ScrollView>(null);
 
   const d = details.data;
   const relatedFor = d && (d.item.type === 'movie' || d.item.type === 'show') ? d.item.id : null;
@@ -73,7 +72,6 @@ export function ItemScreen({id}: {id: number}) {
       .catch(e => toast(errorText(e)))
       .finally(() => setBusy(b => b.filter(x => x !== target.id)));
   };
-  const toTop = () => scroll.current?.scrollTo({y: 0, animated: true});
 
   if (!d) {
     return (
@@ -87,6 +85,27 @@ export function ItemScreen({id}: {id: number}) {
     );
   }
 
+  return (
+    <DetailPage d={d}>
+      {toTop => (
+        <>
+          <Header d={d} badges={qualityLabels(d.item)} toTop={toTop}>
+            <ItemButtons d={d} busy={busy.includes(d.item.id)} onWatched={w => setWatched(d.item, w)} toTop={toTop} />
+          </Header>
+          {d.item.type === 'show' ? <ShowSections d={d} related={related} /> : null}
+          {d.item.type === 'season' ? <SeasonSections d={d} busy={busy} onWatched={setWatched} /> : null}
+          {d.item.type === 'episode' ? <EpisodeSections d={d} /> : null}
+          {d.item.type === 'movie' ? <MovieSections d={d} related={related} /> : null}
+        </>
+      )}
+    </DetailPage>
+  );
+}
+
+/** The artwork, darkened towards the bottom, with the page scrolling over it. toTop: back up to its start. */
+export function DetailPage({d, children}: {d: ItemDetails; children: (toTop: () => void) => React.ReactNode}) {
+  const scroll = useRef<ScrollView>(null);
+  const toTop = () => scroll.current?.scrollTo({y: 0, animated: true});
   const backdrop = backdropOf(d);
   return (
     <View style={styles.screen}>
@@ -98,11 +117,7 @@ export function ItemScreen({id}: {id: number}) {
         <View key={top} style={[styles.shade, {top}]} />
       ))}
       <ScrollView ref={scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Header d={d} busy={busy.includes(d.item.id)} onWatched={w => setWatched(d.item, w)} toTop={toTop} />
-        {d.item.type === 'show' ? <ShowSections d={d} related={related} /> : null}
-        {d.item.type === 'season' ? <SeasonSections d={d} busy={busy} onWatched={setWatched} /> : null}
-        {d.item.type === 'episode' ? <EpisodeSections d={d} /> : null}
-        {d.item.type === 'movie' ? <MovieSections d={d} related={related} /> : null}
+        {children(toTop)}
       </ScrollView>
     </View>
   );
@@ -110,7 +125,62 @@ export function ItemScreen({id}: {id: number}) {
 
 // ---------- header ----------
 
-function Header({
+/** The poster, title and details, the page's buttons (children), and the overview. */
+export function Header({
+  d,
+  badges,
+  toTop,
+  children,
+}: {
+  d: ItemDetails;
+  /** In boxes after the details: the picture's quality, say. */
+  badges: string[];
+  toTop: () => void;
+  children: React.ReactNode;
+}) {
+  const nav = useNav();
+  const item = d.item;
+  const meta = metaLine(d);
+  return (
+    <View>
+      <View style={styles.header}>
+        {item.type !== 'episode' ? (
+          <RemoteImage path={item.images?.poster} width={POSTER} style={styles.poster} />
+        ) : null}
+        <View style={[styles.headText, item.type !== 'episode' && styles.besidePoster]}>
+          {(item.type === 'episode' || item.type === 'season') && d.show ? (
+            <LinkText
+              label={d.show.title}
+              focusKey="show-link"
+              onFocus={toTop}
+              onPress={() => nav.push({name: 'item', id: d.show!.id})}
+            />
+          ) : null}
+          <Text style={styles.title}>{item.title}</Text>
+          {meta || badges.length > 0 ? (
+            <View style={styles.metaRow}>
+              {meta ? <Text style={styles.meta}>{meta}</Text> : null}
+              {badges.map(b => (
+                <Text key={b} style={styles.quality}>
+                  {b}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          {item.genres && item.genres.length > 0 ? (
+            <Text style={styles.genres}>{item.genres.slice(0, 4).join(' · ')}</Text>
+          ) : null}
+        </View>
+      </View>
+      <FocusGroup style={styles.buttons}>{children}</FocusGroup>
+      {item.tagline ? <Text style={styles.tagline}>{item.tagline}</Text> : null}
+      {item.overview ? <Overview text={item.overview} /> : null}
+    </View>
+  );
+}
+
+/** Play and Watched, with how much of it is left. */
+function ItemButtons({
   d,
   busy,
   onWatched,
@@ -121,61 +191,24 @@ function Header({
   onWatched: (w: boolean) => void;
   toTop: () => void;
 }) {
-  const nav = useNav();
-  const item = d.item;
-  const meta = metaLine(d);
-  const qualities = qualityLabels(item);
-  const watched = isWatched(item);
-  const left = remaining(item);
+  const watched = isWatched(d.item);
+  const left = remaining(d.item);
   return (
-    <View>
-      <View style={styles.header}>
-        {item.type !== 'episode' ? (
-          <RemoteImage path={item.images?.poster} width={POSTER} style={styles.poster} />
-        ) : null}
-        <View style={styles.headText}>
-          {(item.type === 'episode' || item.type === 'season') && d.show ? (
-            <LinkText
-              label={d.show.title}
-              focusKey="show-link"
-              onFocus={toTop}
-              onPress={() => nav.push({name: 'item', id: d.show!.id})}
-            />
-          ) : null}
-          <Text style={styles.title}>{item.title}</Text>
-          {meta || qualities.length > 0 ? (
-            <View style={styles.metaRow}>
-              {meta ? <Text style={styles.meta}>{meta}</Text> : null}
-              {qualities.map(q => (
-                <Text key={q} style={styles.quality}>
-                  {q}
-                </Text>
-              ))}
-            </View>
-          ) : null}
-          {item.genres && item.genres.length > 0 ? (
-            <Text style={styles.genres}>{item.genres.slice(0, 4).join(' · ')}</Text>
-          ) : null}
-        </View>
-      </View>
-      <FocusGroup style={styles.buttons}>
-        <PlayButtons d={d} toTop={toTop} />
-        <FocusButton
-          label={watched ? 'Watched' : 'Mark watched'}
-          icon={watched ? 'check' : undefined}
-          variant="outlined"
-          focusKey="watched"
-          first={!hasPlay(d)}
-          disabled={busy}
-          onFocus={toTop}
-          onPress={() => onWatched(!watched)}
-          style={styles.button}
-        />
-        {left ? <Text style={styles.left}>{left}</Text> : null}
-      </FocusGroup>
-      {item.tagline ? <Text style={styles.tagline}>{item.tagline}</Text> : null}
-      {item.overview ? <Overview text={item.overview} /> : null}
-    </View>
+    <>
+      <PlayButtons d={d} toTop={toTop} />
+      <FocusButton
+        label={watched ? 'Watched' : 'Mark watched'}
+        icon={watched ? 'check' : undefined}
+        variant="outlined"
+        focusKey="watched"
+        first={!hasPlay(d)}
+        disabled={busy}
+        onFocus={toTop}
+        onPress={() => onWatched(!watched)}
+        style={styles.button}
+      />
+      {left ? <Text style={styles.left}>{left}</Text> : null}
+    </>
   );
 }
 
@@ -400,37 +433,45 @@ function EpisodeSections({d}: {d: ItemDetails}) {
   );
 }
 
-function MovieSections({d, related}: {d: ItemDetails; related: Related | null}) {
+/**
+ * A film's credits, cast, file and related films (and those of a show that isn't on the server). castFirst: the page
+ * has no button, so the focus starts on the cast.
+ */
+export function MovieSections({d, related, castFirst}: {d: ItemDetails; related: Related | null; castFirst?: boolean}) {
   const i = d.item;
+  const show = i.type === 'show';
   const directors = i.directors ?? [];
   return (
     <>
       {directors.length > 0 || i.studio ? (
         <View style={[styles.padded, styles.credits]}>
-          {directors.length > 0 ? <Labelled label="Directed by" value={directors.join(', ')} /> : null}
-          {i.studio ? <Labelled label="Studio" value={i.studio} /> : null}
+          {directors.length > 0 ? <Labelled label={show ? 'Created by' : 'Directed by'} value={directors.join(', ')} /> : null}
+          {i.studio ? <Labelled label={show ? 'Network' : 'Studio'} value={i.studio} /> : null}
         </View>
       ) : null}
-      <CastRow d={d} />
+      <CastRow d={d} first={castFirst} />
       <FileSection media={i.media} versions={i.versions} />
       <RelatedRows related={related} />
     </>
   );
 }
 
-function CastRow({d}: {d: ItemDetails}) {
+function CastRow({d, first}: {d: ItemDetails; first?: boolean}) {
   const nav = useNav();
+  const {id} = d.item;
   const cast = (d.item.cast ?? []).slice(0, 30);
   return (
     <CardRow
       title="Cast"
       items={cast}
       keyOf={p => p.name}
-      renderCard={p => (
+      renderCard={(p, n) => (
         <CastCard
           person={p}
           focusKey={`cast-${p.name}`}
-          onPress={() => nav.push({name: 'person', person: p.name, fromItem: d.item.id})}
+          first={first && n === 0}
+          // From one that isn't on the server there's no item to tell same-named people apart by: their own TMDB id.
+          onPress={() => nav.push({name: 'person', person: p.name, ...(id ? {fromItem: id} : {tmdbId: p.tmdbId})})}
         />
       )}
     />
@@ -583,7 +624,8 @@ const styles = StyleSheet.create({
   content: {paddingBottom: 40},
   header: {flexDirection: 'row', paddingHorizontal: EDGE, paddingTop: 24},
   poster: {width: POSTER, height: POSTER * 1.5, borderRadius: 6},
-  headText: {flex: 1, marginLeft: 20, justifyContent: 'flex-end'},
+  headText: {flex: 1, justifyContent: 'flex-end'},
+  besidePoster: {marginLeft: 20},
   title: {color: Palette.text, fontSize: 30, fontWeight: '600'},
   metaRow: {flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 6},
   meta: {color: Palette.textDim, fontSize: Type.body, marginRight: 8},

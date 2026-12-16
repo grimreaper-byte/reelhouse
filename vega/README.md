@@ -14,7 +14,14 @@ listing as a Vega release.
   it (**Settings → Sign in a TV → Away from home? Scan the TV's QR code**) and sends the TV a pairing for its account,
   encrypted with a key only the QR code carries; the TV pairs through the app tunnel when Reelhouse isn't on its
   network (as in a hotel or at a friend's), with the tunnel key Reelhouse made for that pairing;
-- a sidebar, Home's rows, libraries (sort, filter, genre), film, show, season and episode pages, people, and search;
+- a sidebar (its libraries scroll when there are more than fit), Home's rows, libraries (sort, filter, genre), film,
+  show, season and episode pages, people, and search;
+- Requests (with Reelhouse 0.32.0 or later, while it's on there): **Requests** in the sidebar searches TMDB for movies
+  and TV shows that aren't on the server, and shows what everyone has asked for under it. Any of them opens a page
+  like the others, with **Request** (or **Remove request**) where Play would be; so do the films under "Not on this
+  server" on a person's page, and the cards of Home's **Coming soon** row. Someone else's request says whose it is,
+  and an admin can remove it, or all of them, after being asked. When the film arrives, its open page becomes the
+  ordinary one, with Play;
 - the player: films and episodes play as they are when the TV can (MP4, MKV, WebM, MPEG-TS) and are converted by the
   server when it can't (or when it shows no picture, doesn't start in 15 seconds, or can't jump to a point in the
   file). An MKV or WebM resumed, or jumped around in, comes as a stream with its picture copied as it is, as Vega's
@@ -70,7 +77,8 @@ on again), the stick wakes to its profile picker, and the film continues from Co
 back (the last progress report). The screensaver: a film paused, the player is released after a minute, the
 screensaver comes five minutes after the last key, and Back on it returns to the film, still paused and silent,
 playing on from the same second (Amazon's test). Still to come: the Appstore release.
-Managing recordings (the Android app's Manage Recordings) and Requests come later.
+Requests were tried there too, with the on-screen keyboard in its search box. Managing recordings (the Android app's
+Manage Recordings) comes later.
 
 Differences from the Android app on a Fire TV: no downloads.
 
@@ -122,6 +130,7 @@ screen draws it), made by `python scripts/make-splash.py`.
 | Screens | `src/nav` (a stack of screens, all kept mounted), `src/ui` (text boxes: `components/TypeBox.tsx` and `typing.ts`); `src/ready.ts` tells Vega when the app can be used |
 | The player | `src/player`: `PlayerController.ts` (playback, recovery, Up next, Skip intro, menus), `logic.ts` (pure rules ported from the Android app's `PlayerLogic.kt`), `caps.ts` (what the TV plays, in the server's terms), `vtt.ts`; the screen is `src/ui/PlayerScreen.tsx` |
 | Live TV and Radio | `src/livetv`: `guide.ts` and `live.ts` (pure rules from the Android app's `ui/livetv`), `GuideModel.ts` (the guide's data, days and recording), `LivePlayerController.ts` (the live stream, channel changes, the 10 s reports, how far behind live); the screens are `src/ui/GuideScreen.tsx` and `src/ui/LivePlayerScreen.tsx` |
+| Requests and Coming soon | `src/ui/requestsModel.ts` (pure rules: what the button says, the grid's lines, where the focus goes when a card has gone), `src/ui/RequestsScreen.tsx`, `src/ui/FilmScreen.tsx` (a title that isn't on the server; it shares `ItemScreen.tsx`'s header and sections), `src/ui/homeRows.ts` (Home's cards, what they open, and the focus when its rows change) |
 | Live updates | `src/events`: `serverEvents.ts` (reads the server's event stream), `liveUpdates.ts` (keeps `/api/events` open while the app is on screen and connected, and opens it again after a drop or a minute of silence), `xhrStream.ts` (the streamed request) |
 | The phone remote | `src/remote`: `remote.ts` (the commands, the volume, and the receiver that answers each command and tells Reelhouse what the phone may change), `dispatch.ts` (what a command does: open a player, stop, or go to the player on screen); the players' `remoteCommand` and `remoteControls`; `src/store/remotePrefs.ts` (the Settings switches) |
 | Settings | `src/ui/SettingsScreen.tsx` (with `src/ui/components/RenameBox.tsx` and `src/deviceName.ts` for this TV's name), `src/ui/LicencesScreen.tsx` and `src/about/licences.ts` (a test checks every package the app depends on is listed there, or is Amazon's) |
@@ -130,6 +139,11 @@ Vega facts learned along the way (the emulator and a real stick, Vega SDK 2.0):
 - Focus goes to whatever is nearest in the direction pressed, and `nextFocusLeft`/`nextFocusRight` do nothing, so
   the player's controls make one row at a time focusable (the top bar's buttons, the middle ones, the seek bar or ⚙).
   A menu over them drops the focus as it goes, so the controls put it back on the button that opened it.
+- Focus is lost when the view that has it goes: a card that was removed, a row made anew, a dialog that closed. The
+  screen puts it on the nearest thing left (`cardAfter`, `focusAfter`), and never while the sidebar has it.
+- A scrolling list spends a press of Down on what's left to scroll, even two points of margin under its last row,
+  before the focus moves on to what's below the list. Up is the same: a page's first row stops a few points short of
+  the top, so focusing it scrolls the page to 0 (Home, Search, a library, a film's buttons).
 - The video player in URL mode plays the server's HLS without a JavaScript HLS library. Its `audioTracks` list is
   empty, so the server switches the sound track. Its frame count and `videoWidth` stay 0 for some files that show
   fine (the `resize` event says a picture is coming), and when the server goes away it sends neither an error nor

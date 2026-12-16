@@ -62,6 +62,10 @@ export type ServerEvent =
   | {kind: 'hello'}
   /** Live TV was switched on or off, or this account's Live TV changed: ask GET /api/me again. */
   | {kind: 'livetv'}
+  /** What's asked for changed, or Requests was switched on or off. */
+  | {kind: 'requests'}
+  /** A library's items changed; all: everything may have (a library gone, another order, Coming soon on or off). */
+  | {kind: 'library'; all: boolean}
   /** A phone's command for this TV. */
   | {kind: 'remote'; command: RemoteCommand}
   /** This TV's stream as a target opened: it tells Reelhouse again what it offers. */
@@ -74,6 +78,10 @@ export function parseServerEvent(e: RawEvent): ServerEvent | null {
       return {kind: 'hello'};
     case 'livetv':
       return {kind: 'livetv'};
+    case 'requests':
+      return {kind: 'requests'};
+    case 'library':
+      return {kind: 'library', all: /"(deleted|order)":true/.test(e.data)};
     case 'remote-hello':
       return {kind: 'remote-hello'};
     case 'remote': {

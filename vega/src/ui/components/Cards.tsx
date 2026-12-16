@@ -38,7 +38,7 @@ export function Ring({radius = 8}: {radius?: number}) {
   return <View pointerEvents="none" style={[styles.ring, {borderRadius: radius}]} />;
 }
 
-function useCardFocus(f: CardFocus) {
+export function useCardFocus(f: CardFocus) {
   const {ref, onFocus, preferred} = useFocusKey(f.focusKey, f.first);
   const [focused, setFocused] = useState(false);
   return {

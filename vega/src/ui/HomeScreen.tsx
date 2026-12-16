@@ -1,7 +1,8 @@
 // Home, as in the Android TV app (ui/home/HomeScreen.kt): the logo and name, Search and your picture (Settings) at
-// the top, then Reelhouse's rows: Continue Watching (with channels), new in each library, Watched by Others…
+// the top, then Reelhouse's rows: Continue Watching (with channels), new in each library, Watched by Others,
+// Coming soon…
 
-import React, {useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Image, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {HomeResponse, Hub} from '../api/types';
 import {FocusGroup} from '../focus/FocusGroup';
@@ -11,9 +12,12 @@ import {useConnection, useContentShown, useProfile, useServices} from '../servic
 import {Avatar, ChannelCard, LandscapeCard, PosterCard} from './components/Cards';
 import {CardRow, CenteredMessage, EDGE, Loading} from './components/Common';
 import {IconButton} from './components/IconButton';
-import {cardKey, rowKey} from './homeRows';
+import {cardAfter, cardFocusKey, cardKey, cardOpens, FocusRow, focusRows, rowKey} from './homeRows';
 import {Palette} from './theme';
-import {useLoad} from './useLoad';
+import {useLiveReload, useLoad} from './useLoad';
+
+/** Search in the top bar, always there. */
+const TOP_SEARCH = 'top/search';
 
 export function HomeScreen() {
   const {api, connection} = useServices();
@@ -21,17 +25,38 @@ export function HomeScreen() {
   const profile = useProfile();
   const nav = useNav();
   const home = useLoad<HomeResponse>(() => api.home(), []);
+  // Coming soon turned on or off, or ready after all (Reelhouse asks TMDB for it); what's new in a library shows when
+  // Home is next opened.
+  useLiveReload(
+    e => e.kind === 'library' && e.all,
+    () => home.reload(true),
+  );
   const hubs = (home.data?.hubs ?? []).filter(h => (h.items ?? []).length > 0);
-  // A row whose cards changed is made anew (homeRows.ts); the focus goes back on the card that had it.
+  // A row whose cards changed is made anew (homeRows.ts); the focus goes back on the card that had it, or the one
+  // nearest to it when that card is gone.
   const screen = useScreen();
   const rows = hubs.map(rowKey).join('|');
+  const before = useRef<FocusRow[]>([]);
   useEffect(() => {
-    if (!screen?.active || !screen.memory.hadFocus) return;
-    const t = setTimeout(() => screen.memory.restore(), 0);
+    const was = before.current;
+    before.current = focusRows(hubs);
+    if (!screen?.memory.hadFocus) return;
+    const to = cardAfter(was, before.current, screen.memory.lastKey);
+    if (to !== undefined) screen.memory.focused(to ?? TOP_SEARCH);
+    if (!screen.holdsFocus()) return;
+    const t = setTimeout(() => {
+      // A card far along a row made anew isn't drawn yet: the row's first one then.
+      const row = before.current.find(r => r.keys.includes(to ?? ''));
+      if (!screen.memory.restore() && row) screen.memory.focusKey(row.keys[0]);
+    }, 0);
     return () => clearTimeout(t);
     // Only when the rows change: the screen's own return is ScreenHost's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
+  // The first row brings the page right to its top: Vega stops a few points short of it, and would spend a press of Up
+  // on those before the top bar.
+  const page = useRef<ScrollView>(null);
+  const toTop = useCallback(() => page.current?.scrollTo({y: 0, animated: true}), []);
   // Up from the rows reaches the top bar anywhere along it, at Search.
   const [searchNode, setSearchNode] = useState<View | null>(null);
 
@@ -43,9 +68,9 @@ export function HomeScreen() {
       hubs.length === 0 ? (
         <CenteredMessage text="Nothing to show yet. Add libraries in Reelhouse." />
       ) : (
-        <ScrollView contentContainerStyle={styles.rows} showsVerticalScrollIndicator={false}>
+        <ScrollView ref={page} contentContainerStyle={styles.rows} showsVerticalScrollIndicator={false}>
           {hubs.map((hub, n) => (
-            <HubRow key={rowKey(hub)} hub={hub} first={n === 0} />
+            <HubRow key={rowKey(hub)} hub={hub} first={n === 0} onFocus={n === 0 ? toTop : undefined} />
           ))}
         </ScrollView>
       );
@@ -66,7 +91,7 @@ export function HomeScreen() {
         <IconButton
           label="Search"
           icon="search"
-          focusKey="top/search"
+          focusKey={TOP_SEARCH}
           nodeRef={setSearchNode}
           onPress={() => nav.push({name: 'search'})}
         />
@@ -85,7 +110,7 @@ export function HomeScreen() {
   );
 }
 
-function HubRow({hub, first}: {hub: Hub; first: boolean}) {
+function HubRow({hub, first, onFocus}: {hub: Hub; first: boolean; onFocus?: () => void}) {
   const nav = useNav();
   return (
     <CardRow
@@ -94,7 +119,7 @@ function HubRow({hub, first}: {hub: Hub; first: boolean}) {
       items={hub.items ?? []}
       keyOf={cardKey}
       renderCard={(item, n) => {
-        const focusKey = `${hub.id}/${item.channel?.uuid ?? item.id}`;
+        const focusKey = cardFocusKey(hub, item);
         const isFirst = first && n === 0;
         if (item.channel) {
           const channel = item.channel;
@@ -103,15 +128,16 @@ function HubRow({hub, first}: {hub: Hub; first: boolean}) {
               channel={channel}
               focusKey={focusKey}
               first={isFirst}
+              onFocus={onFocus}
               onPress={() => nav.push({name: 'live', channel: channel.uuid, radio: !!channel.radio})}
             />
           );
         }
-        const open = () => nav.push({name: 'item', id: item.id});
+        const open = () => nav.push(cardOpens(item));
         return hub.style === 'landscape' ? (
-          <LandscapeCard item={item} focusKey={focusKey} first={isFirst} onPress={open} />
+          <LandscapeCard item={item} focusKey={focusKey} first={isFirst} onFocus={onFocus} onPress={open} />
         ) : (
-          <PosterCard item={item} focusKey={focusKey} first={isFirst} onPress={open} />
+          <PosterCard item={item} focusKey={focusKey} first={isFirst} onFocus={onFocus} onPress={open} />
         );
       }}
     />

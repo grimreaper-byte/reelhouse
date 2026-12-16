@@ -4,6 +4,7 @@
 import React, {useState} from 'react';
 import {Dimensions, FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
 import {OtherMovie, PersonPage} from '../api/types';
+import {useFocusKey} from '../focus/screenFocus';
 import {useNav} from '../nav/Nav';
 import {useServices} from '../services';
 import {PosterCard, Ring} from './components/Cards';
@@ -19,10 +20,10 @@ import {useLoad} from './useLoad';
 const GAP = 12;
 const PHOTO = 124;
 
-export function PersonScreen({name, fromItem}: {name: string; fromItem: number | null}) {
+export function PersonScreen({name, fromItem, tmdbId}: {name: string; fromItem: number | null; tmdbId: number | null}) {
   const {api} = useServices();
   const nav = useNav();
-  const page = useLoad<PersonPage>(() => api.person(name, fromItem), [name, fromItem]);
+  const page = useLoad<PersonPage>(() => api.person(name, fromItem, tmdbId), [name, fromItem, tmdbId]);
   const p = page.data;
   if (!p) {
     return (
@@ -90,17 +91,18 @@ function Header({p}: {p: PersonPage}) {
             {[hereLine(p.items ?? []), others > 0 ? `${plural(others, 'more movie')}` : null].filter(Boolean).join(' · ')}
           </Text>
           {facts.length > 0 ? <Text style={styles.facts}>{facts.join('\n')}</Text> : null}
-          {p.info?.biography ? <Biography text={p.info.biography} /> : null}
+          {p.info?.biography ? <Biography text={p.info.biography} first={!p.items?.length && others === 0} /> : null}
         </View>
       </View>
     </View>
   );
 }
 
-/** Four lines of it, and when there's more, OK shows the rest. */
-function Biography({text}: {text: string}) {
+/** Four lines of it, and when there's more, OK shows the rest. [first]: there's no title for the focus to start on. */
+function Biography({text, first}: {text: string; first: boolean}) {
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
+  const key = useFocusKey('biography', first);
   const long = text.length > 320;
   const body = (
     <Text style={styles.bio} numberOfLines={open ? undefined : 4}>
@@ -110,9 +112,14 @@ function Biography({text}: {text: string}) {
   if (!long) return <View style={styles.bioWrap}>{body}</View>;
   return (
     <Pressable
+      ref={key.ref}
+      hasTVPreferredFocus={key.preferred}
       accessibilityRole="button"
       accessibilityLabel={open ? 'Show less' : 'Show the whole biography'}
-      onFocus={() => setFocused(true)}
+      onFocus={() => {
+        setFocused(true);
+        key.onFocus();
+      }}
       onBlur={() => setFocused(false)}
       onPress={() => setOpen(o => !o)}
       style={styles.bioWrap}>
@@ -132,25 +139,37 @@ function OtherMovies({p}: {p: PersonPage}) {
       {note ? (
         <Text style={styles.note}>{note}</Text>
       ) : (
-        others.map(m => <OtherMovieRow key={m.tmdbId} m={m} />)
+        others.map((m, n) => (
+          <OtherMovieRow key={m.tmdbId} m={m} opens={!!p.filmPages} first={!p.items?.length && n === 0} />
+        ))
       )}
     </View>
   );
 }
 
 /**
- * Nothing to open (it isn't on the server), but the focus stops at each, so a remote can scroll down the list (the
- * page scrolls with the focus).
+ * Opens its page, where it can be asked for (server 0.32.0). From an older server there's nothing to open, but the
+ * focus stops at each all the same, so a remote can scroll down the list (the page scrolls with the focus).
+ * [first]: the focus starts here, as none of their titles is on the server.
  */
-function OtherMovieRow({m}: {m: OtherMovie}) {
+function OtherMovieRow({m, opens, first}: {m: OtherMovie; opens: boolean; first: boolean}) {
+  const nav = useNav();
   const [noPoster, setNoPoster] = useState(false);
   const [focused, setFocused] = useState(false);
+  const key = useFocusKey(`other-${m.tmdbId}`, first);
   const line = partLine(m.year, m.role);
   return (
     <Pressable
+      ref={key.ref}
+      hasTVPreferredFocus={key.preferred}
+      accessibilityRole={opens ? 'button' : undefined}
       accessibilityLabel={[m.title, line].filter(Boolean).join(', ')}
-      onFocus={() => setFocused(true)}
+      onFocus={() => {
+        setFocused(true);
+        key.onFocus();
+      }}
       onBlur={() => setFocused(false)}
+      onPress={opens ? () => nav.push({name: 'film', tmdbId: m.tmdbId, show: false}) : undefined}
       style={[styles.other, focused && styles.otherFocused]}>
       <View style={styles.otherPoster}>
         {m.poster && !noPoster ? (

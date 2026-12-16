@@ -6,6 +6,8 @@ import {Route} from './stack';
 export interface Nav {
   /** Opens a page on top. */
   push(route: Route): void;
+  /** Puts another page in the place of one that's open. */
+  replace(from: Route, to: Route): void;
   /** Back: the screen under this one (false on Home, where Back leaves the app). */
   back(): boolean;
   /** A sidebar destination: Home, then that page. */

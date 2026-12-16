@@ -46,7 +46,12 @@ describe('reading the stream', () => {
     });
     expect(parseServerEvent({type: 'remote', data: '{"id":'})).toBeNull();
     expect(parseServerEvent({type: 'remote', data: '{"type":"seek"}'})).toBeNull();
-    expect(parseServerEvent({type: 'library', data: '{}'})).toBeNull();
+    expect(parseServerEvent({type: 'requests', data: '{"enabled":true,"count":2}'})).toEqual({kind: 'requests'});
+    expect(parseServerEvent({type: 'library', data: '{"libraryId":1,"added":2}'})).toEqual({kind: 'library', all: false});
+    // A library deleted, another order, Coming soon switched on or off: Home may look different altogether.
+    expect(parseServerEvent({type: 'library', data: '{"libraryId":null,"order":true}'})).toEqual({kind: 'library', all: true});
+    expect(parseServerEvent({type: 'library', data: '{"libraryId":1,"deleted":true}'})).toEqual({kind: 'library', all: true});
+    expect(parseServerEvent({type: 'state', data: '{}'})).toBeNull();
   });
 });
 

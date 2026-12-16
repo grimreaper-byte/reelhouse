@@ -22,7 +22,7 @@ const inkscape = args[0] ?? (process.platform === 'win32' ? 'C:/Program Files/In
 const WANTED = [
   'home', 'search', 'settings', 'play', 'check', 'chevronLeft', 'chevronRight', 'chevronDown', 'user', 'x', 'star',
   'film', 'tv', 'tvOld', 'tvFlat', 'tvPlay', 'clapperboard', 'movieCamera', 'trophy', 'heart', 'request', 'record',
-  'radio', 'signOut', 'info', 'server',
+  'radio', 'signOut', 'info', 'server', 'plus',
   // The player's.
   'pause', 'back10', 'fwd30', 'subtitles', 'volume', 'speed', 'chapterPrev', 'chapterNext', 'skipNext',
 ];

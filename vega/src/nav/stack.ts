@@ -6,7 +6,11 @@ export type Route =
   | {name: 'home'}
   | {name: 'library'; id: number; title: string}
   | {name: 'item'; id: number}
-  | {name: 'person'; person: string; fromItem?: number | null}
+  /** A film or show that isn't on the server, by its TMDB id (films and shows are numbered separately). */
+  | {name: 'film'; tmdbId: number; show: boolean}
+  /** fromItem: the film or show they were picked from; from one that isn't on the server, their own TMDB id. */
+  | {name: 'person'; person: string; fromItem?: number | null; tmdbId?: number | null}
+  | {name: 'requests'}
   | {name: 'search'}
   | {name: 'settings'}
   /** Settings → Open-source licences. */
@@ -57,8 +61,15 @@ export function sameRoute(a: Route, b: Route): boolean {
       return b.name === 'guide' && a.radio === b.radio;
     case 'live':
       return b.name === 'live' && a.channel === b.channel;
+    case 'film':
+      return b.name === 'film' && a.tmdbId === b.tmdbId && a.show === b.show;
     case 'person':
-      return b.name === 'person' && a.person === b.person && (a.fromItem ?? null) === (b.fromItem ?? null);
+      return (
+        b.name === 'person' &&
+        a.person === b.person &&
+        (a.fromItem ?? null) === (b.fromItem ?? null) &&
+        (a.tmdbId ?? null) === (b.tmdbId ?? null)
+      );
     default:
       return a.name === b.name;
   }
@@ -66,7 +77,7 @@ export function sameRoute(a: Route, b: Route): boolean {
 
 /** Whether the sidebar has an entry for this route. */
 export function isDestination(r: Route): boolean {
-  return r.name === 'home' || r.name === 'library' || r.name === 'guide' || r.name === 'settings';
+  return ['home', 'library', 'requests', 'guide', 'settings'].includes(r.name);
 }
 
 /**
@@ -85,6 +96,11 @@ export function push(stack: Stack, route: Route): Stack {
   const top = stack[stack.length - 1];
   if (top && sameRoute(top.route, route)) return stack;
   return [...stack, entry(route)];
+}
+
+/** The stack with another page in the place of one that's open (a film that has arrived on the server: its own page). */
+export function replace(stack: Stack, from: Route, to: Route): Stack {
+  return stack.some(e => sameRoute(e.route, from)) ? stack.map(e => (sameRoute(e.route, from) ? entry(to) : e)) : stack;
 }
 
 /** Opens a player from the phone remote: in place of the player on top, if one is open (else on top as usual). */

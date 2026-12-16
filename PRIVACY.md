@@ -18,8 +18,8 @@ Only to the Reelhouse server you connect it to:
 
 - your username and password when you sign in (the server answers with a sign-in token, which the app keeps instead);
 - the device's name, so you can recognise it in the server's list of signed-in devices;
-- what you play and how far you got, watched marks, what you search for, films you ask the server's admin to add
-  (Requests), downloads you start, and recordings you schedule;
+- what you play and how far you got, watched marks, what you search for, films and TV shows you ask the server's admin
+  to add (Requests), downloads you start, and recordings you schedule;
 - a picture for your account, if you choose one;
 - if you use the app as a remote for your other devices, what you ask them to do (play this, pause, skip, stop, change
   the sound, subtitles or volume), which the server passes on to them; on a TV box, or a tablet you let your phone

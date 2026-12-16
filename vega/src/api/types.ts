@@ -100,7 +100,8 @@ export interface MeResponse {
   network?: NetworkInfo | null;
   defaults?: Defaults;
   liveTv?: {available?: boolean; canRecord?: boolean; radio?: boolean};
-  requests?: {available?: boolean; count?: number};
+  /** filmPages: titles that aren't on the server have a page (server 0.32.0), which this app's Requests needs. */
+  requests?: {available?: boolean; count?: number; filmPages?: boolean};
 }
 
 // ---------- browsing (Models.kt) ----------
@@ -209,6 +210,8 @@ export interface CastMember {
   name: string;
   role?: string | null;
   profile?: string | null;
+  /** On the page of a film that isn't on the server. */
+  tmdbId?: number | null;
 }
 
 export interface VideoInfo {
@@ -265,8 +268,9 @@ export interface Version {
 
 /** A movie, show, season or episode (serializeItem in server/items.js), or a channel in Continue Watching. */
 export interface Item {
-  /** None on a channel. */
+  /** None on a channel, nor on a film or show that isn't on the server (tmdbId). */
   id: number;
+  tmdbId?: number | null;
   libraryId?: number | null;
   /** movie | show | season | episode | channel */
   type: string;
@@ -292,6 +296,8 @@ export interface Item {
   newCount?: number | null;
   channel?: Channel | null;
   // Only on detail pages:
+  /** The day it's out (a film that isn't on the server, while that's still to come). */
+  comingOn?: string | null;
   tagline?: string | null;
   genres?: string[];
   cast?: CastMember[];
@@ -396,6 +402,8 @@ export interface PersonPage {
   items?: Item[];
   /** status: ok | off (no TMDB key) | unknown (TMDB doesn't know them) | failed. */
   others?: {status?: string; items?: OtherMovie[]};
+  /** Those movies have a page to open (server 0.32.0). */
+  filmPages?: boolean;
 }
 
 /** GET /api/search */
@@ -405,6 +413,66 @@ export interface SearchResults {
   episodes?: Item[];
   /** Titles matched by cast or director. */
   people?: Item[];
+}
+
+// ---------- films and shows that aren't on the server, and Requests (server/films.js, server/requests.js) ----------
+
+/** Who asked for a film or show. */
+export interface RequestedBy {
+  id: number;
+  username: string;
+  mine?: boolean;
+  /** Your own, or any for an admin. */
+  canRemove?: boolean;
+}
+
+/** How many requests this account may have waiting at once, and how many it has. */
+export interface RequestLimit {
+  max: number;
+  open: number;
+}
+
+/** GET /api/films/:tmdbId and /api/shows/:tmdbId: what TMDB knows of it, and asking for it. */
+export interface FilmPage {
+  /** As one on the server, without an id, a file or a watched state. */
+  film: Item;
+  /** It's on the server after all (it has arrived since, say): its item. */
+  itemId?: number | null;
+  request?: RequestedBy | null;
+  requests?: {enabled?: boolean; limit?: RequestLimit | null};
+}
+
+/** One found on TMDB to ask for: on the server (the item to open), already asked for, or neither. */
+export interface FilmResult {
+  /** movie | show */
+  type?: string;
+  tmdbId: number;
+  title: string;
+  year?: number | null;
+  poster?: string | null;
+  onServer?: number | null;
+  request?: RequestedBy | null;
+}
+
+export interface FilmRequest {
+  id: number;
+  /** movie | show */
+  type?: string;
+  tmdbId: number;
+  title: string;
+  year?: number | null;
+  poster?: string | null;
+  /** Epoch milliseconds. */
+  requestedAt: number;
+  user: User;
+  canRemove?: boolean;
+}
+
+/** GET /api/requests: newest first. available: films can be looked for (the server has a TMDB key). */
+export interface RequestsResponse {
+  available?: boolean;
+  requests?: FilmRequest[];
+  limit?: RequestLimit | null;
 }
 
 // ---------- playing (android/.../data/playback/PlaybackModels.kt, server/routes/playback.js) ----------
