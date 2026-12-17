@@ -178,8 +178,10 @@ OS also keeps its own copy of the picture, even through uninstalling: restart th
 an update the icon can be missing for a while: it comes back after scrolling through the apps, or a restart. An app
 isn't always in the row at the top: find it under **Your Apps & Channels**, and press the menu key on it to move it.
 
-**To install it:** on a Fire TV, turn on **Settings → My Fire TV → Developer options → Apps from Unknown Sources**
-(wording varies by Fire OS version), then open the APK with an app such as Downloader, from the [latest
+**To install it:** on a Fire TV, search for **Reelhouse** in Amazon's Appstore, which also keeps it up to date (the
+newer sticks that run Vega OS get [their own app](../vega/README.md) there). To install the APK yourself instead, turn on
+**Settings → My Fire TV → Developer options → Apps from Unknown Sources** (wording varies by Fire OS version), then
+open the APK with an app such as Downloader, from the [latest
 release](https://github.com/grimreaper-byte/reelhouse/releases/latest) or `http://<your Reelhouse>/android/`. With
 ADB debugging on, `adb connect <its address>` and `adb install` work too. **To pair it**, choose **Type the code (at
 home)** and enter Reelhouse's address and the code, with the box on the same network as Reelhouse.

@@ -2,10 +2,11 @@
 
 The Reelhouse app for Amazon's newer Fire TV sticks, which run **Vega OS** (the Fire TV Stick 4K Select and the 2026
 Fire TV Sticks) instead of Fire OS, so the [Android app](../android/README.md) can't run on them. It's a React Native
-for Vega app (TypeScript), with the same package name as the Android app, so it can go on the same Amazon Appstore
-listing as a Vega release.
+for Vega app (TypeScript), with the same package name as the Android app, and it's on the same [Amazon Appstore
+page](https://www.amazon.co.uk/dp/B0HKL8BPPX): Amazon gives each Fire TV the right one. To install it, search for
+**Reelhouse** in the Appstore on the stick.
 
-**Status: in development, not in the Appstore yet.** Done so far:
+In the Appstore since December 2026, with 0.2.0. What it does:
 - sign in with your phone: the TV finds Reelhouse on the home network (or asks for its address) and shows a code to
   approve in the Reelhouse app on a phone (**Settings → Sign in a TV**) or in a web browser (**Settings → Your
   account → Sign in a TV**); or with a pairing code (from the web app's **Settings → Pair a device**), or a username
@@ -76,7 +77,7 @@ disconnection"), and the TV switched off does the same (the app had just time to
 on again), the stick wakes to its profile picker, and the film continues from Continue Watching, at most 10 seconds
 back (the last progress report). The screensaver: a film paused, the player is released after a minute, the
 screensaver comes five minutes after the last key, and Back on it returns to the film, still paused and silent,
-playing on from the same second (Amazon's test). Still to come: the Appstore release.
+playing on from the same second (Amazon's test).
 Requests were tried there too, with the on-screen keyboard in its search box. Managing recordings (the Android app's
 Manage Recordings) comes later.
 

@@ -38,6 +38,8 @@ Everything runs on your own computer: no cloud accounts, no subscriptions, no pa
   goes through it)
 - A **Reelhouse app for Android** that plays at home or away, downloads for offline viewing, and installs and updates
   from your own Reelhouse, on phones, tablets and TV boxes such as a Fire TV (driven with its remote)
+- A **Reelhouse app for the newer Fire TV sticks** that run Vega OS instead of Android, such as the Fire TV Stick 4K
+  Select
 - A **Kodi add-on** that puts your movies and shows into Kodi's own library, with watched status and resume points
   kept in sync both ways
 - **[Signing in a TV](#signing-in-a-tv)** without typing a password: the TV shows a code, and you approve it in the
@@ -330,6 +332,10 @@ release](https://github.com/grimreaper-byte/reelhouse/releases/latest) (or build
 Uploading a newer version lets every phone that installed it this way update itself from Settings in the app. It also
 runs on a Fire TV or Android TV box, from Android 7.1, with its remote (since app 0.13.0;
 [how to install it](android/README.md#on-a-fire-tv-or-android-tv-box)).
+
+On a Fire TV, the easiest way is Amazon's [Appstore](https://www.amazon.co.uk/dp/B0HKL8BPPX): search for **Reelhouse**
+on the TV. The newer sticks that run Vega OS (the Fire TV Stick 4K Select, and the 2026 Fire TV Stick HD and 4K) can't
+run Android apps, so they get [an app of their own](vega/README.md) from the same page.
 
 For a web browser, a laptop, an iPhone or Kodi away from home, use Option 2 as well.
 
