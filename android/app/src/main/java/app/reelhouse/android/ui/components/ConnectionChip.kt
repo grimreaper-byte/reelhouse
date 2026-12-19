@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import app.reelhouse.android.data.connection.ConnectionManager
 import app.reelhouse.android.data.connection.ConnectionManager.Phase
 import app.reelhouse.android.data.connection.Route
+import app.reelhouse.android.ui.common.LocalRemoteDevice
 import app.reelhouse.android.ui.theme.Palette
 
 /** How the app reaches Reelhouse, in words. */
@@ -65,6 +66,9 @@ fun ConnectionChip(state: ConnectionManager.State, modifier: Modifier = Modifier
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
             tooltip = { PlainTooltip { Text(routeLabel(state)) } },
             state = tooltip,
+            // On a TV box only OK on the dot shows the words. A Fire TV has a mouse of its own that's never seen, and
+            // its pointer resting where the dot comes showed them on its own as the app started, over the boot screen.
+            enableUserInput = !LocalRemoteDevice.current,
         ) {
             Box(
                 modifier

@@ -208,6 +208,60 @@ export function segmentLabel(type: string, hasNext: boolean): string {
   return hasNext ? 'Play next episode' : 'Skip credits';
 }
 
+// ---------- the seek bar's bands (as the web player's: renderMarkers, and its seek bar's tooltip) ----------
+
+/** A stretch of the seek bar, as shares of its length (0 at the start, 1 at the end). */
+export interface BarSpan {
+  from: number;
+  to: number;
+}
+
+/** The intro and end credits ([usableMarkers]) as stretches of the seek bar: none without a duration. */
+export function markerSpans(markers: Segment[], duration: number | null | undefined): BarSpan[] {
+  if (duration == null || !Number.isFinite(duration) || duration <= 0) return [];
+  const share = (t: number) => Math.min(1, Math.max(0, t / duration));
+  return markers.map(m => ({from: share(m.start), to: share(m.end)})).filter(s => s.to > s.from);
+}
+
+/** "Intro" or "Credits" while the position is in one of them (said beside the time), else null. */
+export function markerNameAt(markers: Segment[], position: number): string | null {
+  const m = markers.find(x => position >= x.start && position < x.end);
+  return m ? (m.type === 'intro' ? 'Intro' : 'Credits') : null;
+}
+
+/**
+ * What's said beside the time: "Intro" or "Credits" while in one, else the name of the chapter playing when it has one
+ * of its own, as the web player's seek bar says.
+ */
+export function placeNameAt(markers: Segment[], chapters: Chapter[], position: number): string | null {
+  const c = chapters[chapterIndex(chapters, position)];
+  return markerNameAt(markers, position) ?? (c ? chapterTitle(c) : null);
+}
+
+// ---------- delays (the web player's sync offsets: positive = later, negative = earlier) ----------
+
+/** The steps the buttons move the sound and the subtitles by (ms): subtitles made for another copy can be far out. */
+export const SOUND_STEPS = [-50, -10, 10, 50];
+export const SUBTITLE_STEPS = [-1000, -50, 50, 1000];
+
+/** "−50", "+1 s" */
+export function stepLabel(step: number): string {
+  const n = Math.abs(step);
+  return `${step > 0 ? '+' : '−'}${n % 1000 === 0 ? `${n / 1000} s` : n}`;
+}
+
+/** "0 ms", "+350 ms", "−1.5 s" (seconds from a second up). */
+export function delayLabel(ms: number): string {
+  if (ms === 0) return '0 ms';
+  const n = Math.abs(ms);
+  return `${ms > 0 ? '+' : '−'}${n < 1000 ? `${n} ms` : `${Math.floor(n / 10) / 100} s`}`;
+}
+
+/** "+350 ms · sound later" (what: sound or subtitles). */
+export function delayText(ms: number, what: string): string {
+  return ms === 0 ? '0 ms' : `${delayLabel(ms)} · ${what} ${ms > 0 ? 'later' : 'earlier'}`;
+}
+
 // ---------- trouble ----------
 
 /** What to do about a playback error. */

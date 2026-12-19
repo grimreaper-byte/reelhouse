@@ -74,7 +74,7 @@ internal fun PlaybackSection() {
     var syncing by remember { mutableStateOf(false) }
     val pictureDelayMs = (c.prefs.pictureDelayUs / 1000).toInt()
     ChoiceRow(
-        "Picture and sound",
+        "Picture and sound on this device",
         "Automatic" + (if (pictureDelayMs > 0) " (picture $pictureDelayMs ms late, made up for)" else "") +
             (if (sync != 0) " · fine-tune ${AvSync.label(sync)}" else ""),
     ) { syncing = true }
@@ -85,13 +85,13 @@ internal fun PlaybackSection() {
         }
         AlertDialog(
             onDismissRequest = { syncing = false },
-            title = { Text("Picture and sound") },
+            title = { Text("Picture and sound on this device") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(pictureTimingText(pictureDelayMs), style = MaterialTheme.typography.bodyMedium)
                     Text("Fine-tune", style = MaterialTheme.typography.labelMedium, color = Palette.TextDim)
-                    SyncAdjuster(sync, set)
-                    Text(SYNC_HINT + " The player's Audio menu has this too, so you can watch while you change it.", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
+                    SyncAdjuster(AvSync.label(sync), { set(sync + it) })
+                    Text(SYNC_HINT + " The player's ⚙ menu has this too, so you can watch while you change it.", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
                 }
             },
             confirmButton = { TextButton(onClick = { syncing = false }) { Text("Done") } },

@@ -10,6 +10,10 @@ data class PlaybackRequest(
     val quality: String,
     val audioIndex: Int? = null,
     val burnSubtitle: Int? = null,
+    /** How much later the sound comes (ms): the server converts for it. The player's own clock does small ones. */
+    val audioOffsetMs: Int = 0,
+    /** How much later burned-in subtitles come (ms); the player shifts text ones itself. */
+    val subtitleOffsetMs: Int = 0,
     val forceTranscode: Boolean = false,
     /** The conversion this one replaces; the server stops it. */
     val previousSession: String? = null,
@@ -67,9 +71,17 @@ data class PlaybackInfo(
     val timelineStart: Double = 0.0,
     val next: Item? = null,
     val prev: Item? = null,
+    /** The delays the server applied (see [PlaybackRequest]). */
+    val audioOffsetMs: Int = 0,
+    val subtitleOffsetMs: Int = 0,
+    val offsetLimits: OffsetLimits = OffsetLimits(),
 ) {
     val converted get() = mode == "hls"
 }
+
+/** How far the sound and the subtitles can be moved either way (ms). */
+@Serializable
+data class OffsetLimits(val audioMs: Int = 10_000, val subtitleMs: Int = 600_000)
 
 @Serializable
 data class Chapter(val start: Double, val end: Double? = null, val title: String? = null)

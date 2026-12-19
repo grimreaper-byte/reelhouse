@@ -31,6 +31,7 @@ import app.reelhouse.android.data.joinUrl
 import app.reelhouse.android.data.pairing.Pairer
 import app.reelhouse.android.data.pairing.PendingPairLink
 import app.reelhouse.android.data.store.KeystoreSecretBox
+import app.reelhouse.android.data.store.ItemPrefs
 import app.reelhouse.android.data.store.Prefs
 import app.reelhouse.android.data.store.ServerStore
 import app.reelhouse.android.data.tunnel.GoTunnels
@@ -48,6 +49,7 @@ class AppContainer(app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store = ServerStore(File(app.filesDir, "server.bin"), KeystoreSecretBox())
     val prefs = Prefs(app)
+    val itemPrefs = ItemPrefs(app)
     val deviceName: String = deviceName()
 
     /** Driven with a remote (a Fire TV, a TV box): a device the phone remote controls, not one that controls. */
@@ -112,13 +114,14 @@ class AppContainer(app: Application) {
             }
         }
         // Downloads belong to the sign-in: signing out (or being signed out) removes them, and so does pairing with
-        // another Reelhouse.
+        // another Reelhouse. What was chosen in the player for a film goes too: another Reelhouse numbers its own.
         scope.launch {
             var before = store.profile.value
             store.profile.collect { after ->
                 val all = downloadStore.downloads.value
                 val gone = downloadsToRemove(before, after, all)
                 if (gone.isNotEmpty() && gone.size == all.size) downloads.removeAll() else gone.forEach { downloads.remove(it.itemId) }
+                if (before != null && after?.serverId != before?.serverId) itemPrefs.clear()
                 before = after
             }
         }

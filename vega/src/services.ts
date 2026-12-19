@@ -88,6 +88,13 @@ export function createServices(): Services {
   });
   // The switches change what the stream says about this TV: it's opened again.
   remotePrefs.subscribe(() => live.refresh());
+  // What was chosen in the player for a film belongs to the sign-in.
+  const playerPrefs = new PlayerPrefs(AsyncStorage);
+  let signedIn = false;
+  store.subscribe(p => {
+    if (signedIn && !p) playerPrefs.forgetItems();
+    signedIn = p != null;
+  });
   let started: Promise<void> | null = null;
   return {
     store,
@@ -98,7 +105,7 @@ export function createServices(): Services {
     tunnelEngine,
     looker: nativeLooker(RhTunnelModule),
     handoff: nativeHandoff(RhTunnelModule),
-    playerPrefs: new PlayerPrefs(AsyncStorage),
+    playerPrefs,
     remotePrefs,
     live,
     receiver,

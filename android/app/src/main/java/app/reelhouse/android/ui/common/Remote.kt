@@ -191,6 +191,23 @@ fun Modifier.focusRow(): Modifier =
     focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Right) cancelFocusChange() } }.focusRestorer().focusGroup()
 
 /**
+ * A panel over something that can take the focus too, on a remote: the arrows stay among the panel's buttons, rather than
+ * going on to what's behind it. Back, or a button of its own, closes it.
+ */
+@Composable
+fun Modifier.holdFocus(): Modifier {
+    if (!LocalRemoteDevice.current) return this
+    return focusProperties {
+        onExit = {
+            when (requestedFocusDirection) {
+                FocusDirection.Up, FocusDirection.Down, FocusDirection.Left, FocusDirection.Right -> cancelFocusChange()
+                else -> {}
+            }
+        }
+    }.focusGroup()
+}
+
+/**
  * Text in a dialog that may not fit: scrolls as usual, and on a remote, nothing in it being able to take the focus, it can
  * take it itself when there's more than fits. The arrows then scroll it, until it ends and they move on, and a bar shows
  * where you are. With [start], the focus begins here: for a dialog that's there to be read.

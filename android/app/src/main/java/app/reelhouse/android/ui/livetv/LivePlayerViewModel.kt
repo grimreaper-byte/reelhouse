@@ -76,7 +76,7 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
     private var syncMs = AvSync.clamp(c.prefs.avSyncMs)
     private val timing = PictureTiming(c.prefs.pictureDelayUs)
 
-    val player: ExoPlayer = ExoPlayer.Builder(context, TimedRenderersFactory(context, timing) { syncMs * 1000L })
+    val player: ExoPlayer = ExoPlayer.Builder(context, TimedRenderersFactory(context, timing, manualUs = { syncMs * 1000L }))
         // Through the app's HTTP client, as films: the current route (maybe the tunnel).
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(c.http))))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)

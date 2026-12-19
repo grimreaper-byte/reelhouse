@@ -170,7 +170,7 @@ router.post('/livetv/play/:uuid', requireUser, requireLiveTv, async (req, res) =
   if (!channel) return res.status(404).json({ error: 'No such channel' });
   // A channel change: the channel being left (the same device, so not counted against the limit) goes once the next
   // one has started, freeing its tuner then; a channel that can't play leaves it playing. With no free tuner for the
-  // next one meanwhile, it goes first and the next is tried again.
+  // next one (as far as can be told: Tvheadend may not say), it lends its own, and the next is tried again.
   const prev = body.previousSession ? getLiveSession(body.previousSession) : null;
   const leaving = prev && prev.userId === req.user.id ? prev : null;
   const letGo = () => {
@@ -199,17 +199,22 @@ router.post('/livetv/play/:uuid', requireUser, requireLiveTv, async (req, res) =
     channel, quality, userId: req.user.id, streamUrl: () => tvheadend().streamUrl(channel.uuid),
     onRadio: () => learnRadio(channel.uuid),
   });
+  const tunerFreed = () => new Promise((r) => setTimeout(r, liveLimits.tunerFreeMs)); // Tvheadend lets a tuner go
   let session;
+  let lent = false;
   try {
     try {
       session = await start();
     } catch (err) {
-      if (!leaving || !/no free tuner/i.test(err.message)) throw err;
-      letGo();
-      await new Promise((r) => setTimeout(r, liveLimits.tunerFreeMs)); // Tvheadend lets the tuner go
+      if (!leaving || gone || !/no free tuner/i.test(err.message)) throw err;
+      log.debug(`Live TV "${channel.name}": trying again on the tuner of "${leaving.channel.name}"`);
+      leaving.lendTuner();
+      lent = true;
+      await tunerFreed();
       session = await start();
     }
   } catch (err) {
+    if (lent) leaving.takeTunerBack();
     log.warn(`User "${req.user.username}" couldn't start live TV "${channel.name}": ${err.message}`);
     return fail(res, err);
   }
@@ -217,6 +222,7 @@ router.post('/livetv/play/:uuid', requireUser, requireLiveTv, async (req, res) =
   if (gone) {
     log.debug(`Live TV "${channel.name}" let go: its player stopped waiting for it`);
     session.destroy();
+    if (lent) tunerFreed().then(() => leaving.takeTunerBack());
     return;
   }
   letGo();
@@ -585,12 +591,12 @@ router.post('/livetv/series/:uuid/cancel', requireUser, requireLiveTv, requireRe
 
 // ---------- the live playlist and its segments (the session id is the key, as for /api/hls) ----------
 
-router.get('/live/:sid/index.m3u8', (req, res) => {
+router.get('/live/:sid/index.m3u8', async (req, res) => {
   const session = getLiveSession(req.params.sid);
   if (!session) return res.status(404).send('Session expired');
   session.touch();
   if (!session.proc && session.procError) return res.status(410).send(session.procError);
-  const text = session.playlist();
+  const text = await session.nextPlaylist();
   if (!text) return res.status(404).send('Not ready');
   res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
   res.setHeader('Cache-Control', 'no-cache');

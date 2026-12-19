@@ -748,6 +748,14 @@ pre.code { background: var(--bg); border: 1px solid var(--border); border-radius
 .ctl-info .t1 { font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctl-info .t2 { font-size: 13px; color: rgba(255,255,255,0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctl-info .time { width: max-content; font-size: 13px; color: rgba(255,255,255,0.72); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+/* The poster of what's playing, in the bar's left corner and as tall as the bar: the seek bar and the titles start
+   beside it, and play stays in the middle of the screen. */
+.ctl-art {
+  position: absolute; left: 24px; bottom: max(16px, env(safe-area-inset-bottom)); width: 58px; height: 87px;
+  object-fit: cover; border-radius: 4px; background: var(--bg-elev2); box-shadow: 0 1px 6px rgba(0,0,0,0.5); user-select: none;
+}
+.with-art .seek { margin-left: 72px; }
+.with-art .ctl-info { padding-left: 72px; }
 .ctl-side { display: flex; align-items: center; gap: 6px; }
 .ctl-before { grid-area: before; justify-content: flex-end; }
 .ctl-after { grid-area: after; justify-content: flex-start; }
@@ -881,6 +889,10 @@ pre.code { background: var(--bg); border: 1px solid var(--border); border-radius
   }
   .controls.four { --side: calc(4 * 40px + 3 * 4px); }
   .ctl-side { gap: 4px; }
+  /* The poster goes with the titles, under a seek bar as wide as the screen. */
+  .ctl-art { left: 12px; top: 72px; bottom: auto; width: 34px; height: 51px; border-radius: 3px; }
+  .with-art .seek { margin-left: 0; }
+  .with-art .ctl-info { padding-left: 42px; }
   .pbtn.play-main { width: 50px; height: 50px; }
   .player-panel, .player-panel.wide { right: 8px; left: 8px; width: auto; max-width: none; }
   .up-next { right: 8px; left: 8px; width: auto; }

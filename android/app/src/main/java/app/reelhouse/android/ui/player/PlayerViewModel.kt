@@ -35,6 +35,7 @@ import java.io.File
 import app.reelhouse.android.data.joinUrl
 import app.reelhouse.android.data.model.Item
 import app.reelhouse.android.data.model.MarkerDefaults
+import app.reelhouse.android.data.playback.AudioTrack
 import app.reelhouse.android.data.playback.AvSync
 import app.reelhouse.android.data.playback.Chapter
 import app.reelhouse.android.data.playback.DeviceCaps
@@ -45,6 +46,8 @@ import app.reelhouse.android.data.playback.PlaybackRequest
 import app.reelhouse.android.data.playback.Quality
 import app.reelhouse.android.data.playback.SubtitleTrack
 import app.reelhouse.android.data.playback.TimedRenderersFactory
+import app.reelhouse.android.data.store.ItemChoices
+import app.reelhouse.android.data.store.withDelay
 import app.reelhouse.android.ui.common.errorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -65,6 +68,8 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     data class Ui(
         val item: Item? = null,
         val showTitle: String? = null,
+        /** The poster kept on the phone with a download, for the bar's corner without a server to ask. */
+        val posterFile: String? = null,
         val info: PlaybackInfo? = null,
         val loading: Boolean = true,
         val status: String? = null,
@@ -80,6 +85,12 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         val syncMs: Int = 0,
         /** How late this phone shows the picture, as measured and made up for (ms), see [PictureTiming]. */
         val pictureDelayMs: Int = 0,
+        /** How much later this film's sound comes (ms, negative: earlier), for the sound track playing. */
+        val soundDelayMs: Int = 0,
+        /** The same for its subtitles, or null while there are none on. */
+        val subtitleDelayMs: Int? = null,
+        /** The time counts down what's left. */
+        val timeRemaining: Boolean = false,
         /** Where a chapter button just went ("Chapter 3 of 5 · Part Two"), or "Skipped intro", for a moment. */
         val chapterNote: String? = null,
         /** The intro or end credits playing now that a button shows for (Skip intro, Skip credits, Up next). */
@@ -88,14 +99,21 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         val upNextFromCredits: Boolean = false,
     )
 
-    /** Read by the player's own thread for every position; set from the screen. */
-    @Volatile
+    /** This device's own adjustment, for every video. */
     private var syncMs = AvSync.clamp(c.prefs.avSyncMs)
+
+    /** Read by the player's own thread for every position: the device's adjustment and the film's (see [madeSound]). */
+    @Volatile
+    private var clockMs = syncMs
+
+    /** How much later the subtitles come, read by the player's own thread too. */
+    @Volatile
+    private var textDelayMs = 0
 
     // Starts from what was measured last time, so a new video doesn't begin out of step.
     private val timing = PictureTiming(c.prefs.pictureDelayUs)
 
-    val player: ExoPlayer = ExoPlayer.Builder(context, TimedRenderersFactory(context, timing) { syncMs * 1000L })
+    val player: ExoPlayer = ExoPlayer.Builder(context, TimedRenderersFactory(context, timing, { clockMs * 1000L }, { textDelayMs * 1000L }))
         // Everything goes through the app's HTTP client: the current route (maybe the tunnel) and the sign-in.
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(c.http))))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -111,7 +129,9 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     private val captionLanguages = player.trackSelectionParameters.preferredTextLanguages
     private val captionRoles = player.trackSelectionParameters.preferredTextRoleFlags
 
-    private val _ui = MutableStateFlow(Ui(syncMs = syncMs, pictureDelayMs = pictureDelayMs()))
+    private val _ui = MutableStateFlow(freshUi())
+
+    private fun freshUi() = Ui(syncMs = syncMs, pictureDelayMs = pictureDelayMs(), timeRemaining = c.prefs.timeRemaining)
 
     private fun pictureDelayMs() = (timing.compensationUs / 1000).toInt()
     val ui: StateFlow<Ui> = _ui.asStateFlow()
@@ -150,6 +170,17 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     /** A sound track picked in the player (its menu, or a phone) for this item: kept over the server's choice. */
     private var audioPicked = false
 
+    /** What was chosen for this film before, or is now: its sound track and the delays ([ItemChoices]). */
+    private var choices = ItemChoices()
+
+    /** The sound delay wanted for the track playing, and how what's playing makes it ([splitSoundDelay]). */
+    private var soundDelayMs = 0
+    private var madeSound = SoundDelay(0, 0)
+
+    /** The delay the server was asked to burn the subtitles in with. */
+    private var madeBurnedMs = 0
+    private var delayJob: Job? = null
+
     /** The episode's intro and end credits ([usableMarkers]), and the kinds the viewer dismissed for it. */
     private var markers: List<Segment> = emptyList()
     private val dismissed = mutableSetOf<String>()
@@ -179,6 +210,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
                 forcedPending = false
                 pickTracks()
             }
+            showSubtitleDelay()
             _ui.update { it.copy(tracks = it.tracks + 1) }
             offerControls()
         }
@@ -259,7 +291,12 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         info?.sessionId?.takeIf { id != itemId }?.let { sid -> c.scope.launch { runCatching { c.api.endSession(sid) } } }
         itemId = id
         info = null
-        audioIndex = null
+        openedAt = startAt
+        startingAt = null
+        delayJob?.cancel()
+        choices = c.itemPrefs.get(id)
+        audioIndex = choices.audio
+        soundDelayMs = keptSoundDelay()
         audioPicked = false
         burnSubtitle = null
         forced = false
@@ -268,7 +305,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         markers = emptyList()
         dismissed.clear()
         countdownJob?.cancel()
-        _ui.value = Ui(loading = true, syncMs = syncMs, pictureDelayMs = pictureDelayMs())
+        _ui.value = freshUi().copy(soundDelayMs = soundDelayMs)
         local = c.downloads.store.completed(id)
         val details = try {
             if (local != null && c.connection.baseUrl == null) null else c.api.item(id)
@@ -284,8 +321,9 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         val d = local
         // The server knows best where it was left; without it, the phone's own record of the download.
         val item = details?.item ?: d!!.item.copy(state = d.item.state.copy(position = d.position))
-        localNext = if (d != null) details?.next ?: nextDownloaded(d) else null
-        _ui.update { it.copy(item = item, showTitle = details?.show?.title ?: d?.showTitle) }
+        localNext = if (d != null) details?.next ?: besideDownloaded(d, 1) else null
+        localPrev = if (d != null) details?.prev ?: besideDownloaded(d, -1) else null
+        _ui.update { it.copy(item = item, showTitle = details?.show?.title ?: d?.showTitle, posterFile = d?.poster) }
         if (startAt >= 0) {
             begin(startAt)
             return
@@ -298,12 +336,19 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     /** The download being played, if the item is downloaded (played from the phone even when online). */
     private var local: Download? = null
     private var localNext: Item? = null
+    private var localPrev: Item? = null
+
+    /** Where the item was opened (as [open] was given it), and where a start in progress, or one that failed, is for. */
+    private var openedAt = 0.0
+    private var startingAt: Double? = null
 
     private suspend fun begin(at: Double) {
         val d = local
         // A downloaded AVI plays its sound about half a second ahead of the picture in Media3 (see DeviceCaps), so
         // while Reelhouse can be reached it plays converted from there instead.
-        val streamInstead = d != null && d.file.endsWith(".avi", ignoreCase = true) && c.connection.baseUrl != null
+        // So does one whose sound is more than a second out: only Reelhouse can put that right.
+        val streamInstead = d != null && c.connection.baseUrl != null &&
+            (d.file.endsWith(".avi", ignoreCase = true) || splitSoundDelay(soundDelayMs, canConvert = true).serverMs != 0)
         if (d != null && !streamInstead) playLocal(d, at) else start(at)
     }
 
@@ -314,10 +359,13 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             url = d.file,
             duration = d.item.duration,
             next = localNext,
+            prev = localPrev,
         )
         info = res
-        val subtitles = d.subtitles.map { s ->
+        madeBurnedMs = 0
+        val subtitles = d.subtitles.mapIndexed { n, s ->
             MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(File(s.file)))
+                .setId("file$n")
                 .setMimeType(MimeTypes.TEXT_VTT)
                 .setLanguage(s.language)
                 .setLabel(s.label)
@@ -326,6 +374,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         Log.i(TAG, "playing item ${d.itemId} from the download, from ${at.toInt()} s")
         forcedPending = true
         followLanguages()
+        makeSound(splitSoundDelay(soundDelayMs, canConvert = false))
         player.setMediaItem(MediaItem.Builder().setUri(Uri.fromFile(File(d.file))).setSubtitleConfigurations(subtitles).build(), (at * 1000).toLong())
         watchPicture(expected = d.item.videoResolution != null)
         player.prepare()
@@ -333,14 +382,10 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         _ui.update { it.copy(info = res, loading = false, error = null, status = null, finished = false) }
     }
 
-    /** Offline, the next episode is the next one of the show that's downloaded. */
-    private fun nextDownloaded(d: Download): Item? {
-        if (d.item.type != "episode") return null
-        val key = { i: Item -> (i.seasonNumber ?: 0) * 10_000 + (i.episodeNumber ?: 0) }
-        return c.downloads.store.downloads.value
-            .filter { it.done && it.showId == d.showId && it.item.type == "episode" && key(it.item) > key(d.item) }
-            .minByOrNull { key(it.item) }?.item
-    }
+    /** Offline, the next episode ([step] 1), or the one before (-1), is the nearest one of the show that's downloaded. */
+    private fun besideDownloaded(d: Download, step: Int): Item? = episodeBeside(
+        d.item, c.downloads.store.downloads.value.filter { it.done && it.showId == d.showId }.map { it.item }, step,
+    )
 
     /** The answer to "resume or start over?". */
     fun resumeFrom(fromStart: Boolean) {
@@ -359,14 +404,31 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
      * if that failed; the error is shown unless [quiet] (the caller will try again).
      */
     private suspend fun start(at: Double, quiet: Boolean = false): Boolean {
+        startingAt = at
         _ui.update { it.copy(loading = true, error = null) }
         val base = awaitRoute() ?: run {
             if (!quiet) _ui.update { it.copy(loading = false, error = "Reelhouse can't be reached") }
             return false
         }
-        val previous = info?.sessionId
-        var res = try {
-            c.api.playback(itemId, PlaybackRequest(DeviceCaps.current, quality(), audioIndex, burnSubtitle, forced, previous))
+        var made: SoundDelay
+        val res = try {
+            made = splitSoundDelay(soundDelayMs, canConvert = true)
+            var r = ask(info?.sessionId, made)
+            val wanted = audioIndex
+            if (wanted != null && r.audioIndex != null && r.audioIndex != wanted) {
+                // The sound track remembered isn't in the file any more: the server chose, so its own delay counts.
+                audioIndex = r.audioIndex
+                wantSoundDelay(keptSoundDelay())
+                val now = splitSoundDelay(soundDelayMs, canConvert = true)
+                if (now.serverMs != made.serverMs) r = ask(r.sessionId, now)
+                made = now
+            }
+            if (!r.converted && !forced && !DeviceCaps.canDecode(r.video?.codec, r.video?.width, r.video?.height)) {
+                // The codec is fine but the picture is too big for this phone's decoder (e.g. 4K): convert instead.
+                forced = true
+                r = ask(r.sessionId, made)
+            }
+            r
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -374,30 +436,31 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             if (!quiet) _ui.update { it.copy(loading = false, error = text) }
             return false
         }
-        if (!res.converted && !forced && !DeviceCaps.canDecode(res.video?.codec, res.video?.width, res.video?.height)) {
-            // The codec is fine but the picture is too big for this phone's decoder (e.g. 4K): convert instead.
-            forced = true
-            res = try {
-                c.api.playback(itemId, PlaybackRequest(DeviceCaps.current, quality(), audioIndex, burnSubtitle, true, res.sessionId))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val text = c.errorText(e)
-                if (!quiet) _ui.update { it.copy(loading = false, error = text) }
-                return false
-            }
-        }
         info = res
+        startingAt = null
         markers = usableMarkers(res.markers, res.duration)
         Log.i(TAG, "playing item $itemId ${res.mode} at ${res.quality}${if (res.reasons.isEmpty()) "" else " (${res.reasons.joinToString()})"} from ${at.toInt()} s")
         forcedPending = true
         followLanguages()
+        makeSound(made)
         player.setMediaItem(mediaItem(base, res), (at * 1000).toLong())
         watchPicture(expected = !res.converted && res.video != null)
         player.prepare()
         player.playWhenReady = true
         _ui.update { it.copy(info = res, error = null, status = null, finished = false) }
         return true
+    }
+
+    /** How to play the item, with everything chosen in the player; the conversion [previous] stops. */
+    private suspend fun ask(previous: String?, sound: SoundDelay): PlaybackInfo {
+        madeBurnedMs = wantedBurnedMs()
+        return c.api.playback(
+            itemId,
+            PlaybackRequest(
+                DeviceCaps.current, quality(), audioIndex, burnSubtitle,
+                audioOffsetMs = sound.serverMs, subtitleOffsetMs = madeBurnedMs, forceTranscode = forced, previousSession = previous,
+            ),
+        )
     }
 
     private fun mediaItem(base: String, res: PlaybackInfo): MediaItem {
@@ -429,12 +492,18 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         }
     }
 
-    private fun restart(at: Double = position()) {
+    private fun restart(at: Double = startingAt ?: position()) {
+        delayJob?.cancel()
         startJob?.cancel()
         startJob = viewModelScope.launch { start(at) }
     }
 
-    fun retry() = restart()
+    /** Try again: from where it was going to start, as the player itself is still at 0 then. */
+    fun retry() {
+        if (_ui.value.item != null) return restart()
+        startJob?.cancel()
+        startJob = viewModelScope.launch { open(itemId, openedAt) }
+    }
 
     // ---------- trouble ----------
 
@@ -565,12 +634,29 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     }
 
     fun playNext() {
-        val next = _ui.value.upNext ?: info?.next ?: return
+        goTo((_ui.value.upNext ?: info?.next ?: return).id)
+    }
+
+    /** ⏮: the episode before. */
+    fun playPrevious() {
+        goTo((info?.prev ?: return).id)
+    }
+
+    private fun goTo(id: Long) {
         countdownJob?.cancel()
         _ui.update { it.copy(upNext = null, upNextFromCredits = false) }
         startJob?.cancel()
         // Episodes that follow on start from the beginning, whatever position they were left at.
-        startJob = viewModelScope.launch { open(next.id, 0.0) }
+        startJob = viewModelScope.launch { open(id, 0.0) }
+    }
+
+    /** What a headset's or keyboard's next and previous do, as on the web: the episode beside this one, else a chapter. */
+    fun skipNext() {
+        if (info?.next != null) playNext() else skipChapter(forward = true)
+    }
+
+    fun skipPrevious() {
+        if (info?.prev != null) playPrevious() else skipChapter(forward = false)
     }
 
     /** Up next at the very end put away: the player leaves. */
@@ -682,7 +768,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             return i.audioTracks.map { a ->
                 Choice(audioLabel(a), selected = a.index == i.audioIndex) {
                     if (a.index != i.audioIndex) {
-                        audioIndex = a.index
+                        chooseAudio(a.index)
                         restart()
                     }
                 }
@@ -690,19 +776,45 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         }
         // Playing the file itself: the phone switches between its audio tracks, unless it can't decode one.
         val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val file = fileAudio(groups.size)
         return groups.mapIndexed { k, g ->
-            val f = g.getTrackFormat(0)
             val playable = g.isTrackSupported(0)
-            Choice(formatLabel(f, k), selected = g.isSelected, note = if (playable) null else "converted") {
+            val track = file?.get(k)
+            Choice(track?.let(::audioLabel) ?: formatLabel(g.getTrackFormat(0), k), selected = g.isSelected, note = if (playable) null else "converted") {
+                chooseAudio(track?.index ?: i.audioTracks.getOrNull(k)?.index)
                 if (playable) {
-                    audioPicked = true
                     select(g)
+                    settleDelays()
                 } else {
-                    audioIndex = i.audioTracks.getOrNull(k)?.index
                     restart()
                 }
             }
         }
+    }
+
+    /**
+     * The sound tracks of the file being played as it is, in its order, as the server lists them (for a download, as
+     * when it was downloaded): null unless there are as many as the player found ([found]).
+     */
+    private fun fileAudio(found: Int): List<AudioTrack>? {
+        val i = info ?: return null
+        val list = i.audioTracks.ifEmpty {
+            _ui.value.item?.media?.audio.orEmpty().map { AudioTrack(it.index ?: return null, it.codec, it.channels, it.language, it.title, it.isDefault) }
+        }
+        return list.takeIf { it.size == found }
+    }
+
+    /** A sound track picked (the menu, or a phone): kept for this film, with the delay it had. */
+    private fun chooseAudio(index: Int?) {
+        audioPicked = true
+        audioIndex = index
+        if (index != null) remember(choices.copy(audio = index))
+        wantSoundDelay(keptSoundDelay())
+    }
+
+    private fun remember(chosen: ItemChoices) {
+        choices = chosen
+        c.itemPrefs.set(itemId, chosen)
     }
 
     /**
@@ -754,6 +866,94 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         return list
     }
 
+    // ---------- delays ----------
+
+    private fun keptSoundDelay(): Int = audioIndex?.let { choices.audioDelay[it.toString()] } ?: 0
+
+    private fun wantSoundDelay(ms: Int) {
+        soundDelayMs = ms
+        _ui.update { it.copy(soundDelayMs = ms) }
+    }
+
+    private fun makeSound(sound: SoundDelay) {
+        madeSound = sound
+        clockMs = syncMs + sound.clockMs
+    }
+
+    /** The sound track playing, as the file numbers it. */
+    private fun playingAudio(): Int? {
+        val i = info ?: return null
+        if (i.converted) return i.audioIndex
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        return fileAudio(groups.size)?.getOrNull(groups.indexOfFirst { it.isSelected })?.index ?: i.audioIndex
+    }
+
+    /** This film's sound later (or, negative, earlier), for the sound track playing: both are kept, as on the web. */
+    fun setSoundDelay(ms: Int) {
+        val i = info ?: return
+        val limit = if (c.connection.baseUrl == null) AvSync.MAX_MS else i.offsetLimits.audioMs
+        val v = ms.coerceIn(-limit, limit)
+        if (v == soundDelayMs) return
+        playingAudio()?.let { index ->
+            audioIndex = index
+            remember(choices.copy(audio = index, audioDelay = withDelay(choices.audioDelay, index.toString(), v)))
+        }
+        wantSoundDelay(v)
+        settleDelays()
+    }
+
+    /** What the subtitles showing are called in [choices]: the server's id, else the file's own; null with none on. */
+    private fun subtitleKey(): String? {
+        val i = info ?: return null
+        i.burnSubtitle?.let { return "s$it" }
+        val texts = textGroups()
+        val k = texts.indexOfFirst { it.isSelected }
+        if (k < 0) return null
+        val f = texts[k].getTrackFormat(0)
+        return (serverTrack(f) ?: fileSubtitles(texts)[k])?.id ?: f.id?.substringAfterLast(':') ?: "text$k"
+    }
+
+    /** The subtitles showing (or none) have changed, or their delay: the player's thread and the screen hear of it. */
+    private fun showSubtitleDelay() {
+        val ms = subtitleKey()?.let { choices.subDelay[it] ?: 0 }
+        textDelayMs = if (info?.burnSubtitle == null) ms ?: 0 else 0
+        _ui.update { it.copy(subtitleDelayMs = ms) }
+    }
+
+    /** The subtitles showing later (or, negative, earlier): at once, or by the server when they're burned in. */
+    fun setSubtitleDelay(ms: Int) {
+        val key = subtitleKey() ?: return
+        val limit = info?.offsetLimits?.subtitleMs ?: return
+        remember(choices.copy(subDelay = withDelay(choices.subDelay, key, ms.coerceIn(-limit, limit))))
+        showSubtitleDelay()
+        settleDelays()
+    }
+
+    private fun wantedBurnedMs(): Int = burnSubtitle?.let { choices.subDelay["s$it"] } ?: 0
+
+    /**
+     * After a change of delay: the player's clock at once, as far as it goes; where the server has a part in it, the
+     * film starts again here once the pressing has stopped.
+     */
+    private fun settleDelays() {
+        delayJob?.cancel()
+        val sound = splitSoundDelay(soundDelayMs, canConvert = c.connection.baseUrl != null)
+        if (sound.serverMs == madeSound.serverMs) makeSound(sound)
+        if (sound.serverMs == madeSound.serverMs && wantedBurnedMs() == madeBurnedMs) return
+        delayJob = viewModelScope.launch {
+            delay(DELAY_SETTLE_MS)
+            delayJob = null
+            restart()
+        }
+    }
+
+    fun setTimeRemaining(on: Boolean) {
+        c.prefs.timeRemaining = on
+        _ui.update { it.copy(timeRemaining = on) }
+    }
+
+    // ---------- quality, names ----------
+
     fun qualityChoices(): List<Choice> {
         if (info?.mode == MODE_DOWNLOAD) return listOf(Choice("Downloaded copy (original)", selected = true) {})
         val current = info?.quality
@@ -773,6 +973,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     fun setSync(ms: Int) {
         val v = AvSync.clamp(ms)
         syncMs = v
+        clockMs = v + madeSound.clockMs
         c.prefs.avSyncMs = v
         _ui.update { it.copy(syncMs = v) }
     }
@@ -780,7 +981,25 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     /** A subtitle track's name: the server's (language, title, forced, file) when it came from the server's list. */
     private fun textTrackLabel(g: Tracks.Group, k: Int): String {
         val f = g.getTrackFormat(0)
-        return serverTrack(f)?.let(::subtitleLabel) ?: f.label ?: formatLabel(f, k)
+        return (serverTrack(f) ?: fileSubtitles(textGroups()).getOrNull(k))?.let(::subtitleLabel) ?: f.label ?: formatLabel(f, k)
+    }
+
+    /**
+     * The server's entries for the subtitles in a file played as it is, beside the player's own ([texts]): null for the
+     * ones the server handed over itself, and for all of them unless the two lists go together (as many, and in the same
+     * languages).
+     */
+    private fun fileSubtitles(texts: List<Tracks.Group>): List<SubtitleTrack?> {
+        val own = texts.map { it.getTrackFormat(0) }.map { f -> f.takeIf { serverTrack(it) == null } }
+        val listed = info?.subtitleTracks.orEmpty().filter { !it.external }
+        val none = List<SubtitleTrack?>(texts.size) { null }
+        if (own.count { it != null } != listed.size) return none
+        val left = listed.iterator()
+        val paired = own.map { if (it == null) null else left.next() }
+        val fits = own.zip(paired).all { (f, s) ->
+            f?.language == null || s?.language == null || Util.normalizeLanguageCode(s.language) == f.language
+        }
+        return if (fits) paired else none
     }
 
     /** The server's entry for a subtitle track it handed over (a sidecar file, or one converted to WebVTT). */
@@ -832,13 +1051,15 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         val codes = languageDefaults()?.audio?.codes.orEmpty()
         val inPreferred = { g: Tracks.Group -> inCodes(g.getTrackFormat(0).language, codes) }
+        val chosen = audioIndex?.let { index -> fileAudio(audioGroups.size)?.indexOfFirst { it.index == index } }
         val wanted = when {
             i.converted -> null // the server converts the track it chose
+            chosen != null -> audioGroups.getOrNull(chosen) // picked in the player, now or the last time
             i.mode != MODE_DOWNLOAD -> audioGroups.getOrNull(i.audioTracks.indexOfFirst { it.index == i.audioIndex })
             codes.isEmpty() || audioGroups.any { it.isSelected && inPreferred(it) } -> null
             else -> audioGroups.firstOrNull(inPreferred)
         }
-        if (!audioPicked && wanted != null && !wanted.isSelected && wanted.isTrackSupported(0)) {
+        if ((!audioPicked || chosen != null) && wanted != null && !wanted.isSelected && wanted.isTrackSupported(0)) {
             Log.i(TAG, "sound track: ${wanted.getTrackFormat(0).language}")
             select(wanted)
         }
@@ -954,11 +1175,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             "seek" -> player.seekTo(((cmd.position ?: return "No position").coerceAtLeast(0.0) * 1000).toLong())
             "skip" -> player.seekTo(((position() + (cmd.seconds ?: return "No skip")).coerceAtLeast(0.0) * 1000).toLong())
             "next", "previous" -> {
-                val id = cmd.itemId ?: return "No episode to go to"
-                countdownJob?.cancel()
-                _ui.update { it.copy(upNext = null) }
-                startJob?.cancel()
-                startJob = viewModelScope.launch { open(id, 0.0) }
+                goTo(cmd.itemId ?: return "No episode to go to")
                 return null
             }
             // The phone picks from what this player offered (offerControls): a place in the same lists the menus show.
@@ -1043,6 +1260,9 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         const val UP_NEXT_SECONDS = 10
         const val SEGMENT_CHECK_MS = 500L
         const val CHAPTER_NOTE_MS = 2_000L
+
+        /** The server converts again this long after the last press, as the web player. */
+        const val DELAY_SETTLE_MS = 900L
         const val MODE_DOWNLOAD = "download"
 
         /** Until the server's list (GET /api/qualities) arrives. */

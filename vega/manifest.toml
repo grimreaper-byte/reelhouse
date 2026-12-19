@@ -3,9 +3,9 @@ schema-version = 1
 # Reelhouse for Vega OS. The package id is the Fire OS app's, so both are tracks of the one Appstore listing.
 [package]
 title = "Reelhouse"
-version = "0.2.0"
+version = "0.3.0"
 # Raise for every Appstore upload (the Vega track counts on its own, apart from the Fire OS app's version codes).
-build-number = 2
+build-number = 3
 id = "app.reelhouse.android"
 # 512 x 512 PNG in assets/image (Settings → Applications shows it; the Appstore uses the listing's own icons).
 icon = "@image/app_icon.png"

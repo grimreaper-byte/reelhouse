@@ -26,6 +26,12 @@ const WINDOW_SEGMENTS = 150; // five minutes to pause in, or go back in
 export const liveLimits = { idleEndMs: 30 * 1000, tunerFreeMs: 1000 };
 const FIRST_SEGMENT_MS = 30 * 1000; // tuning, then the first two seconds of picture
 const RESTART_AFTER_MS = 60 * 1000; // a stream that ran this long gets restarted when it drops
+// The next piece is due this long after the newest one: a player asking for the playlist then waits for it, up to
+// PIECE_WAIT_MS (see nextPlaylist).
+const PIECE_DUE_MS = LIVE_SEGMENT_SECONDS * 750;
+const PIECE_WAIT_MS = 1000;
+// ffmpeg's last word when the connection was closed before any answer.
+const CLOSED_UNANSWERED = /(?:^|: )(?:End of file|Connection reset by peer)\s*$/im;
 
 const sessions = new Map();
 // Each channel's picture size, as ffmpeg found it when the channel last started (until Reelhouse restarts): the
@@ -83,7 +89,13 @@ export function streamProblem(stderr, { started = false } = {}) {
     return started ? 'The channel stopped sending (lost signal?)' : 'Tvheadend sent nothing for this channel (no signal?)';
   }
   if (/Connection refused|unreachable|No route to host/i.test(text)) return 'Couldn\'t reach Tvheadend';
-  const last = text.trim().split('\n').filter(Boolean).at(-1);
+  // With no tuner free, Tvheadend (4.3) tries for two seconds and closes the connection without a word; also for a
+  // channel with nothing behind it.
+  if (!started && CLOSED_UNANSWERED.test(text)) {
+    return 'Tvheadend couldn\'t start this channel: it has no free tuner right now (they may all be recording or in use), or no signal';
+  }
+  // (Some ffmpeg versions put the stream's link, with its ticket, in front.)
+  const last = text.trim().split('\n').filter(Boolean).at(-1)?.replace(/https?:\/\/\S+: /, '');
   return started ? `The channel stopped${last ? ` (${last})` : ''}` : `Couldn't play this channel${last ? ` (${last})` : ''}`;
 }
 
@@ -108,6 +120,7 @@ class LiveSession {
     this.lastActive = Date.now();
     this.createdAt = Date.now();
     this.destroyed = false;
+    this.lent = 0; // the channel changes its tuner is lent to
   }
 
   get playlistPath() {
@@ -131,7 +144,7 @@ class LiveSession {
   async start() {
     if (this.destroyed) return;
     const url = await this.streamUrl();
-    if (this.destroyed) return;
+    if (this.destroyed || this.lent) return;
     const append = this.runs > 0 && fs.existsSync(this.playlistPath);
     const args = liveArgs(this, url, { append, startNumber: this.nextNumber() });
     this.runs++;
@@ -185,7 +198,8 @@ class LiveSession {
         return;
       }
       // A GPU encoder that fails straight away: the CPU instead, as conversions of files do.
-      if (!produced && !this.radio && this.encoder !== 'libx264' && !this.forceSoftware && !/Server returned|timed out|refused/i.test(stderr)) {
+      if (!produced && !this.radio && this.encoder !== 'libx264' && !this.forceSoftware && !/Server returned|timed out|refused/i.test(stderr)
+        && !CLOSED_UNANSWERED.test(stderr)) {
         log.warn(`${this.encoder} failed for live TV "${this.channel.name}" (${stderr.trim().split('\n').at(-1) || `code ${code}`}); trying the CPU`);
         this.forceSoftware = true;
         this.start().catch((err) => { this.procError = err.message; });
@@ -257,6 +271,29 @@ class LiveSession {
     }
   }
 
+  /** How long ago ffmpeg listed its newest piece (ms). */
+  newestAge() {
+    try {
+      return Date.now() - fs.statSync(this.playlistPath).mtimeMs;
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * The playlist for a player, with the next piece in it when that's due any moment. A player starts on the first
+   * piece alone and asks again about when the second is made: told "nothing new" just before it came, players only ask
+   * again a second later, and by then have nothing left to show (a Fire TV stood still for 0.8 s, two seconds in).
+   */
+  async nextPlaylist() {
+    while (this.proc && !this.destroyed) {
+      const age = this.newestAge();
+      if (age < PIECE_DUE_MS || age > PIECE_DUE_MS + PIECE_WAIT_MS) break;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    return this.playlist();
+  }
+
   segmentPath(name) {
     if (!/^\d+\.ts$/.test(name)) return null;
     const file = path.join(this.dir, name);
@@ -282,6 +319,19 @@ class LiveSession {
     } catch {
       // already gone
     }
+  }
+
+  /** Stops reading the channel, so that its tuner can start another one; what's converted so far stays playable. */
+  lendTuner() {
+    this.lent++;
+    this.stopProc();
+  }
+
+  /** The other channel didn't start: this one carries on (unless it's gone, or another change still has its tuner). */
+  takeTunerBack() {
+    this.lent--;
+    if (this.lent > 0 || this.destroyed || this.procError) return;
+    this.start().catch((err) => { this.procError = err.message; });
   }
 
   destroy() {
@@ -342,6 +392,9 @@ export function liveArgs(session, url, { append = false, startNumber = 0 } = {})
     ...picture,
     '-c:a', 'aac', '-ac', '2', '-b:a', abr,
     '-sn', '-dn', '-map_metadata', '-1', '-max_muxing_queue_size', '4096',
+    // The stream's clock starts with its first picture. ffmpeg starts it 0.7 s before, and the Vega app's player plays
+    // that gap too, its first picture standing still meanwhile.
+    '-muxdelay', '0', '-muxpreload', '0',
     '-f', 'hls',
     '-hls_time', String(LIVE_SEGMENT_SECONDS),
     '-hls_list_size', String(WINDOW_SEGMENTS),

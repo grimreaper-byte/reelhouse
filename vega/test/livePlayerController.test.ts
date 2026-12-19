@@ -1,7 +1,7 @@
 import {ApiError} from '../src/api/http';
 import {Channel, LivePlayInfo, MeResponse} from '../src/api/types';
 import {LIVE_REPORT_MS, PLAYLIST_WAIT_MS, RESTARTS} from '../src/livetv/live';
-import {LiveDeps, LivePlayerController, NO_START, STALL_MS, ZAP_SETTLE_MS} from '../src/livetv/LivePlayerController';
+import {LiveDeps, LivePlayerController, NO_START, STALL_MS, TUNER_FREE_MS, ZAP_SETTLE_MS} from '../src/livetv/LivePlayerController';
 import {DEFAULT_QUALITIES} from '../src/player/logic';
 import {MediaElement} from '../src/player/PlayerController';
 
@@ -213,22 +213,63 @@ describe('changing channel', () => {
     const t = await started();
     t.c.zap(1);
     expect(t.c.getState()).toMatchObject({channel: {uuid: 'two'}, loading: true, now: null});
-    await advance(t, ZAP_SETTLE_MS);
+    await flush(); // one press starts at once
     expect(t.starts()).toEqual(['one original ', 'two original play1']);
     t.media().playing();
     // Down from Test One skips the radio station: round to Test Three.
-    t.c.zap(-1);
     await advance(t, ZAP_SETTLE_MS);
+    t.c.zap(-1);
+    await flush();
     expect(t.starts()[2]).toBe('one original play2');
   });
 
-  test('pressed quickly: only the last channel is started', async () => {
+  test('pressed quickly: the first starts at once, then only the last, and the first is let go', async () => {
     const t = await started();
+    let answer: (i: LivePlayInfo) => void = () => {};
+    t.api.playLive.mockImplementationOnce(() => new Promise(r => (answer = r))); // the first is slow to tune
     t.c.zap(1);
     await advance(t, 200);
     t.c.zap(1);
+    await advance(t, 200);
+    t.c.zap(1);
+    await advance(t, ZAP_SETTLE_MS - 1);
+    expect(t.starts()).toEqual(['one original ', 'two original play1']);
+    await advance(t, 1);
+    // Round to the channel it was on; the stream playing is still the one to stop, as the first start never answered.
+    expect(t.starts()[2]).toBe('one original play1');
+    expect(t.starts().length).toBe(3);
+    answer({playId: 'late', url: '/api/live/late/index.m3u8'});
+    await flush();
+    expect(t.reports()).toContain('late stopped');
+    expect(t.c.getState().channel?.uuid).toBe('one');
+  });
+
+  test('pressed quickly with one free tuner: the last waits for the first to be let go, then starts', async () => {
+    const t = await started();
+    let answer: (i: LivePlayInfo) => void = () => {};
+    t.api.playLive.mockImplementationOnce(() => new Promise(r => (answer = r)));
+    t.c.zap(1);
+    await advance(t, 200);
+    t.api.playLive.mockRejectedValueOnce(new ApiError(503, 'No free tuner'));
+    t.c.zap(1);
     await advance(t, ZAP_SETTLE_MS);
-    expect(t.starts()).toEqual(['one original ', 'three original play1']);
+    expect(t.c.getState()).toMatchObject({channel: {uuid: 'three'}, loading: true, error: null});
+    expect(t.starts()).toEqual(['one original ', 'two original play1', 'three original play1']);
+    answer({playId: 'late', url: '/api/live/late/index.m3u8'});
+    await flush();
+    expect(t.reports()).toContain('late stopped');
+    await advance(t, TUNER_FREE_MS);
+    expect(t.starts().slice(3)).toEqual(['three original play1']);
+    expect(t.c.getState()).toMatchObject({channel: {uuid: 'three'}, error: null});
+  });
+
+  test("a channel that can't start, with nothing else starting: said at once", async () => {
+    const t = await started();
+    t.api.playLive.mockRejectedValueOnce(new ApiError(503, 'No free tuner'));
+    t.c.zap(1);
+    await flush();
+    expect(t.c.getState().error).toBe('No free tuner');
+    expect(t.starts().length).toBe(2);
   });
 
   test('leaving while a change is on its way: the stream it was to stop is stopped', async () => {

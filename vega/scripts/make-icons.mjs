@@ -27,6 +27,8 @@ const WANTED = [
   'pause', 'back10', 'fwd30', 'subtitles', 'volume', 'speed', 'chapterPrev', 'chapterNext', 'skipNext',
 ];
 const SIZE = 48; // 24 dp at the 1080p screen's 2 pixels to the dp
+/** Shown at 48 dp, in the player's middle row. */
+const BIG = new Set(['chapterPrev', 'chapterNext']);
 
 /**
  * The player's controls, as the Android app's (filled, on a 24x24 grid): [path, pixels, group transform]. The centre
@@ -113,7 +115,7 @@ try {
     render(
       name,
       `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="${d}" ${paint}/></svg>`,
-      SIZE,
+      BIG.has(name) ? 2 * SIZE : SIZE,
     );
   }
   process.stdout.write('\n');

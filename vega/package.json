@@ -1,6 +1,6 @@
 {
   "name": "reelhouse",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Reelhouse for the Vega OS Fire TV sticks (React Native for Vega)",
   "scripts": {

@@ -18,6 +18,7 @@ import {
   Quality,
   SubtitleTrack,
 } from '../api/types';
+import {ItemChoices, withDelay} from '../store/playerPrefs';
 import {
   audioLabel,
   chapterLabel,
@@ -92,7 +93,14 @@ export interface PlayerDeps {
     width: number | null | undefined,
     height: number | null | undefined,
   ): Promise<boolean>;
-  prefs: {quality(atHome: boolean): Promise<string | null>; setQuality(atHome: boolean, id: string): Promise<void>};
+  prefs: {
+    quality(atHome: boolean): Promise<string | null>;
+    setQuality(atHome: boolean, id: string): Promise<void>;
+    timeRemaining(): Promise<boolean>;
+    setTimeRemaining(on: boolean): Promise<void>;
+    itemChoices(id: number): Promise<ItemChoices>;
+    setItemChoices(id: number, choices: ItemChoices): Promise<void>;
+  };
   atHome(): boolean;
   /** Looks for a route again; true once there's one (waiting up to timeoutMs). */
   awaitRoute(timeoutMs: number): Promise<boolean>;
@@ -122,6 +130,12 @@ export interface PlayerState {
   /** Seconds of the film, to the second (the seek bar). */
   position: number;
   duration: number | null;
+  /** How much later this film's sound comes (ms, negative: earlier), for the sound track playing. */
+  soundDelayMs: number;
+  /** The same for its subtitles, or null while there are none on. */
+  subtitleDelayMs: number | null;
+  /** The time counts down what's left. */
+  timeRemaining: boolean;
   status: string | null;
   error: string | null;
   /** The subtitles showing (a text track drawn by the app); burned-in ones are in the picture. */
@@ -165,6 +179,11 @@ export const MAX_RETRIES = 3;
 export const RECONNECT_WAITS_MS = [2_000, 4_000, 8_000, 12_000];
 export const ROUTE_WAIT_MS = 20_000;
 export const NOTE_MS = 2_000;
+/** The server converts again this long after the last press of a delay's buttons, as for the web player. */
+export const DELAY_SETTLE_MS = 900;
+/** How far the delays go until the server says. */
+const SOUND_LIMIT_MS = 10_000;
+const SUBTITLE_LIMIT_MS = 600_000;
 const DEFAULTS_WAIT_MS = 5_000;
 /** How long a start from a point waits for the file's length before playing anyway. */
 /** No progress this long while playing: a spinner; this long: a reconnect. */
@@ -206,6 +225,9 @@ const INITIAL: PlayerState = {
   playing: false,
   position: 0,
   duration: null,
+  soundDelayMs: 0,
+  subtitleDelayMs: null,
+  timeRemaining: false,
   status: null,
   error: null,
   subtitle: null,
@@ -238,6 +260,12 @@ export class PlayerController {
   private qualities: Quality[] = DEFAULT_QUALITIES;
   private defaults: Defaults | null = null;
   private defaultsLoaded: Promise<void> | null = null;
+  /** What was chosen for this film before, or is now: its sound track and the delays. */
+  private choices: ItemChoices = {};
+  /** The delays the server was asked for with what's playing: the sound's, and burned-in subtitles'. */
+  private madeSoundMs = 0;
+  private madeBurnedMs = 0;
+  private delayTimer: ReturnType<typeof setTimeout> | null = null;
   private markers: Segment[] = [];
   private readonly dismissed = new Set<string>();
   private subtitleWish: SubtitleWish | null = null;
@@ -347,6 +375,10 @@ export class PlayerController {
         if (q.length > 0) this.qualities = q;
       })
       .catch(() => {});
+    this.deps.prefs.timeRemaining().then(
+      timeRemaining => this.set({timeRemaining}),
+      () => {},
+    );
     this.tickTimer = setInterval(() => this.tick(), TICK_MS);
     this.reportTimer = setInterval(() => {
       if (this.media && this.info && !this.media.paused && !this.state.loading) this.report('playing');
@@ -416,6 +448,7 @@ export class PlayerController {
     for (const t of [this.tickTimer, this.reportTimer, this.countdownTimer]) if (t) clearInterval(t);
     if (this.noteTimer) clearTimeout(this.noteTimer);
     this.clearStartTimer();
+    this.clearDelayTimer();
     this.tickTimer = this.reportTimer = this.countdownTimer = this.noteTimer = null;
   }
 
@@ -434,6 +467,7 @@ export class PlayerController {
     this.heldAt = this.suspendedAt;
     this.restingAt = null;
     this.generation++; // a start in progress is dropped
+    this.clearDelayTimer(); // the film starts again as it's back, with what was set
     if (started && !this.endedReported) this.report('paused');
     await this.dropMedia();
     this.set({playing: false, buffering: false});
@@ -503,6 +537,8 @@ export class PlayerController {
     this.info = null;
     this.audioIndex = null;
     this.burnSubtitle = null;
+    this.choices = {};
+    this.clearDelayTimer();
     this.forced = false;
     this.retries = 0;
     this.endedReported = false;
@@ -511,16 +547,32 @@ export class PlayerController {
     this.allCues = [];
     this.stopCountdown();
     const gen = ++this.generation;
-    this.set({...INITIAL, item: sameItem ? this.state.item : null, showTitle: sameItem ? this.state.showTitle : null});
+    this.set({
+      ...INITIAL,
+      timeRemaining: this.state.timeRemaining,
+      item: sameItem ? this.state.item : null,
+      showTitle: sameItem ? this.state.showTitle : null,
+    });
+    const kept = this.deps.prefs.itemChoices(id).catch((): ItemChoices => ({}));
     let details: ItemDetails;
+    let choices: ItemChoices;
     try {
       details = await this.deps.api.item(id);
+      choices = await kept;
     } catch (e) {
       if (gen === this.generation) this.set({loading: false, error: errorText(e)});
       return;
     }
     if (gen !== this.generation) return;
-    this.set({item: details.item, showTitle: details.show?.title ?? null, duration: details.item.duration ?? null});
+    // The sound track picked for this film the last time, before Settings → Languages, as on the web.
+    this.choices = choices;
+    this.audioIndex = choices.audio ?? null;
+    this.set({
+      item: details.item,
+      showTitle: details.show?.title ?? null,
+      duration: details.item.duration ?? null,
+      soundDelayMs: this.keptSoundDelay(),
+    });
     await this.play(at);
   }
 
@@ -534,6 +586,7 @@ export class PlayerController {
     const media = this.media;
     if (!media) return false;
     const gen = ++this.generation;
+    this.clearDelayTimer();
     this.set({loading: true, error: null});
     const fail = (text: string) => {
       if (!quiet && gen === this.generation) this.set({loading: false, status: null, error: text});
@@ -553,17 +606,31 @@ export class PlayerController {
           : all;
       const atHome = this.deps.atHome();
       const quality = chooseQuality(atHome, await this.deps.prefs.quality(atHome), this.remoteDefault);
-      const ask = (force: boolean, previous: string | null | undefined) =>
-        this.deps.api.playback(this.itemId, {
+      const ask = (force: boolean, previous: string | null | undefined) => {
+        this.madeSoundMs = this.state.soundDelayMs;
+        this.madeBurnedMs = this.burnedDelay();
+        return this.deps.api.playback(this.itemId, {
           caps,
           quality,
           audioIndex: this.audioIndex,
           burnSubtitle: this.burnSubtitle,
+          audioOffsetMs: this.madeSoundMs,
+          subtitleOffsetMs: this.madeBurnedMs,
           forceTranscode: force,
           previousSession: previous ?? null,
         });
+      };
       res = await ask(this.forced, this.info?.sessionId);
       if (gen !== this.generation) return false;
+      if (this.audioIndex != null && res.audioIndex != null && res.audioIndex !== this.audioIndex) {
+        // The sound track remembered isn't in the file any more: the server chose, so its own delay counts.
+        this.audioIndex = res.audioIndex;
+        this.set({soundDelayMs: this.keptSoundDelay()});
+        if (this.state.soundDelayMs !== this.madeSoundMs) {
+          res = await ask(this.forced, res.sessionId);
+          if (gen !== this.generation) return false;
+        }
+      }
       if (
         (res.mode !== 'hls' || res.videoCopy) &&
         !this.forced &&
@@ -775,7 +842,7 @@ export class PlayerController {
     if (this.restWhenIdle(media)) return;
     this.jump.look(media.currentTime);
     const t = this.filmPosition();
-    const cues = cuesAt(this.allCues, t);
+    const cues = cuesAt(this.allCues, t - (this.state.subtitleDelayMs ?? 0) / 1000);
     const same = cues.length === this.state.cues.length && cues.every((c, i) => c === this.state.cues[i]);
     this.set({position: Math.floor(t), playing: !media.paused, ...(same ? {} : {cues})});
     const shouldPlay =
@@ -1040,6 +1107,14 @@ export class PlayerController {
     this.open(next.id, 0).catch(() => {});
   }
 
+  /** ⏮: the episode before, from its beginning. */
+  playPrevious(): void {
+    const prev = this.info?.prev;
+    if (!prev) return;
+    this.stopUpNext();
+    this.open(prev.id, 0).catch(() => {});
+  }
+
   /** Up next at the very end put away: the player leaves. */
   cancelUpNext(): void {
     this.stopCountdown();
@@ -1134,6 +1209,7 @@ export class PlayerController {
   private pickSubtitles(info: PlaybackInfo, sameItem: boolean): void {
     if (info.burnSubtitle != null) {
       this.showSubtitle(null);
+      this.set({subtitleDelayMs: this.burnedDelay()});
       return;
     }
     const tracks = info.subtitleTracks ?? [];
@@ -1146,7 +1222,7 @@ export class PlayerController {
   private showSubtitle(track: SubtitleTrack | null): void {
     const gen = ++this.subtitleGeneration;
     this.allCues = [];
-    this.set({subtitle: track, cues: []});
+    this.set({subtitle: track, cues: [], subtitleDelayMs: track ? this.choices.subDelay?.[track.id] ?? 0 : null});
     if (!track?.url) return;
     this.deps.api
       .text(track.url)
@@ -1160,6 +1236,70 @@ export class PlayerController {
         this.log(`subtitles ${track.id} failed: ${errorText(e)}`);
         this.note("The subtitles couldn't be loaded");
       });
+  }
+
+  // ---------- delays ----------
+
+  private keptSoundDelay(): number {
+    return this.audioIndex == null ? 0 : this.choices.audioDelay?.[this.audioIndex] ?? 0;
+  }
+
+  /** The delay of the subtitles the server draws into the picture. */
+  private burnedDelay(): number {
+    return this.burnSubtitle == null ? 0 : this.choices.subDelay?.[`s${this.burnSubtitle}`] ?? 0;
+  }
+
+  private remember(patch: ItemChoices): void {
+    this.choices = {...this.choices, ...patch};
+    this.deps.prefs.setItemChoices(this.itemId, this.choices).catch(() => {});
+  }
+
+  /** This film's sound later (or, negative, earlier), for the sound track playing: both are kept, as on the web. */
+  setSoundDelay(ms: number): void {
+    const info = this.info;
+    if (!info) return;
+    const limit = info.offsetLimits?.audioMs ?? SOUND_LIMIT_MS;
+    const v = Math.max(-limit, Math.min(limit, ms));
+    if (v === this.state.soundDelayMs) return;
+    const index = info.audioIndex;
+    if (index != null) {
+      this.audioIndex = index;
+      this.remember({audio: index, audioDelay: withDelay(this.choices.audioDelay, String(index), v)});
+    }
+    this.set({soundDelayMs: v});
+    this.settleDelays();
+  }
+
+  /** The subtitles showing later (or, negative, earlier): at once, or by the server when they're burned in. */
+  setSubtitleDelay(ms: number): void {
+    const info = this.info;
+    const track = this.burnSubtitle != null ? `s${this.burnSubtitle}` : this.state.subtitle?.id;
+    if (!info || !track) return;
+    const limit = info.offsetLimits?.subtitleMs ?? SUBTITLE_LIMIT_MS;
+    const v = Math.max(-limit, Math.min(limit, ms));
+    this.remember({subDelay: withDelay(this.choices.subDelay, track, v)});
+    this.set({subtitleDelayMs: v});
+    this.settleDelays();
+  }
+
+  /** A delay the server makes has changed: the film starts again here once the pressing has stopped. */
+  private settleDelays(): void {
+    this.clearDelayTimer();
+    if (this.state.soundDelayMs === this.madeSoundMs && this.burnedDelay() === this.madeBurnedMs) return;
+    this.delayTimer = setTimeout(() => {
+      this.delayTimer = null;
+      this.restart();
+    }, DELAY_SETTLE_MS);
+  }
+
+  private clearDelayTimer(): void {
+    if (this.delayTimer) clearTimeout(this.delayTimer);
+    this.delayTimer = null;
+  }
+
+  setTimeRemaining(on: boolean): void {
+    this.set({timeRemaining: on});
+    this.deps.prefs.setTimeRemaining(on).catch(() => {});
   }
 
   // ---------- menus ----------
@@ -1233,6 +1373,8 @@ export class PlayerController {
       pick: () => {
         if (a.index === info.audioIndex) return;
         this.audioIndex = a.index;
+        this.remember({audio: a.index});
+        this.set({soundDelayMs: this.keptSoundDelay()});
         this.restart();
       },
     }));

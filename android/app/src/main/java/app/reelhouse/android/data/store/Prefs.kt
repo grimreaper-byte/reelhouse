@@ -25,6 +25,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("playback.pictureDelayUs", 0)
         set(value) = sp.edit().putLong("playback.pictureDelayUs", value).apply()
 
+    /** The player's time counts down what's left instead of up from the start (⚙ there, or a tap on the time). */
+    var timeRemaining: Boolean
+        get() = sp.getBoolean("playback.timeRemaining", false)
+        set(value) = sp.edit().putBoolean("playback.timeRemaining", value).apply()
+
     /** The sidebar pinned open beside the page on a wide screen (else a strip of icons), see ui/Sidebar.kt. */
     var sidebarPinned: Boolean
         get() = sp.getBoolean("sidebar.pinned", false)

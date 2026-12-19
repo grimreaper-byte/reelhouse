@@ -7,7 +7,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {Item, ItemDetails, MediaInfo, Related, Version} from '../api/types';
 import {FocusGroup} from '../focus/FocusGroup';
-import {useFocusKey} from '../focus/screenFocus';
+import {useFocusKey, useScreen} from '../focus/screenFocus';
 import {useNav} from '../nav/Nav';
 import {useServices} from '../services';
 import {CastCard, LandscapeCard, PosterCard, ProgressBar, Ring} from './components/Cards';
@@ -18,6 +18,7 @@ import {Icon} from './components/Icon';
 import {IconButton} from './components/IconButton';
 import {RemoteImage} from './components/RemoteImage';
 import {useToast} from './components/Toast';
+import {VersionsBox} from './components/VersionsBox';
 import {
   backdropOf,
   episodeLabel,
@@ -35,6 +36,8 @@ import {Palette, Type} from './theme';
 import {errorText, useLoad} from './useLoad';
 
 const POSTER = 124;
+/** The Play version… button, by its focus key. */
+const VERSIONS = 'versions';
 // Where the bands that darken the artwork towards the bottom start: each adds a little, so there's no hard edge.
 const SHADE = ['35%', '45%', '55%', '65%', '75%', '85%'] as const;
 
@@ -48,6 +51,9 @@ export function ItemScreen({id}: {id: number}) {
   }, [id]);
   const [related, setRelated] = useState<Related | null>(null);
   const [busy, setBusy] = useState<number[]>([]);
+  const [picking, setPicking] = useState(false);
+  const nav = useNav();
+  const screen = useScreen();
 
   const d = details.data;
   const relatedFor = d && (d.item.type === 'movie' || d.item.type === 'show') ? d.item.id : null;
@@ -85,20 +91,50 @@ export function ItemScreen({id}: {id: number}) {
     );
   }
 
+  const versions = d.item.versions ?? [];
+  const closeVersions = () => {
+    setPicking(false);
+    screen?.memory.focusKey(VERSIONS); // Vega leaves it nowhere
+  };
   return (
-    <DetailPage d={d}>
-      {toTop => (
-        <>
-          <Header d={d} badges={qualityLabels(d.item)} toTop={toTop}>
-            <ItemButtons d={d} busy={busy.includes(d.item.id)} onWatched={w => setWatched(d.item, w)} toTop={toTop} />
-          </Header>
-          {d.item.type === 'show' ? <ShowSections d={d} related={related} /> : null}
-          {d.item.type === 'season' ? <SeasonSections d={d} busy={busy} onWatched={setWatched} /> : null}
-          {d.item.type === 'episode' ? <EpisodeSections d={d} /> : null}
-          {d.item.type === 'movie' ? <MovieSections d={d} related={related} /> : null}
-        </>
-      )}
-    </DetailPage>
+    <View style={styles.screen}>
+      <DetailPage d={d}>
+        {toTop => (
+          <>
+            <Header d={d} badges={qualityLabels(d.item)} toTop={toTop}>
+              <ItemButtons d={d} busy={busy.includes(d.item.id)} onWatched={w => setWatched(d.item, w)} toTop={toTop}>
+                {/* A film with more than one copy (SD and HD, say): pick which one to play. */}
+                {versions.length > 1 ? (
+                  <FocusButton
+                    label="Play version…"
+                    variant="outlined"
+                    focusKey={VERSIONS}
+                    onFocus={toTop}
+                    onPress={() => setPicking(true)}
+                    style={styles.button}
+                  />
+                ) : null}
+              </ItemButtons>
+            </Header>
+            {d.item.type === 'show' ? <ShowSections d={d} related={related} /> : null}
+            {d.item.type === 'season' ? <SeasonSections d={d} busy={busy} onWatched={setWatched} /> : null}
+            {d.item.type === 'episode' ? <EpisodeSections d={d} /> : null}
+            {d.item.type === 'movie' ? <MovieSections d={d} related={related} /> : null}
+          </>
+        )}
+      </DetailPage>
+      {picking ? (
+        <VersionsBox
+          versions={versions}
+          resume={resumePoint(d.item)}
+          onPlay={(versionId, startAt) => {
+            closeVersions();
+            nav.push({name: 'player', id: versionId, startAt});
+          }}
+          onClose={closeVersions}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -179,17 +215,19 @@ export function Header({
   );
 }
 
-/** Play and Watched, with how much of it is left. */
+/** Play and Watched, any more (children), and how much of it is left. */
 function ItemButtons({
   d,
   busy,
   onWatched,
   toTop,
+  children,
 }: {
   d: ItemDetails;
   busy: boolean;
   onWatched: (w: boolean) => void;
   toTop: () => void;
+  children?: React.ReactNode;
 }) {
   const watched = isWatched(d.item);
   const left = remaining(d.item);
@@ -207,6 +245,7 @@ function ItemButtons({
         onPress={() => onWatched(!watched)}
         style={styles.button}
       />
+      {children}
       {left ? <Text style={styles.left}>{left}</Text> : null}
     </>
   );
@@ -639,7 +678,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
     marginRight: 6,
   },
-  genres: {color: Palette.textFaint, fontSize: Type.small, marginTop: 4},
+  genres: {color: Palette.textDim, fontSize: Type.small, marginTop: 4},
   buttons: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: EDGE, marginTop: 18},
   button: {marginRight: 10},
   left: {color: Palette.textDim, fontSize: Type.small, marginLeft: 4},

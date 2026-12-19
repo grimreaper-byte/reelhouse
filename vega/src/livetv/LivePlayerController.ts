@@ -73,8 +73,13 @@ export const TICK_MS = 250;
 export const STALL_SPINNER_MS = 1500;
 export const STALL_MS = 20_000;
 export const ROUTE_WAIT_MS = 20_000;
-/** Channel up or down pressed again within this: only the last one is started (each start takes a tuner). */
+/**
+ * Channel up or down pressed again this soon after the last press: it waits this long, so that of a quick run of presses
+ * only the first and the last are started (each start takes a tuner). A press on its own starts at once.
+ */
 export const ZAP_SETTLE_MS = 600;
+/** Tvheadend lets a tuner go this soon after its stream stops (the server's own wait is the same). */
+export const TUNER_FREE_MS = 1000;
 export const NO_START = "The channel didn't start in time: Tvheadend may have no free tuner, or no signal on it.";
 
 const INITIAL: LivePlayerState = {
@@ -115,6 +120,10 @@ export class LivePlayerController {
   private restarts = 0;
   private generation = 0;
   private playingSince: number | null = null;
+  /** When channel up or down was last pressed. */
+  private zappedAt = -Infinity;
+  /** The start the server is at now: done once it has answered and, if overtaken by another, been let go. */
+  private starting: Promise<void> | null = null;
   /** Paused by the person (the heartbeat says paused). */
   private userPaused = false;
   /** In the background: the stream was stopped (freeing the tuner), to start again on coming back. */
@@ -248,6 +257,38 @@ export class LivePlayerController {
     await this.startStream(0);
   }
 
+  /**
+   * Asks the server for a channel. One pressed past still holds a tuner until it has started and been let go: if this
+   * one can't start meanwhile (that may have been the last free tuner), it's asked for once more after that.
+   */
+  private async askFor(uuid: string, quality: string, previous: string | null, gen: number): Promise<LivePlayInfo> {
+    const overtaken = this.starting;
+    try {
+      return await this.ask(uuid, quality, previous, gen);
+    } catch (e) {
+      if (!overtaken || gen !== this.generation) throw e;
+      await overtaken;
+      await sleep(TUNER_FREE_MS);
+      if (gen !== this.generation) throw e;
+      return this.ask(uuid, quality, previous, gen);
+    }
+  }
+
+  private ask(uuid: string, quality: string, previous: string | null, gen: number): Promise<LivePlayInfo> {
+    const asked = this.deps.api.playLive(uuid, quality, previous);
+    const done: Promise<void> = asked
+      .then(async started => {
+        // Another channel, or leaving, while this one started: it's let go at once rather than holding a tuner.
+        if (gen !== this.generation) await this.deps.api.liveProgress(started.playId, 'stopped');
+      })
+      .catch(() => {})
+      .then(() => {
+        if (this.starting === done) this.starting = null;
+      });
+    this.starting = done;
+    return asked;
+  }
+
   /** Starts the channel (again): a fresh stream on the server, the one before stopped by it first. */
   private async startStream(settleMs: number): Promise<void> {
     if (this.closed || this.stopped) return;
@@ -283,16 +324,12 @@ export class LivePlayerController {
       const quality = chooseQuality(atHome, picked, this.remoteDefault);
       this.log(`quality ${quality} (${atHome ? 'at home' : 'away'}, picked ${picked ?? 'none'})`);
       if (gen !== this.generation) return;
-      started = await this.deps.api.playLive(uuid, quality, previous);
+      started = await this.askFor(uuid, quality, previous, gen);
     } catch (e) {
       if (gen === this.generation) this.fail("Can't play this channel", errorText(e));
       return;
     }
-    if (gen !== this.generation) {
-      // Another channel, or leaving, while this one started: it's let go at once rather than holding a tuner.
-      this.deps.api.liveProgress(started.playId, 'stopped').catch(() => {});
-      return;
-    }
+    if (gen !== this.generation) return; // let go (see ask)
     this.toStop.started();
     this.info = started;
     this.log(`playing channel ${started.channel?.name ?? uuid} at ${started.quality ?? '?'} (${started.playId.slice(0, 8)})`);
@@ -465,7 +502,11 @@ export class LivePlayerController {
   /** The next (1) or previous (-1) channel of the same kind. */
   zap(step: number): void {
     const target = zapTarget(this.channels, this.channelUuid, this.state.radio, step);
-    if (target) this.goTo(target, ZAP_SETTLE_MS);
+    if (!target) return;
+    const now = this.clock();
+    const quick = now - this.zappedAt < ZAP_SETTLE_MS;
+    this.zappedAt = now;
+    this.goTo(target, quick ? ZAP_SETTLE_MS : 0);
   }
 
   private goTo(target: Channel, settleMs: number): void {

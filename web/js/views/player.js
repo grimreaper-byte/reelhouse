@@ -248,7 +248,12 @@ class Player {
     });
     this.miniBar.set({ text: t1, href: `/item/${this.item.id}`, sub: t2 ? String(t2) : '' });
 
-    this.root = h(`div.player${this.mini ? '.mini.steady' : ''}`,
+    // The poster (an episode's is its series' or show's) in the bar's left corner, beside what's playing. Without one,
+    // or if it can't be loaded, the bar is as it was.
+    const poster = this.item.images?.poster;
+    const artEl = poster ? h('img.ctl-art', { src: imgUrl(poster, 60), alt: '', draggable: 'false', onError: () => { artEl.remove(); this.root.classList.remove('with-art'); } }) : null;
+
+    this.root = h(`div.player${this.mini ? '.mini.steady' : ''}${artEl ? '.with-art' : ''}`,
       this.video,
       this.subsEl,
       this.centerEl,
@@ -256,6 +261,7 @@ class Player {
         h('button.pbtn', { 'aria-label': 'Minimise', title: 'Minimise (Esc)', onClick: () => this.exit() }, icon('chevronDown', 24)),
       ),
       this.bottomEl = h('div.player-bottom',
+        artEl,
         this.seekEl,
         // Three zones: what's playing on the left, transport in the middle (play sits exactly in the
         // centre of the bar), and the other tools on the right.

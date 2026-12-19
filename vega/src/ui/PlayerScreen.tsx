@@ -8,19 +8,28 @@
 import {FocusManager, useKeplerAppStateManager, useTVEventHandler} from '@amazon-devices/react-native-kepler';
 import {decodingInfo, KeplerVideoSurfaceView} from '@amazon-devices/react-native-w3cmedia';
 import React, {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {ActivityIndicator, findNodeHandle, Pressable, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, Dimensions, findNodeHandle, Pressable, StyleSheet, Text, View} from 'react-native';
 import {Item} from '../api/types';
 import {FocusGroup} from '../focus/FocusGroup';
 import {BACK_SCREEN, useBack} from '../focus/useBack';
 import {useNav} from '../nav/Nav';
 import {deviceCaps, DecodingInfo, pictureConfig} from '../player/caps';
-import {playbackSummary, segmentLabel, usableChapters} from '../player/logic';
+import {
+  delayLabel,
+  markerSpans,
+  placeNameAt,
+  playbackSummary,
+  segmentLabel,
+  usableChapters,
+  usableMarkers,
+} from '../player/logic';
 import {MenuChoice, PlayerController, PlayerState} from '../player/PlayerController';
 import {vegaMedia} from '../player/vegaMedia';
 import {Cue} from '../player/vtt';
 import {awaitRoute} from '../connection/awaitRoute';
 import {useServices} from '../services';
 import {ChoiceMenu} from './components/ChoiceMenu';
+import {DelayKind, DelayPanel} from './components/DelayPanel';
 import {RemoteImage} from './components/RemoteImage';
 import {CardButton, ErrorBox, Shade} from './components/PlayerParts';
 import {Icon, IconName} from './components/Icon';
@@ -31,15 +40,26 @@ import {usePhoneRemote} from './usePhoneRemote';
 const SKIP_BACK_S = 10;
 const SKIP_FORWARD_S = 30;
 const WIND_S = 10;
+/** The subtitles' size as a part of the screen's height: Media3's own, so they're as big as on the Android app. */
+const CUE_SIZE = 0.0533;
 const CONTROLS_MS = 5000;
+/** The poster in the controls' corner (2:3), in the Android app's sizes (CoverArt.kt), and the room made for it. */
+const ART_WIDTH = 56;
+const ART_MARGIN = 12;
+const ART_ROOM = ART_MARGIN + ART_WIDTH;
 
-type Menu = 'subtitles' | 'audio' | 'quality';
+type Menu = 'subtitles' | 'audio' | 'quality' | 'settings';
 
 /** The controls' rows, top to bottom: Up and Down move between them. */
 const ZONES = ['top', 'buttons', 'seek', 'gear'] as const;
 type Zone = (typeof ZONES)[number];
 
-const MENU_TITLES: Record<Menu, string> = {subtitles: 'Subtitles', audio: 'Audio', quality: 'Quality'};
+const MENU_TITLES: Record<Menu, string> = {
+  subtitles: 'Subtitles',
+  audio: 'Audio',
+  quality: 'Quality',
+  settings: 'Playback settings',
+};
 
 /** To the device log (loggingctl), where console lines from a release build arrive. */
 function log(line: string) {
@@ -121,6 +141,8 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
    */
   const [zone, setZone] = useState<Zone>('buttons');
   const [menu, setMenu] = useState<Menu | null>(null);
+  /** A delay being set, in its panel over the film (the controls out of the way). */
+  const [panel, setPanel] = useState<DelayKind | null>(null);
   const [lastKey, setLastKey] = useState(0);
 
   const show = (at: Zone) => {
@@ -137,8 +159,11 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
   }, [controls, menu, s.playing, lastKey]);
 
   const upNextShows = s.upNext != null;
-  const blocked = menu != null || upNextShows || s.error != null;
+  const blocked = menu != null || panel != null || upNextShows || s.error != null;
   const skipShows = s.segment != null && !upNextShows;
+  useEffect(() => {
+    if (upNextShows) setPanel(null); // a delay being set is done with
+  }, [upNextShows]);
 
   const keys = useRef<(type: string, action: number | undefined) => void>(() => {});
   keys.current = (type: string, action: number | undefined) => {
@@ -147,7 +172,7 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
     // OK with the controls hidden acts when it's let go: acting as it's pressed would bring up the controls in time
     // for its release to press the Play/Pause button that has the focus. Everything else acts as it's pressed.
     const released = action != null && action !== 0;
-    if (type === 'select' && !controls && !menu) {
+    if (type === 'select' && !controls && !menu && !panel) {
       if (action != null && !released) return;
     } else if (released) {
       return;
@@ -156,18 +181,19 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
     if (type === 'playpause' || type === 'play' || type === 'pause') {
       if (!upNextShows && !s.error) {
         controller.togglePlay();
-        show('buttons');
+        if (!panel) show('buttons');
       }
       return;
     }
+    // These two do as the buttons on the screen: 10 seconds back, 30 on.
     if (type === 'rewind' || type === 'skip_backward') {
-      controller.seekBy(-WIND_S);
-      show('seek');
+      controller.seekBy(-SKIP_BACK_S);
+      if (!panel) show('seek');
       return;
     }
     if (type === 'forward' || type === 'skip_forward') {
-      controller.seekBy(WIND_S);
-      show('seek');
+      controller.seekBy(SKIP_FORWARD_S);
+      if (!panel) show('seek');
       return;
     }
     if (blocked) return;
@@ -206,7 +232,7 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
 
   useBack(
     () => {
-      if (menu) return false; // the menu's own handler
+      if (menu || panel) return false; // the menu's own handler, or the panel's
       if (controls && !s.error && !upNextShows && s.info) {
         setControls(false);
         return true;
@@ -226,12 +252,27 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
     BACK_SCREEN,
   );
 
-  const choices = (m: Menu): MenuChoice[] =>
-    m === 'subtitles'
-      ? controller.subtitleChoices()
-      : m === 'audio'
-      ? controller.audioChoices()
-      : controller.qualityChoices();
+  const adjust = (kind: DelayKind) => {
+    setPanel(kind);
+    setControls(false); // the film alone, to judge it by
+  };
+  const settings = (): MenuChoice[] => [
+    {key: 'sound', label: 'Sound delay', detail: delayLabel(s.soundDelayMs), pick: () => adjust('sound')},
+    ...(s.subtitleDelayMs != null
+      ? [{key: 'subs', label: 'Subtitle delay', detail: delayLabel(s.subtitleDelayMs), pick: () => adjust('subtitles')}]
+      : []),
+    {
+      key: 'remaining',
+      label: 'Show time remaining',
+      checked: s.timeRemaining,
+      pick: () => controller.setTimeRemaining(!s.timeRemaining),
+    },
+  ];
+  const choices = (m: Menu): MenuChoice[] => {
+    if (m === 'subtitles') return controller.subtitleChoices();
+    if (m === 'audio') return controller.audioChoices();
+    return m === 'quality' ? controller.qualityChoices() : settings();
+  };
   const menuChoices = menu ? choices(menu) : [];
 
   // They stay under a menu, so the focus comes back to the button that opened it.
@@ -251,6 +292,7 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
           onBack={() => controller.seekBy(-SKIP_BACK_S)}
           onForward={() => controller.seekBy(SKIP_FORWARD_S)}
           onChapter={forward => controller.skipChapter(forward)}
+          onEpisode={forward => (forward ? controller.playNext() : controller.playPrevious())}
           onMenu={setMenu}
           menuOpen={menu != null}
           onLeave={() => nav.back()}
@@ -285,12 +327,21 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
       {menu ? (
         <ChoiceMenu
           title={MENU_TITLES[menu]}
+          fromTop={menu === 'settings'}
           choices={menuChoices.length > 0 ? menuChoices : [{key: '__none', label: 'Nothing to choose from'}]}
           onPick={key => {
             setMenu(null);
             menuChoices.find(c => c.key === key)?.pick();
           }}
           onClose={() => setMenu(null)}
+        />
+      ) : null}
+      {panel && !upNextShows && !s.error ? (
+        <DelayPanel
+          kind={panel}
+          ms={panel === 'sound' ? s.soundDelayMs : s.subtitleDelayMs ?? 0}
+          onChange={ms => (panel === 'sound' ? controller.setSoundDelay(ms) : controller.setSubtitleDelay(ms))}
+          onDone={() => setPanel(null)}
         />
       ) : null}
     </View>
@@ -365,6 +416,7 @@ function Controls({
   onBack,
   onForward,
   onChapter,
+  onEpisode,
   onMenu,
   menuOpen,
   onLeave,
@@ -376,6 +428,7 @@ function Controls({
   onBack: () => void;
   onForward: () => void;
   onChapter: (forward: boolean) => void;
+  onEpisode: (forward: boolean) => void;
   onMenu: (m: Menu) => void;
   /** A menu over them: as it goes, the focus is put back on the button that opened it (Vega drops it). */
   menuOpen: boolean;
@@ -430,17 +483,14 @@ function Controls({
     {key: 'audio', icon: 'musicNote', label: 'Audio', onPress: () => onMenu('audio')},
     {key: 'quality', icon: 'highQuality', label: 'Quality', onPress: () => onMenu('quality')},
   ];
-  // ⏮ and ⏭ for a film with chapters (they go between them), as on Android.
+  // ⏮ and ⏭ at the ends for the episodes beside this one; inside them, the web's chapter buttons for a film with
+  // chapters. As on Android.
   const middle: ButtonSpec[] = [
+    ...(s.info?.prev
+      ? [{key: 'episodePrev', icon: 'skipPrevious', label: 'Previous episode', onPress: () => onEpisode(false)} as const]
+      : []),
     ...(chapters
-      ? [
-          {
-            key: 'chapterPrev',
-            icon: 'skipPrevious',
-            label: 'Previous chapter',
-            onPress: () => onChapter(false),
-          } as const,
-        ]
+      ? [{key: 'chapterPrev', icon: 'chapterPrev', label: 'Previous chapter', onPress: () => onChapter(false)} as const]
       : []),
     {key: 'back', icon: 'rewindRing', label: `Back ${SKIP_BACK_S} seconds`, onPress: onBack, amount: SKIP_BACK_S},
     {
@@ -457,10 +507,18 @@ function Controls({
       amount: SKIP_FORWARD_S,
     },
     ...(chapters
-      ? [{key: 'chapterNext', icon: 'skipNextBar', label: 'Next chapter', onPress: () => onChapter(true)} as const]
+      ? [{key: 'chapterNext', icon: 'chapterNext', label: 'Next chapter', onPress: () => onChapter(true)} as const]
+      : []),
+    ...(s.info?.next
+      ? [{key: 'episodeNext', icon: 'skipNextBar', label: 'Next episode', onPress: () => onEpisode(true)} as const]
       : []),
   ];
   const d = s.duration ?? 0;
+  // "Intro", "Credits" or the chapter's name after the times, as the web's seek bar says.
+  const poster = item?.images?.poster;
+  const [noArt, setNoArt] = useState<string | null>(null);
+  const art = !!poster && noArt !== poster;
+  const place = placeNameAt(usableMarkers(s.info?.markers, d), usableChapters(s.info?.chapters), s.position);
 
   return (
     <>
@@ -489,27 +547,35 @@ function Controls({
       </View>
       <View style={styles.middle} pointerEvents="box-none">
         <FocusGroup style={styles.middleRow} hold={{left: true, right: true, up: true, down: true}}>
+          {/* With an episode on one side only, the other's place is kept, so Play stays in the middle. */}
+          {s.info?.next && !s.info.prev ? <View style={styles.middleButton} /> : null}
           {middle.map(b => (
             <MiddleButton key={b.key} spec={b} {...own('buttons', b.key)} />
           ))}
+          {s.info?.prev && !s.info.next ? <View style={styles.middleButton} /> : null}
         </FocusGroup>
       </View>
-      <FocusGroup style={styles.seekArea} hold={{left: true, right: true, up: true, down: true}}>
+      <FocusGroup style={[styles.seekArea, art ? styles.seekBesideArt : null]} hold={{left: true, right: true, up: true, down: true}}>
         <SeekBar s={s} {...own('seek', 'seek')} />
       </FocusGroup>
-      <View style={styles.bottomBar}>
-        <Text style={styles.times}>
-          <Text style={styles.timeNow}>{playerTime(s.position)}</Text>
+      <View style={[styles.bottomBar, art ? styles.barBesideArt : null]}>
+        <Text style={styles.times} numberOfLines={1}>
+          <Text style={styles.timeNow}>
+            {s.timeRemaining && d > 0 ? `-${playerTime(d - s.position)}` : playerTime(s.position)}
+          </Text>
           <Text style={styles.timeDim}>{'  ·  '}</Text>
           <Text style={styles.timeDim}>{d > 0 ? playerTime(d) : '--:--'}</Text>
+          {place ? <Text style={styles.timeDim}>{`  ·  ${place}`}</Text> : null}
         </Text>
         <FocusGroup hold={{left: true, right: true, up: true, down: true}}>
           <GearButton
-            spec={{key: 'gear', icon: 'gear', label: 'Settings: audio', onPress: () => onMenu('audio')}}
+            spec={{key: 'gear', icon: 'gear', label: 'Playback settings', onPress: () => onMenu('settings')}}
             {...own('gear', 'gear')}
           />
         </FocusGroup>
       </View>
+      {/* The poster (an episode's is its series' or show's) in the bar's left corner, as on the web and Android. */}
+      {art ? <RemoteImage path={poster} width={ART_WIDTH} style={styles.art} onError={() => setNoArt(poster)} /> : null}
     </>
   );
 }
@@ -608,6 +674,8 @@ function SeekBar({s, focusable, preferred, nodeRef, onFocus}: {s: PlayerState} &
   const d = s.duration ?? 0;
   const fraction = d > 0 ? Math.min(1, Math.max(0, s.position / d)) : 0;
   const chapters = usableChapters(s.info?.chapters);
+  // The intro and end credits as lighter bands, as on the web; the played part covers them.
+  const bands = markerSpans(usableMarkers(s.info?.markers, d), d);
   const pct = (t: number) => `${Math.min(100, Math.max(0, (t / d) * 100))}%` as const;
   return (
     <Pressable
@@ -619,6 +687,9 @@ function SeekBar({s, focusable, preferred, nodeRef, onFocus}: {s: PlayerState} &
       {...handlers}
       style={styles.seekHit}>
       <View style={styles.track}>
+        {bands.map(b => (
+          <View key={b.from} style={[styles.band, {left: `${b.from * 100}%`, width: `${(b.to - b.from) * 100}%`}]} />
+        ))}
         <View style={[styles.fill, {width: `${fraction * 100}%`}]} />
         {d > 0 ? chapters.slice(1).map(c => <View key={c.start} style={[styles.tick, {left: pct(c.start)}]} />) : null}
       </View>
@@ -651,12 +722,26 @@ function UpNext({
   onPlay: () => void;
   onCancel: () => void;
 }) {
+  const [noPicture, setNoPicture] = useState(false);
+  const picture = next.images?.thumb;
   return (
     <View style={styles.upNext}>
-      <Text style={styles.upNextLabel}>Up next</Text>
-      <Text style={styles.upNextTitle} numberOfLines={2}>
-        {[episodeLabel(next), next.title].filter(Boolean).join(' · ')}
-      </Text>
+      <View style={styles.upNextRow}>
+        {picture && !noPicture ? (
+          <RemoteImage
+            path={picture}
+            width={UP_NEXT_PICTURE}
+            style={styles.upNextPicture}
+            onError={() => setNoPicture(true)}
+          />
+        ) : null}
+        <View style={styles.upNextWords}>
+          <Text style={styles.upNextLabel}>Up next</Text>
+          <Text style={styles.upNextTitle} numberOfLines={2}>
+            {[episodeLabel(next), next.title].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+      </View>
       <FocusGroup style={styles.upNextButtons} hold={{left: true, right: true, up: true, down: true}}>
         <CardButton label={`Play now (${seconds})`} icon="play" onPress={onPlay} preferred filled />
         <CardButton label={fromCredits ? 'Watch credits' : 'Cancel'} onPress={onCancel} />
@@ -664,6 +749,9 @@ function UpNext({
     </View>
   );
 }
+
+const UP_NEXT_PICTURE = 112;
+const CUE_FONT = Math.round(Dimensions.get('window').height * CUE_SIZE);
 
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: '#000'},
@@ -710,9 +798,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   seekArea: {position: 'absolute', left: 8, right: 8, bottom: 64},
+  seekBesideArt: {left: 8 + ART_ROOM},
+  barBesideArt: {paddingLeft: 14 + ART_ROOM},
+  art: {position: 'absolute', left: ART_MARGIN, bottom: ART_MARGIN, width: ART_WIDTH, height: ART_WIDTH * 1.5, borderRadius: 4},
   seekHit: {height: 24, justifyContent: 'center'},
   track: {height: 4, backgroundColor: 'rgba(255,255,255,0.2)'},
-  fill: {position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#fff'},
+  // The played part and the thumb in the app's orange, as the web player's seek bar.
+  fill: {position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: Palette.accent},
+  band: {position: 'absolute', top: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.28)'},
   tick: {position: 'absolute', top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: 'rgba(0,0,0,0.7)'},
   thumb: {
     position: 'absolute',
@@ -721,7 +814,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     marginLeft: -6,
     top: 6,
-    backgroundColor: '#fff',
+    backgroundColor: Palette.accent,
   },
   thumbFocused: {width: 16, height: 16, borderRadius: 8, marginLeft: -8, top: 4},
   bottomBar: {
@@ -737,7 +830,7 @@ const styles = StyleSheet.create({
     paddingRight: 2,
     backgroundColor: 'rgba(0,0,0,0.69)',
   },
-  times: {fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums']},
+  times: {flexShrink: 1, fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums']},
   timeNow: {color: '#fff'},
   timeDim: {color: 'rgba(255,255,255,0.7)'},
   gearButton: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
@@ -748,8 +841,8 @@ const styles = StyleSheet.create({
   cuesTop: {top: 30},
   cueLine: {
     color: '#fff',
-    fontSize: 24,
-    lineHeight: 31,
+    fontSize: CUE_FONT,
+    lineHeight: Math.round(CUE_FONT * 1.28),
     textAlign: 'center',
     backgroundColor: 'rgba(0,0,0,0.6)',
     paddingHorizontal: 8,
@@ -779,6 +872,9 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: 'rgba(25,28,32,0.96)',
   },
+  upNextRow: {flexDirection: 'row', alignItems: 'center'},
+  upNextPicture: {width: UP_NEXT_PICTURE, height: (UP_NEXT_PICTURE * 9) / 16, borderRadius: 6, marginRight: 12},
+  upNextWords: {flex: 1},
   upNextLabel: {color: Palette.accent, fontSize: Type.small, fontWeight: '700'},
   upNextTitle: {color: Palette.text, fontSize: Type.body, fontWeight: '600', marginTop: 4},
   upNextButtons: {flexDirection: 'row', marginTop: 12},

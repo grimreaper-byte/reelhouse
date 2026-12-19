@@ -496,6 +496,10 @@ export interface PlaybackRequest {
   quality: string;
   audioIndex?: number | null;
   burnSubtitle?: number | null;
+  /** How much later the sound comes (ms): the server converts for it, as Vega's player can't move its sound. */
+  audioOffsetMs?: number;
+  /** How much later burned-in subtitles come (ms); the app draws the others itself. */
+  subtitleOffsetMs?: number;
   forceTranscode?: boolean;
   /** The conversion this one replaces; the server stops it. */
   previousSession?: string | null;
@@ -564,6 +568,10 @@ export interface PlaybackInfo {
   timelineStart?: number;
   next?: Item | null;
   prev?: Item | null;
+  /** The delays the server applied, and how far each can go either way (ms). */
+  audioOffsetMs?: number;
+  subtitleOffsetMs?: number;
+  offsetLimits?: {audioMs?: number; subtitleMs?: number};
 }
 
 export interface Quality {

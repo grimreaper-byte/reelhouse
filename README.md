@@ -462,9 +462,13 @@ plays, and when their end credits start, the **Up next** card with its 10-second
 (**Watch credits** puts it away and lets them play). The countdown waits while you drag the seek bar, and if the
 episode ends while it counts, the next one still follows. After a show's last episode there's a **Skip credits**
 button instead, which ends it. Watching up to the end credits counts as having watched the episode. It's the same in
-the web app (where `S` presses the button and the seek bar shows the intro and credits as lighter bands), the Android
-app (on a TV, OK presses it while it shows) and Kodi, and the phone remote shows the button of the device it controls.
-Films have none.
+the web app (where `S` presses the button), the Android app (on a TV, OK presses it while it shows), the Vega OS app
+and Kodi, and the phone remote shows the button of the device it controls. Films have none.
+
+The seek bar shows an episode's intro and end credits as lighter bands, and the time says **Intro** or **Credits**
+while the position is in one: in the web app (on the seek bar's tooltip), and since app 0.23.0 and Vega app 0.3.0 in
+the Android and Vega OS apps (beside the times, while playing or moving along the bar). They show whatever **Settings
+→ Intros & credits** says the players do.
 
 **How they're found:** a show's episodes share their intro and credits music, so Reelhouse listens to the start (the
 first quarter, at most 10 minutes) and the end (the last few minutes) of each episode once, with ffmpeg's Chromaprint,
@@ -506,18 +510,28 @@ Reelhouse remembers the offset for that title and track. Subtitle timing changes
 server convert the video while it's set, so the stream restarts once you stop adjusting; Reset returns to Direct
 Play.
 
-The control bar shows what's playing and the time on the left, the playback buttons in the middle (previous episode,
-previous chapter, back 10 s, play/pause, forward 30 s, next chapter, next episode, stop) and the other tools on the
-right. On phones it becomes two rows. The ■ stop button goes back to the title's page; your position is saved, so
-**Resume** carries on from there. Going back (⌄, `Esc`) keeps it playing in a bar at the bottom of the page instead
-(see below).
+The Android and Vega OS apps have both since app 0.23.0 and Vega app 0.3.0, under the player's **⚙ → Sound delay** and
+**Subtitle delay**: a small panel over the film, so you can watch while you set it (10 and 50 ms steps for the sound,
+50 ms and 1 s for the subtitles). They're remembered for that title and track too, as is the sound track you picked,
+on each device. The Android app moves the sound itself by up to a second, so the file still plays as it is; on Vega,
+and beyond a second, the server converts it as for the web player.
+
+The control bar shows the poster (an episode's is its series' or show's, since 0.33.0), what's playing and the time on
+the left, the playback buttons in the middle (previous episode, previous chapter, back 10 s, play/pause, forward 30 s,
+next chapter, next episode, stop) and the other tools on the right. On phones it becomes two rows. The ■ stop button
+goes back to the title's page; your position is saved, so **Resume** carries on from there. Going back (⌄, `Esc`)
+keeps it playing in a bar at the bottom of the page instead (see below). The Android and Vega OS players have the
+poster in the same corner since app 0.23.0 and Vega app 0.3.0.
 
 Films with chapters in the file (common in MKVs) show their chapters as marks on the seek bar, and two chapter buttons
 (since 0.10.0): « goes back to the start of the chapter playing, or to the one before if it began under 3 seconds
 ago, and » goes to the next. Each jump names the chapter for a moment ("Chapter 3 of 12 · The Heist"; the name only
 when the file gives one), and pointing at the seek bar shows the chapter there. A keyboard's or headset's
-next/previous keys go between chapters too, unless there's a next or previous episode. In the Android app (since
-0.5.0) the player's ⏮ and ⏭ do the same for films with chapters. Kodi's own player shows a file's chapters itself.
+next/previous keys go between chapters too, unless there's a next or previous episode. The Android app (since 0.5.0)
+and the Vega OS app have the same two chapter buttons; since app 0.23.0 and Vega app 0.3.0 both have the chapters'
+marks on the seek bar, the chapter's name beside the times, and buttons for the previous and next episode too. Their
+**⚙ → Show time remaining** counts down what's left, as a click on the time does in the web player. Kodi's own player
+shows a file's chapters itself.
 Volume is a vertical slider above the speaker button: hover it with a mouse (click to mute), or tap it on a touch
 screen. iPhones and iPads only allow volume from the side buttons, so there the speaker button just mutes.
 
@@ -643,12 +657,13 @@ first: **Configuration → Channel / EPG → EPG Grabber**, *Re-run Internal EPG
 Broadcast TV is interlaced and its sound often MP2 or AC3, so Reelhouse converts every channel (with your GPU if you
 have one). Each channel being watched holds one of Tvheadend's tuners until its player closes, and counts towards the
 account's devices playing at once. On a channel change the channel being left plays on until the next one has started
-(since 0.23.0), so one that can't play leaves it playing; with no tuner to spare, the one left goes first. To watch recordings, add Tvheadend's recordings folder as a library (**Settings →
-Libraries**); its `.ts` files play like any other. A "New_ " or "New: " in front of a show's folder or file names (how
-Tvheadend writes the UK guide's "New: " for a new episode) is left off there too (since 0.18.1), so new episodes and
-repeats are one show with its TMDB poster, with a folder per show or the recordings all in one folder; a library
-scanned before puts them together on its next scan, keeping what was watched. In Docker, Reelhouse only needs to reach
-Tvheadend's web port (9981).
+(since 0.23.0), so one that can't play leaves it playing; with no tuner to spare, the one left lends its tuner to the
+next, and carries on if that one can't play (since 0.33.0). To watch recordings, add Tvheadend's recordings folder as
+a library (**Settings → Libraries**); its `.ts` files play like any other. A "New_ " or "New: " in front of a show's
+folder or file names (how Tvheadend writes the UK guide's "New: " for a new episode) is left off there too (since
+0.18.1), so new episodes and repeats are one show with its TMDB poster, with a folder per show or the recordings all
+in one folder; a library scanned before puts them together on its next scan, keeping what was watched. In Docker,
+Reelhouse only needs to reach Tvheadend's web port (9981).
 
 ## Requests
 

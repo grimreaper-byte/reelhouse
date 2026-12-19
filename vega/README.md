@@ -31,13 +31,24 @@ In the Appstore since December 2026, with 0.2.0. What it does:
   the app, starting as the server's **Settings → Languages** says), quality, chapters, Skip intro and Up next. The
   remote's Left and Right skip 10 seconds, OK pauses, Up or Down brings up the controls, and Back hides them, then
   goes back to the page the film was started from. The controls are laid out as the Android app's on a Fire TV (13
-  December): ←, the title and the Subtitles, Audio and Quality buttons at the top; previous chapter, back 10 s,
-  play/pause, forward 30 s and next chapter in the middle of the screen; the seek bar, the times and ⚙ (Audio) at the
-  bottom. Up and Down move between those rows, Left and Right along them. Leaving the app releases the player, and
-  coming back plays on from the same place (Up next's countdown waits meanwhile). Paused for a minute with nothing
-  pressed, the player is released too and the film's picture shows instead, so the TV's screensaver can come (Vega
-  keeps it away while an app has a player, even a paused one); Play, or Resume on the phone, carries on from the same
-  second. Paused as the screensaver comes, it stays paused when Back brings the app back.
+  December): ←, the title and the Subtitles, Audio and Quality buttons at the top; previous episode (since 0.3.0),
+  previous chapter, back 10 s, play/pause, forward 30 s, next chapter and next episode in the middle of the screen;
+  the seek bar, the times and ⚙ at the bottom. The seek bar has a film's chapters as marks and, since 0.3.0, an
+  episode's intro and end credits as lighter bands, as in the web app; the times then say **Intro** or **Credits**
+  while the position is in one, or the chapter's name. Up and Down move between those rows, Left and Right along them.
+  Leaving the app releases the player, and coming back plays on from the same place (Up next's countdown waits
+  meanwhile). Paused for a minute with nothing pressed, the player is released too and the film's picture shows
+  instead, so the TV's screensaver can come (Vega keeps it away while an app has a player, even a paused one); Play,
+  or Resume on the phone, carries on from the same second. Paused as the screensaver comes, it stays paused when Back
+  brings the app back.
+- The poster of what's playing (an episode's is its series' or show's) stands in the left corner of the player's
+  controls, as in the web and Android apps (since 0.3.0).
+- ⚙ in the player (since 0.3.0): **Sound delay** and **Subtitle delay**, set in a panel over the film and kept for
+  that film and track (the sound track picked is kept too, for the last 300 films), and **Show time remaining**. The
+  app moves the subtitles it draws itself; for the sound, and burned-in subtitles, Reelhouse converts the film while a
+  delay is set, as for the web player, starting it again once the pressing stops.
+- **Play version…** on the page of a film with more than one copy (SD and HD, say): plays or resumes any of them
+  (since 0.3.0; Play plays the best).
 - Live TV and Radio (when the server's Live TV is on), from the sidebar: a guide grid by channel and time, with a day
   picker and the focused programme's details underneath; OK on a programme opens it, to watch or listen, record it,
   record or cancel the series. In the player, Up and Down (or the remote's channel buttons) change channel, OK or Left
@@ -129,8 +140,8 @@ screen draws it), made by `python scripts/make-splash.py`.
 | Sign-in | `src/pairing` (`pairer.ts`: pairing codes, passwords, TV codes and whole pairing links; `tvSignIn.ts`: Sign in with your phone's steps; `discovery.ts`: finding Reelhouse on the network through the Go library's `RhDiscover`; `qrPairing.ts`: Pair with your phone (away from home), with `handoff.ts` (the Go library's listener, `RhHandoff*`) and `pairingLink.ts` (reading `reelhouse://pair?d=…`)), `src/store/profileStore.ts`, `src/ui/SignInScreen.tsx`, `src/ui/components/QrCode.tsx` |
 | Focus and Back | `src/focus` (each screen remembers its focused item; `FocusGroup` holds the focus at a row's ends; `useBack` levels) |
 | Screens | `src/nav` (a stack of screens, all kept mounted), `src/ui` (text boxes: `components/TypeBox.tsx` and `typing.ts`); `src/ready.ts` tells Vega when the app can be used |
-| The player | `src/player`: `PlayerController.ts` (playback, recovery, Up next, Skip intro, menus), `logic.ts` (pure rules ported from the Android app's `PlayerLogic.kt`), `caps.ts` (what the TV plays, in the server's terms), `vtt.ts`; the screen is `src/ui/PlayerScreen.tsx` |
-| Live TV and Radio | `src/livetv`: `guide.ts` and `live.ts` (pure rules from the Android app's `ui/livetv`), `GuideModel.ts` (the guide's data, days and recording), `LivePlayerController.ts` (the live stream, channel changes, the 10 s reports, how far behind live); the screens are `src/ui/GuideScreen.tsx` and `src/ui/LivePlayerScreen.tsx` |
+| The player | `src/player`: `PlayerController.ts` (playback, recovery, Up next, Skip intro, menus, delays), `logic.ts` (pure rules ported from the Android app's `PlayerLogic.kt`), `caps.ts` (what the TV plays, in the server's terms), `vtt.ts`; the screen is `src/ui/PlayerScreen.tsx`, with `components/DelayPanel.tsx`; what was chosen for each film is in `src/store/playerPrefs.ts` |
+| Live TV and Radio | `src/livetv`: `guide.ts` and `live.ts` (pure rules from the Android app's `ui/livetv`), `GuideModel.ts` (the guide's data, days and recording), `LivePlayerController.ts` (the live stream, channel changes: one press starts at once, of a quick run only the first and the last; the 10 s reports, how far behind live); the screens are `src/ui/GuideScreen.tsx` and `src/ui/LivePlayerScreen.tsx` |
 | Requests and Coming soon | `src/ui/requestsModel.ts` (pure rules: what the button says, the grid's lines, where the focus goes when a card has gone), `src/ui/RequestsScreen.tsx`, `src/ui/FilmScreen.tsx` (a title that isn't on the server; it shares `ItemScreen.tsx`'s header and sections), `src/ui/homeRows.ts` (Home's cards, what they open, and the focus when its rows change) |
 | Live updates | `src/events`: `serverEvents.ts` (reads the server's event stream), `liveUpdates.ts` (keeps `/api/events` open while the app is on screen and connected, and opens it again after a drop or a minute of silence), `xhrStream.ts` (the streamed request) |
 | The phone remote | `src/remote`: `remote.ts` (the commands, the volume, and the receiver that answers each command and tells Reelhouse what the phone may change), `dispatch.ts` (what a command does: open a player, stop, or go to the player on screen); the players' `remoteCommand` and `remoteControls`; `src/store/remotePrefs.ts` (the Settings switches) |
@@ -168,6 +179,8 @@ Vega facts learned along the way (the emulator and a real stick, Vega SDK 2.0):
 - The player can't jump in any MKV it plays as it is (`Seek failed … 50004` in the log; MP4 and MPEG-TS are fine): it
   says nothing the app hears and plays on from where it was. So from a point an MKV or WebM is asked for as a stream
   (`NO_JUMPS` in `PlayerController.ts`), and for any other file the app checks that a jump got there.
+- Its `buffered` never has any ranges in URL mode (checked on the emulator for a stream and a file played as it is, and
+  on the stick for a stream), so the seek bar has no buffered part, unlike the web and Android players'.
 - After a jump it says `seeked` at once, and `currentTime` then goes back to the old place until the stream has come
   (`JumpWatch` in `logic.ts` keeps the place asked for meanwhile). In the server's streams `currentTime` runs 0.7 s
   ahead of the picture and sound (`STREAM_LEAD_S`).

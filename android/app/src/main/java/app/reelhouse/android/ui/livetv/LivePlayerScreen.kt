@@ -92,6 +92,9 @@ import app.reelhouse.android.ui.components.OutlinedButton
 import app.reelhouse.android.ui.player.ImmersiveLandscape
 import app.reelhouse.android.ui.player.PipBounds
 import app.reelhouse.android.ui.player.PipButton
+import app.reelhouse.android.ui.player.MediaKeyActions
+import app.reelhouse.android.ui.player.MediaKeysFor
+import app.reelhouse.android.ui.player.REMOTE_CONTROLS_MS
 import app.reelhouse.android.ui.player.pipSource
 import app.reelhouse.android.ui.player.rememberInPip
 import app.reelhouse.android.ui.player.rememberPip
@@ -148,6 +151,9 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
         }
     }?.takeIf { !ui.radio }
 
+    // A headset's buttons, and "pause" said to a voice assistant, for a channel or a station.
+    MediaKeysFor(vm.player, MediaKeyActions(next = { vm.zap(1) }, previous = { vm.zap(-1) }))
+
     if (!ui.radio) ImmersiveLandscape()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onForeground() }
@@ -163,7 +169,7 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
     // The controls get out of the picture's way while it plays.
     LaunchedEffect(controls, ui.playing, ui.radio, picking, keys) {
         if (controls && ui.playing && !ui.radio && !picking) {
-            delay(HIDE_CONTROLS_MS)
+            delay(if (remote) REMOTE_CONTROLS_MS.toLong() else HIDE_CONTROLS_MS)
             controls = false
             atButtons = false
         }

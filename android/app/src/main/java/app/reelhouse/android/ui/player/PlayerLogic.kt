@@ -7,6 +7,7 @@ import androidx.media3.common.TrackSelectionParameters
 import app.reelhouse.android.data.model.Item
 import app.reelhouse.android.data.model.MarkerDefaults
 import app.reelhouse.android.data.playback.AudioTrack
+import app.reelhouse.android.data.playback.AvSync
 import app.reelhouse.android.data.playback.Chapter
 import app.reelhouse.android.data.playback.Marker
 import app.reelhouse.android.data.playback.PlaybackInfo
@@ -120,6 +121,14 @@ fun resumePoint(item: Item): Double {
     return if (pos > 0 && pos < duration - 30) pos else 0.0
 }
 
+/** The episode of [others] (one show's) nearest after [item] ([step] 1) or before it (-1), or null: none there. */
+fun episodeBeside(item: Item, others: List<Item>, step: Int): Item? {
+    if (item.type != "episode") return null
+    val key = { i: Item -> (i.seasonNumber ?: 0) * 10_000 + (i.episodeNumber ?: 0) }
+    val episodes = others.filter { it.type == "episode" }
+    return if (step > 0) episodes.filter { key(it) > key(item) }.minByOrNull(key) else episodes.filter { key(it) < key(item) }.maxByOrNull(key)
+}
+
 /** The player's back and forward buttons (the web player's, the Vega app's and the phone remote's). */
 const val SKIP_BACK_MS = 10_000L
 const val SKIP_FORWARD_MS = 30_000L
@@ -205,6 +214,85 @@ fun segmentLabel(type: String, hasNext: Boolean): String = when {
     type == "intro" -> "Skip intro"
     hasNext -> "Play next episode"
     else -> "Skip credits"
+}
+
+// ---------- The seek bar's marks (as the web player's: renderMarkers, renderChapters and its seek bar's tooltip) ----------
+
+/** A stretch of the seek bar, as shares of its length (0 at the start, 1 at the end). */
+data class BarSpan(val from: Float, val to: Float)
+
+private fun barDuration(durationS: Double?): Double? = durationS?.takeIf { it.isFinite() && it > 0 }
+
+/** The intro and end credits ([usableMarkers]) as stretches of the seek bar: none without a duration. */
+fun markerSpans(markers: List<Segment>, durationS: Double?): List<BarSpan> {
+    val d = barDuration(durationS) ?: return emptyList()
+    return markers.mapNotNull { m ->
+        val from = (m.start / d).coerceIn(0.0, 1.0).toFloat()
+        val to = (m.end / d).coerceIn(0.0, 1.0).toFloat()
+        if (to > from) BarSpan(from, to) else null
+    }
+}
+
+/** Where the chapter marks go, as shares of the seek bar: at each chapter's start but the first's ([usableChapters]). */
+fun chapterTicks(chapters: List<Chapter>, durationS: Double?): List<Float> {
+    val d = barDuration(durationS) ?: return emptyList()
+    return chapters.drop(1).map { it.start / d }.filter { it > 0 && it < 1 }.map { it.toFloat() }
+}
+
+/** "Intro" or "Credits" while [positionS] is in one of them (said beside the time), else null. */
+fun markerNameAt(markers: List<Segment>, positionS: Double): String? =
+    markers.firstOrNull { positionS >= it.start && positionS < it.end }?.let { if (it.type == "intro") "Intro" else "Credits" }
+
+/**
+ * What's said beside the time: "Intro" or "Credits" while in one, else the name of the chapter playing when it has one
+ * of its own ([chapterTitle]), as the web player's seek bar says.
+ */
+fun placeNameAt(markers: List<Segment>, chapters: List<Chapter>, positionS: Double): String? =
+    markerNameAt(markers, positionS) ?: chapters.getOrNull(chapterIndex(chapters, positionS))?.let(::chapterTitle)
+
+/** What's left of the film as the time shows it ("-12:30"), or null when its length isn't known. */
+fun timeRemaining(positionMs: Long, durationMs: Long?): Long? =
+    durationMs?.takeIf { it > 0 }?.let { (it - positionMs).coerceAtLeast(0) }
+
+// ---------- delays (the web player's sync offsets: positive = later, negative = earlier) ----------
+
+/** A film's sound delay in two parts: what the player's clock does, and what the server converts for (ms). */
+data class SoundDelay(val clockMs: Int, val serverMs: Int)
+
+/**
+ * Up to a second either way is the player's clock's, at once and with nothing converted ([AvSync]). More than that would
+ * leave the picture standing still or running through at every start, so the server does it, as for the web player;
+ * without the server ([canConvert] false: a download played offline) it stops at a second.
+ */
+fun splitSoundDelay(ms: Int, canConvert: Boolean): SoundDelay =
+    if (ms in -AvSync.MAX_MS..AvSync.MAX_MS || !canConvert) SoundDelay(AvSync.clamp(ms), 0) else SoundDelay(0, ms)
+
+/** "0 ms", "+350 ms", "−1.5 s" (seconds from a second up, as minutes of milliseconds read badly). */
+fun delayLabel(ms: Int): String {
+    if (ms == 0) return "0 ms"
+    val sign = if (ms > 0) "+" else "−"
+    val n = kotlin.math.abs(ms)
+    if (n < 1000) return "$sign$n ms"
+    val hundredths = n % 1000 / 10
+    val rest = if (hundredths == 0) "" else ".%02d".format(Locale.ROOT, hundredths).trimEnd('0')
+    return "$sign${n / 1000}$rest s"
+}
+
+/** "+350 ms · sound later" ([what]: sound or subtitles). */
+fun delayText(ms: Int, what: String): String = if (ms == 0) "0 ms" else "${delayLabel(ms)} · $what ${if (ms > 0) "later" else "earlier"}"
+
+/** The line Media3's time bar draws, in its own pixels. */
+data class BarLine(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/**
+ * Where Media3's [androidx.media3.ui.DefaultTimeBar] draws its line, worked out as its onLayout does (Media3 1.11.1)
+ * for a time bar made without attributes, as the player's is: the line ([barHeight] high) in the middle of the view,
+ * its ends in from the padding by half the biggest scrubber ([scrubberPadding] = (that size + 1) / 2), so the
+ * scrubber fits at either end.
+ */
+fun timeBarLine(width: Int, height: Int, paddingLeft: Int, paddingRight: Int, barHeight: Int, scrubberPadding: Int): BarLine {
+    val top = (height - barHeight) / 2
+    return BarLine(paddingLeft + scrubberPadding, top, width - paddingRight - scrubberPadding, top + barHeight)
 }
 
 /** The qualities to offer: those the server lists for the file (the original and presets below it), else all. */
@@ -321,17 +409,33 @@ fun channelsLabel(n: Int?): String? = when (n) {
     else -> "$n ch"
 }
 
-fun audioLabel(a: AudioTrack): String =
-    listOfNotNull(languageName(a.language) ?: "Unknown language", a.title?.takeIf { it.isNotBlank() }, a.codec?.uppercase(), channelsLabel(a.channels))
-        .distinct().joinToString(" · ")
+/** "AC3", "E-AC3", "TrueHD": the server's codec names as they're usually written. */
+fun serverCodecName(codec: String?): String? = when (codec) {
+    null, "", "webvtt" -> null
+    "eac3" -> "E-AC3"
+    "truehd" -> "TrueHD"
+    "opus" -> "Opus"
+    "vorbis" -> "Vorbis"
+    "subrip" -> "SRT"
+    "hdmv_pgs_subtitle" -> "PGS"
+    "dvd_subtitle" -> "VobSub"
+    else -> if (codec.startsWith("pcm_")) "PCM" else codec.uppercase()
+}
 
+/** A track's language and title: the title alone when it already names the language ("English (SDH)"). */
+private fun trackNameParts(language: String?, title: String?): List<String> {
+    val lang = languageName(language) ?: "Unknown language"
+    val t = title?.trim().orEmpty()
+    return if (t.isEmpty()) listOf(lang) else if (t.startsWith(lang, ignoreCase = true)) listOf(t) else listOf(lang, t)
+}
+
+/** "English · Commentary · AC3 · 5.1", as the Vega app names them too. */
+fun audioLabel(a: AudioTrack): String =
+    (trackNameParts(a.language, a.title) + listOfNotNull(serverCodecName(a.codec), channelsLabel(a.channels))).distinct().joinToString(" · ")
+
+/** "English (SDH) · Forced · File", "Czech · Čeština" */
 fun subtitleLabel(s: SubtitleTrack): String =
-    listOfNotNull(
-        languageName(s.language) ?: "Unknown language",
-        s.title?.takeIf { it.isNotBlank() },
-        "Forced".takeIf { s.forced },
-        "File".takeIf { s.external },
-    ).distinct().joinToString(" · ")
+    (trackNameParts(s.language, s.title) + listOfNotNull("Forced".takeIf { s.forced }, "File".takeIf { s.external })).distinct().joinToString(" · ")
 
 /** One line for the top bar: how the item is being played, and why it's converted. */
 fun playbackSummary(info: PlaybackInfo, qualityLabel: String?): String =

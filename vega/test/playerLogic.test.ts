@@ -8,8 +8,12 @@ import {
   chooseSubtitle,
   codecName,
   DEFAULT_QUALITIES,
+  delayLabel,
+  delayText,
   errorAtTheEnd,
   JumpWatch,
+  markerNameAt,
+  markerSpans,
   MEDIA_ERR_ABORTED,
   MEDIA_ERR_DECODE,
   MEDIA_ERR_NETWORK,
@@ -17,6 +21,7 @@ import {
   nextChapter,
   offeredQualities,
   PictureWatch,
+  placeNameAt,
   plainLanguage,
   playbackSummary,
   preferredSubtitle,
@@ -25,6 +30,9 @@ import {
   sameLanguage,
   segmentAt,
   segmentLabel,
+  SOUND_STEPS,
+  stepLabel,
+  SUBTITLE_STEPS,
   subtitleLabel,
   undismiss,
   usableChapters,
@@ -204,6 +212,69 @@ describe('markers', () => {
     expect(segmentLabel('intro', true)).toBe('Skip intro');
     expect(segmentLabel('credits', true)).toBe('Play next episode');
     expect(segmentLabel('credits', false)).toBe('Skip credits');
+  });
+
+  test('the intro and credits as stretches of the seek bar, none without a duration', () => {
+    expect(markerSpans(markers, 1400)).toEqual([
+      {from: 60 / 1400, to: 120 / 1400},
+      {from: 1300 / 1400, to: 1},
+    ]);
+    // Measured against a longer stream all the same; beyond a shorter one, cut at its end or left out.
+    expect(markerSpans([{type: 'credits', start: 1500, end: 1800}], 2000)).toEqual([{from: 0.75, to: 0.9}]);
+    expect(
+      markerSpans(
+        [
+          {type: 'credits', start: 50, end: 120},
+          {type: 'credits', start: 150, end: 160},
+        ],
+        100,
+      ),
+    ).toEqual([{from: 0.5, to: 1}]);
+    expect(markerSpans(markers, null)).toEqual([]);
+    expect(markerSpans(markers, 0)).toEqual([]);
+    expect(markerSpans(markers, NaN)).toEqual([]);
+  });
+
+  test('the name by the time says Intro or Credits while it is in one', () => {
+    expect(markerNameAt(markers, 59.9)).toBeNull();
+    expect(markerNameAt(markers, 60)).toBe('Intro');
+    expect(markerNameAt(markers, 119.9)).toBe('Intro');
+    expect(markerNameAt(markers, 120)).toBeNull();
+    expect(markerNameAt(markers, 1399)).toBe('Credits');
+    expect(markerNameAt([], 60)).toBeNull();
+  });
+
+  test("else the chapter's own name, as the web's bar says it", () => {
+    const chapters: Chapter[] = [
+      {start: 0, end: 300, title: 'Opening'},
+      {start: 300, end: 900, title: 'Chapter 2'},
+      {start: 900, end: 1400, title: null},
+    ];
+    expect(placeNameAt(markers, chapters, 10)).toBe('Opening');
+    expect(placeNameAt(markers, chapters, 60)).toBe('Intro');
+    expect(placeNameAt(markers, chapters, 130)).toBe('Opening');
+    expect(placeNameAt(markers, chapters, 1000)).toBeNull();
+    expect(placeNameAt(markers, chapters, 1399)).toBe('Credits');
+    expect(placeNameAt(markers, [], 10)).toBeNull();
+  });
+});
+
+describe('delays', () => {
+  test('in words, as the Android app', () => {
+    expect(SOUND_STEPS.map(stepLabel)).toEqual(['−50', '−10', '+10', '+50']);
+    expect(SUBTITLE_STEPS.map(stepLabel)).toEqual(['−1 s', '−50', '+50', '+1 s']);
+    expect([0, 350, -50, 1000, -1500, 1050, 600_000].map(delayLabel)).toEqual([
+      '0 ms',
+      '+350 ms',
+      '−50 ms',
+      '+1 s',
+      '−1.5 s',
+      '+1.05 s',
+      '+600 s',
+    ]);
+    expect(delayText(0, 'sound')).toBe('0 ms');
+    expect(delayText(350, 'sound')).toBe('+350 ms · sound later');
+    expect(delayText(-1000, 'subtitles')).toBe('−1 s · subtitles earlier');
   });
 });
 

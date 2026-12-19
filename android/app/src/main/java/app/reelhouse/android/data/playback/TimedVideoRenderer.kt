@@ -10,6 +10,8 @@ import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 
@@ -32,14 +34,21 @@ class TimedVideoRenderer(builder: MediaCodecVideoRenderer.Builder, private val t
 
 /**
  * Media3's renderers with picture timing: the video renderer reports when frames reach the screen, and the audio
- * output's position (the player's clock) is moved by the measured delay plus [manualUs].
+ * output's position (the player's clock) is moved by the measured delay plus [manualUs]. The subtitles come later than
+ * that clock by [subtitleUs] ([DelayedTextRenderer]).
  */
 @OptIn(UnstableApi::class)
 class TimedRenderersFactory(
     context: Context,
     private val timing: PictureTiming,
     private val manualUs: () -> Long,
+    private val subtitleUs: () -> Long = { 0 },
 ) : DefaultRenderersFactory(context) {
+    override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+        for (i in out.indices) (out[i] as? TextRenderer)?.let { out[i] = DelayedTextRenderer(it, subtitleUs) }
+    }
+
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
         super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
             ?.let { SyncedAudioSink(it, timing) { timing.compensationUs + manualUs() } }

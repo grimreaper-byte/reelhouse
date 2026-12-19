@@ -79,8 +79,11 @@ import kotlinx.serialization.Serializable
 /** Live TV's guide, or Radio's. */
 @Serializable data class GuideKey(val radio: Boolean = false) : NavKey
 
-/** Watching a channel (or listening to a station) from the guide. */
-@Serializable data class LiveKey(val channel: String, val radio: Boolean = false) : NavKey
+/**
+ * Watching a channel (or listening to a station) from the guide. [request]: as for [PlayerKey] (the player open may have
+ * gone to another channel since).
+ */
+@Serializable data class LiveKey(val channel: String, val radio: Boolean = false, val request: String? = null) : NavKey
 
 /** A film ([show]: a show) that isn't on the server, by its TMDB id (from a cast member's page or Coming soon): to read about it and ask for it. */
 @Serializable data class FilmKey(val tmdbId: Long, val show: Boolean = false) : NavKey
@@ -176,7 +179,7 @@ private fun SignedIn() {
                         c.remoteReceiver.done(cmd, live(cmd))
                     } else {
                         if (top is PlayerKey || top is LiveKey) backStack.removeAt(backStack.lastIndex)
-                        backStack.add(LiveKey(cmd.channel, cmd.radio))
+                        backStack.add(LiveKey(cmd.channel, cmd.radio, request = cmd.id))
                         if (!cmd.zap) cmd.from?.let { Toast.makeText(context, "Playing from $it", Toast.LENGTH_SHORT).show() }
                         c.remoteReceiver.done(cmd)
                     }
@@ -241,7 +244,7 @@ private fun SignedIn() {
                 }
                 entry<RecordingSeriesKey> { key -> RecordingSeriesScreen(key.key, key.title, key.season, key.everyone, onBack = backFrom(key)) }
                 entry<PlayerKey> { key ->
-                    PlayerScreen(key.itemId, key.startAt, onBack = backFrom(key), onCast = { id, at ->
+                    PlayerScreen(key.itemId, key.startAt, onBack = backFrom(key), onTop = backStack.lastOrNull() == key, onCast = { id, at ->
                         // Handed over to another device: it carries on there from here.
                         leave(backStack, key)
                         c.remote.play(id, at)

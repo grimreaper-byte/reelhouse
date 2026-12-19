@@ -21,11 +21,13 @@ export interface Choice {
 export interface ChoiceMenuProps {
   title: string;
   choices: Choice[];
+  /** Starts at the first line rather than the chosen one (a list of settings, not of choices). */
+  fromTop?: boolean;
   onPick: (key: string) => void;
   onClose: () => void;
 }
 
-export function ChoiceMenu({title, choices, onPick, onClose}: ChoiceMenuProps) {
+export function ChoiceMenu({title, choices, fromTop = false, onPick, onClose}: ChoiceMenuProps) {
   useBack(
     () => {
       onClose();
@@ -34,10 +36,7 @@ export function ChoiceMenu({title, choices, onPick, onClose}: ChoiceMenuProps) {
     true,
     BACK_OVERLAY,
   );
-  const start = Math.max(
-    0,
-    choices.findIndex(c => c.checked),
-  );
+  const start = fromTop ? 0 : Math.max(0, choices.findIndex(c => c.checked));
   return (
     <View style={styles.scrim}>
       <View style={styles.panel}>

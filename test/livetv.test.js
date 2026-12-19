@@ -123,7 +123,12 @@ function fakeTvheadend(req, res) {
       if (url.searchParams.get('ticket') !== 'T1') return res.writeHead(401).end();
       if (url.pathname.endsWith('/2') && !tvh.twoHasATuner) return res.writeHead(503).end('No free adapter');
       if (url.pathname.endsWith('/2') && tvh.twoIsGone) return res.writeHead(404).end();
-      if (tvh.openStreams >= tvh.tuners) return res.writeHead(503).end('No free adapter');
+      // Tvheadend 4.3 says neither "no free adapter" nor "nothing behind this channel": it tries, then hangs up.
+      if (url.pathname.endsWith('/2') && tvh.twoIsDead) return setTimeout(() => req.socket.end(), 200);
+      if (tvh.openStreams >= tvh.tuners) {
+        if (tvh.hangsUp) return setTimeout(() => req.socket.end(), 200);
+        return res.writeHead(503).end('No free adapter');
+      }
       if (url.pathname.endsWith('/3') || url.pathname.endsWith('/4')) return streamTs(req, res, radioFile);
       return streamTs(req, res);
     }
@@ -1002,6 +1007,10 @@ test('watching: deinterlaced H.264 + AAC from the broadcast stream, logged, and 
   const probe = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,field_order,channels', '-of', 'csv=p=0', file]).toString();
   // (Listed under the program too.)
   assert.deepEqual([...new Set(probe.split(/\r?\n/).filter(Boolean))], ['h264,progressive', 'aac,2']);
+  // The stream's clock starts with its first picture, with no gap before it for a player to sit through.
+  const packets = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file]).toString();
+  const firstPicture = Math.min(...packets.split(/\r?\n/).map(parseFloat).filter(Number.isFinite));
+  assert.ok(firstPicture < 0.2, `the first picture at ${firstPicture} s`);
   assert.equal(tvh.openStreams, 1);
   const stream = listStreams().find((s) => s.playId === r.data.playId);
   assert.equal(stream.mode, 'live');
@@ -1011,6 +1020,40 @@ test('watching: deinterlaced H.264 + AAC from the broadcast stream, logged, and 
   assert.ok(await waitFor(() => tvh.openStreams === 0), 'stream closed');
   assert.equal(listLiveSessions().length, 0);
   assert.equal((await fetch(`${base}${r.data.url}`)).status, 404);
+});
+
+test('the playlist: asked for just before the next piece is due, it waits for that piece', async () => {
+  clearStreams();
+  const { data } = await call('kid', 'POST', `/api/livetv/play/${ONE}`, {});
+  const session = listLiveSessions().find((s) => s.id === data.playId);
+  const list = async () => {
+    const t = Date.now();
+    const text = await (await fetch(`${base}${data.url}`)).text();
+    return { pieces: [...text.matchAll(/\n\d+\.ts/g)].length, ms: Date.now() - t };
+  };
+  // The newest piece's age is said to be what the test needs; the playlist is the real one.
+  const real = session.newestAge;
+  const real2 = session.playlist;
+  try {
+    let age = 200;
+    session.newestAge = () => age;
+    const soon = await list();
+    assert.ok(soon.pieces >= 1 && soon.ms < 300, 'a piece that has just come: answered at once');
+    age = 1700;
+    session.playlist = () => (age < 1000 ? '#EXTM3U\n0.ts\n1.ts\n' : '#EXTM3U\n0.ts\n');
+    setTimeout(() => { age = 20; }, 400);
+    const due = await list();
+    assert.equal(due.pieces, 2, 'the piece that was due is in it');
+    assert.ok(due.ms >= 300 && due.ms < 1500, `${due.ms} ms`);
+    age = 10000;
+    const stuck = await list();
+    assert.ok(stuck.pieces === 1 && stuck.ms < 300, 'a channel that has stopped sending keeps nobody waiting');
+  } finally {
+    session.newestAge = real;
+    session.playlist = real2;
+  }
+  await call('kid', 'POST', '/api/livetv/progress', { playId: data.playId, state: 'stopped' });
+  assert.ok(await waitFor(() => tvh.openStreams === 0), 'stream closed');
 });
 
 test('a channel change lets the channel left go once the next has started', async () => {
@@ -1051,8 +1094,9 @@ test('a channel change to a channel that can\'t play leaves the one playing', as
   }
 });
 
-test('a channel change with no tuner to spare: the channel left goes first, then the next one starts', async () => {
+for (const hangsUp of [false, true]) test(`a channel change with no tuner to spare: the channel left goes first, then the next one starts (${hangsUp ? 'Tvheadend just hangs up' : 'Tvheadend says so'})`, async () => {
   clearStreams();
+  tvh.hangsUp = hangsUp;
   tvh.twoHasATuner = true;
   tvh.tuners = 1;
   const kept = liveLimits.tunerFreeMs;
@@ -1068,7 +1112,38 @@ test('a channel change with no tuner to spare: the channel left goes first, then
     assert.ok(await waitFor(() => tvh.openStreams === 0), 'stream closed');
   } finally {
     tvh.twoHasATuner = false;
+    tvh.hangsUp = false;
     tvh.tuners = Infinity;
+    liveLimits.tunerFreeMs = kept;
+  }
+});
+
+test('a channel change with no tuner to spare to a channel with nothing behind it: the one left carries on', async () => {
+  clearStreams();
+  Object.assign(tvh, { twoHasATuner: true, twoIsDead: true, hangsUp: true, tuners: 1 });
+  const kept = liveLimits.tunerFreeMs;
+  liveLimits.tunerFreeMs = 300;
+  try {
+    const one = await call('kid', 'POST', `/api/livetv/play/${ONE}`, {});
+    assert.equal(one.status, 200, JSON.stringify(one.data));
+    const two = await call('kid', 'POST', `/api/livetv/play/${TWO}`, { previousSession: one.data.playId });
+    assert.equal(two.status, 503);
+    assert.match(two.data.error, /no free tuner right now .*, or no signal/);
+    assert.doesNotMatch(two.data.error, /ticket|http/);
+    assert.deepEqual(listLiveSessions().map((s) => s.id), [one.data.playId]);
+    // Its playlist goes on from where it was: the pieces so far, then new ones after a break.
+    const list = async () => (await fetch(`${base}${one.data.url}`)).text();
+    const last = (text) => Number([...text.matchAll(/\n(\d+)\.ts/g)].at(-1)?.[1] ?? -1);
+    const before = last(await list());
+    assert.ok(before >= 0, 'what was converted is still there');
+    let text = '';
+    assert.ok(await waitFor(async () => last(text = await list()) > before, 8000), 'new pieces');
+    assert.match(text, /#EXT-X-DISCONTINUITY/);
+    assert.equal(tvh.openStreams, 1);
+    await call('kid', 'POST', '/api/livetv/progress', { playId: one.data.playId, state: 'stopped' });
+    assert.ok(await waitFor(() => tvh.openStreams === 0), 'stream closed');
+  } finally {
+    Object.assign(tvh, { twoHasATuner: false, twoIsDead: false, hangsUp: false, tuners: Infinity });
     liveLimits.tunerFreeMs = kept;
   }
 });

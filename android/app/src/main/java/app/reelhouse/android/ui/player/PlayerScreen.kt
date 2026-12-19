@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,6 +62,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -81,6 +83,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -98,24 +101,55 @@ import app.reelhouse.android.ui.common.formatPosition
 import app.reelhouse.android.ui.common.startFocus
 import app.reelhouse.android.ui.components.Button
 import app.reelhouse.android.ui.components.OutlinedButton
+import app.reelhouse.android.ui.components.RemoteImage
 import app.reelhouse.android.ui.theme.Palette
 
-private enum class Menu(val title: String) { Subtitles("Subtitles"), Audio("Audio"), Quality("Quality") }
+private enum class Menu(val title: String) { Subtitles("Subtitles"), Audio("Audio"), Quality("Quality"), Settings("Playback settings") }
+
+/** The small panels over the picture: what's being adjusted. */
+private enum class Panel { Device, Sound, Subtitles }
 
 @OptIn(UnstableApi::class)
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Long, Double) -> Unit = { _, _ -> }) {
+fun PlayerScreen(
+    itemId: Long,
+    startAt: Double,
+    onBack: () -> Unit,
+    onCast: (Long, Double) -> Unit = { _, _ -> },
+    /** Still the screen on top: false while it goes (it's drawn a moment longer, for the page's fade in). */
+    onTop: Boolean = true,
+) {
     val context = LocalContext.current
     val c = context.container
     val vm = viewModel(key = "player-$itemId") { PlayerViewModel(c, context.applicationContext, itemId, startAt) }
     val ui by vm.ui.collectAsState()
     var controls by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf<Menu?>(null) }
-    var syncing by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    val panelShows by rememberUpdatedState(panel != null)
     // With a remote the keys go to the player's view, which brings up its controls and moves around them.
     val remote = LocalRemoteDevice.current
     var view by remember { mutableStateOf<PlayerView?>(null) }
+    // The intro and end credits, and the chapters, on the seek bar, and "Intro" or "Credits" by the time (SeekBarMarks).
+    var marks by remember { mutableStateOf<SeekBarMarks?>(null) }
+    val infoDuration by rememberUpdatedState(ui.info?.duration)
+    var episodes by remember { mutableStateOf<EpisodeButtons?>(null) }
+    var subtitles by remember { mutableStateOf<RaisedSubtitles?>(null) }
+    var art by remember { mutableStateOf<CoverArt?>(null) }
+    val connection by c.connection.state.collectAsState()
+    // A headset's buttons, and "pause" said to a voice assistant (MediaKeys).
+    val hasChapters = usableChapters(ui.info?.chapters).isNotEmpty()
+    MediaKeysFor(
+        vm.player,
+        MediaKeyActions(
+            next = if (ui.info?.next != null || hasChapters) vm::skipNext else null,
+            previous = if (ui.info?.prev != null || hasChapters) vm::skipPrevious else null,
+            forward = vm.player::seekForward,
+            back = vm.player::seekBack,
+            seekTo = { vm.player.seekTo(it) },
+        ),
+    )
 
     // Picture-in-picture on a phone or tablet: only from the button in the top bar's corner (Pip.kt). While small, only
     // the picture (and its subtitles) shows; the window's buttons go back, play or pause, and go forward, by the same
@@ -159,15 +193,22 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
     // Up next has the focus on a TV (its Play now): the player's controls mustn't take it (audit of 30 November: at the
     // end of a file, Media3 brings its controls up by itself and they took the focus, so OK played the episode again).
     val upNextShows by rememberUpdatedState(ui.upNext != null)
+    // Leaving on a TV, the page underneath has the focus (on Resume) and keeps it: as the player stops, Media3 brings its
+    // controls up once more, and taking the focus onto them then left nothing focused once the player's view went, so
+    // Android gave it to the first thing on screen, the sidebar.
+    val stillOnTop by rememberUpdatedState(onTop)
 
     ImmersiveLandscape()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
     // At the end, back to the page it came from; in the small window, only once it's full size again (expanded, or the
     // app opened after the window was closed): the window kept its last picture rather than showing that page tiny,
     // whose buttons don't work there.
+    // Up next is here: a delay being set is done with.
+    LaunchedEffect(ui.upNext != null) { if (ui.upNext != null) panel = null }
     LaunchedEffect(ui.finished, inPip) { if (ui.finished && !inPip) onBack() }
     BackHandler {
         when {
+            panel != null -> panel = null
             remote && controls && ui.error == null -> view?.hideController()
             // Up next from the credits, or the Skip button on a TV: put away, rather than leaving.
             ui.upNextFromCredits -> vm.watchCredits()
@@ -176,17 +217,22 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
         }
     }
     if (remote) {
-        LaunchedEffect(view, menu, syncing, ui.askResume, ui.upNext) {
-            if (menu == null && !syncing && ui.askResume == null && ui.upNext == null) view?.requestFocus()
+        LaunchedEffect(view, menu, panel, ui.askResume, ui.upNext, ui.error) {
+            if (stillOnTop && menu == null && panel == null && ui.askResume == null && ui.upNext == null && ui.error == null) view?.requestFocus()
         }
     }
 
-    // A key in the top bar (Compose's, so the player's view doesn't hear it) keeps the controls up too.
-    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { if (remote && controls) view?.showController(); false }) {
+    // The row of buttons has room for the episodes' too in all but a narrow window beside another app.
+    val wide = LocalConfiguration.current.screenWidthDp >= EPISODE_BUTTONS_MIN_DP
+    // A key in the top bar (Compose's, so the player's view doesn't hear it) keeps the controls up too. Not Back, which
+    // puts them away: from Android 16 it does so as it's pressed, and its release then brought them straight back.
+    val keepControls = Modifier.onPreviewKeyEvent { if (remote && controls && it.key != Key.Back) view?.showController(); false }
+    Box(Modifier.fillMaxSize().background(Color.Black).then(keepControls)) {
         AndroidView(
             factory = { ctx ->
-                (if (remote) RemotePlayerView(ctx) else PlayerView(ctx)).apply {
+                (if (remote) RemotePlayerView(ctx) else FilmPlayerView(ctx)).apply {
                     player = controlsPlayer(vm)
+                    subtitles = RaisedSubtitles.attach(this)
                     setShowSubtitleButton(false) // the top bar has the app's own menus
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     keepScreenOn = true
@@ -194,10 +240,18 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                     setControllerVisibilityListener(
                         PlayerView.ControllerVisibilityListener { v ->
                             controls = v == View.VISIBLE
-                            // Onto its play button; once they've gone, back here for the next key to bring them again.
-                            // Not while Up next has the focus.
-                            if (remote && !upNextShows) {
-                                if (v == View.VISIBLE) findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus() else requestFocus()
+                            // Onto its play button (or the seek bar, when winding brought them up); once they've gone,
+                            // back here for the next key to bring them again. Not while Up next or a panel has the focus.
+                            // (Media3 says so twice: as they start to come, and once they're in.)
+                            val onBar = (this as? RemotePlayerView)?.wound == true
+                            if (!controls) (this as? RemotePlayerView)?.wound = false
+                            subtitles?.set(raised = controls)
+                            if (remote && !upNextShows && !panelShows && stillOnTop) {
+                                if (v == View.VISIBLE) {
+                                    findViewById<View>(if (onBar) androidx.media3.ui.R.id.exo_progress else androidx.media3.ui.R.id.exo_play_pause)?.requestFocus()
+                                } else {
+                                    requestFocus()
+                                }
                             }
                         },
                     )
@@ -210,23 +264,50 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) = vm.setScrubbing(false)
                         },
                     )
+                    // The bar is as long as the player's duration (the playback's until the player knows it).
+                    marks = SeekBarMarks.attach(this) {
+                        vm.player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { it / 1000.0 } ?: infoDuration
+                    }
+                    art = CoverArt.attach(this)
+                    episodes = EpisodeButtons.attach(this, onPrevious = vm::playPrevious, onNext = vm::playNext)
+                    // ⚙ is the app's own menu: Media3's had only the sound tracks, which the top bar has.
+                    findViewById<View>(androidx.media3.ui.R.id.exo_settings)?.setOnClickListener { menu = Menu.Settings }
+                    onSkip = { forward -> if (forward) vm.skipNext() else vm.skipPrevious() }
+                    if (remote) {
+                        // Left and right on the seek bar: ten seconds a press (Media3's is a twentieth of the film).
+                        (findViewById<View>(androidx.media3.ui.R.id.exo_progress) as? TimeBar)?.setKeyTimeIncrement(REMOTE_SKIP_MS)
+                    } else {
+                        // A tap on the time: what's left instead, and back, as on the web.
+                        findViewById<View>(androidx.media3.ui.R.id.exo_time)?.setOnClickListener { vm.setTimeRemaining(!vm.ui.value.timeRemaining) }
+                    }
                     // OK with the controls hidden: the Skip button's, while it shows.
                     if (this is RemotePlayerView) onOk = { skipShows && vm.skipSegment() }
                     view = this
                 }
             },
-            // ⏮ and ⏭ are there for a film with chapters (they go between them, see controlsPlayer); the next episode
-            // comes from Up next instead.
+            // Media3's ⏮ and ⏭ are there for a film with chapters (they go between them, see controlsPlayer); the ones for
+            // the episodes beside this one are the app's (EpisodeButtons), and stay as they are while the next one loads.
             update = { view ->
-                val chapters = usableChapters(ui.info?.chapters).isNotEmpty()
+                val chapterList = usableChapters(ui.info?.chapters)
+                val chapters = chapterList.isNotEmpty()
                 view.setShowPreviousButton(chapters)
                 view.setShowNextButton(chapters)
+                marks?.set(usableMarkers(ui.info?.markers, ui.info?.duration), chapterList)
+                marks?.remaining = ui.timeRemaining
+                // The poster in the bar's corner, where there's room for it beside the times.
+                art?.show(ui.item?.images?.poster.takeIf { wide }, connection.route?.baseUrl, ui.posterFile.takeIf { wide })
+                ui.info?.let { episodes?.show(hasPrevious = wide && it.prev != null, hasNext = wide && it.next != null) }
                 // On a TV, the controls don't come up by themselves (at the end of the file) while Up next shows.
                 view.controllerAutoShow = !(remote && ui.upNext != null)
-                // Small (picture-in-picture): the picture alone, the window having buttons of its own.
-                view.useController = !inPip
+                // Small (picture-in-picture): the picture alone, the window having buttons of its own. Nor over an error,
+                // which has its own too.
+                view.useController = !inPip && ui.error == null
             },
-            onRelease = { it.player = null },
+            onRelease = {
+                subtitles?.detach()
+                art?.detach()
+                it.player = null
+            },
             modifier = Modifier.fillMaxSize().pipSource { playerBounds = it },
         )
 
@@ -312,14 +393,18 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
                 modifier = Modifier.align(Alignment.BottomEnd),
             )
         }
-        if (syncing && !inPip) {
-            SyncPanel(
-                ui.syncMs,
-                ui.pictureDelayMs,
-                onChange = vm::setSync,
-                onDone = { syncing = false },
-                modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 72.dp, start = 16.dp, end = 16.dp),
-            )
+        panel?.takeIf { !inPip && ui.error == null }?.let { p ->
+            val at = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = if (controls) 72.dp else 24.dp, start = 16.dp, end = 16.dp)
+            val done = { panel = null }
+            when (p) {
+                Panel.Device -> SyncPanel(ui.syncMs, ui.pictureDelayMs, vm::setSync, done, at)
+                Panel.Sound -> SoundDelayPanel(ui.soundDelayMs, vm::setSoundDelay, done, at)
+                // At the top, clear of the subtitles it's moving.
+                Panel.Subtitles -> SubtitleDelayPanel(
+                    ui.subtitleDelayMs ?: 0, vm::setSubtitleDelay, done,
+                    Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = if (controls) 72.dp else 24.dp, start = 16.dp, end = 16.dp),
+                )
+            }
         }
     }
 
@@ -334,16 +419,26 @@ fun PlayerScreen(itemId: Long, startAt: Double, onBack: () -> Unit, onCast: (Lon
     }
 
     menu?.takeIf { !inPip }?.let { m ->
-        val choices = remember(m, ui.tracks, ui.info, ui.syncMs, ui.pictureDelayMs) {
+        val open = { p: Panel ->
+            panel = p
+            if (remote) view?.hideController() // the film alone, to judge it by
+        }
+        val choices = remember(m, ui) {
             when (m) {
                 Menu.Subtitles -> vm.subtitleChoices()
-                Menu.Audio -> vm.audioChoices() + Choice(
-                    "Picture and sound",
-                    selected = false,
-                    note = "Automatic" + (if (ui.pictureDelayMs > 0) " (picture ${ui.pictureDelayMs} ms late, made up for)" else "") +
-                        (if (ui.syncMs != 0) " · fine-tune ${AvSync.label(ui.syncMs)}" else ""),
-                ) { syncing = true }
+                Menu.Audio -> vm.audioChoices()
                 Menu.Quality -> vm.qualityChoices()
+                Menu.Settings -> listOfNotNull(
+                    Choice("Sound delay", selected = false, note = delayText(ui.soundDelayMs, "sound")) { open(Panel.Sound) },
+                    ui.subtitleDelayMs?.let { Choice("Subtitle delay", selected = false, note = delayText(it, "subtitles")) { open(Panel.Subtitles) } },
+                    Choice("Show time remaining", selected = ui.timeRemaining) { vm.setTimeRemaining(!ui.timeRemaining) },
+                    Choice(
+                        "Picture and sound on this device",
+                        selected = false,
+                        note = "Automatic" + (if (ui.pictureDelayMs > 0) " (picture ${ui.pictureDelayMs} ms late, made up for)" else "") +
+                            (if (ui.syncMs != 0) " · fine-tune ${AvSync.label(ui.syncMs)}" else ""),
+                    ) { open(Panel.Device) },
+                )
             }
         }
         // Fully open: half a landscape screen hides most of the list.
@@ -446,8 +541,20 @@ private fun SkipButton(label: String, onClick: () -> Unit, remote: Boolean, modi
 private fun UpNext(next: Item, seconds: Int, fromCredits: Boolean, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
     Surface(color = Palette.Elevated.copy(alpha = 0.95f), shape = RoundedCornerShape(10.dp), modifier = modifier.safeDrawingPadding().padding(24.dp).widthIn(max = 360.dp)) {
         Column(Modifier.padding(16.dp)) {
-            Text("Up next", style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
-            Text(listOfNotNull(next.episodeLabel, next.title).joinToString(" · "), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The episode's picture, when it has one and there's a way to load it (a download, offline, has not).
+                var noPicture by remember(next.id) { mutableStateOf(false) }
+                if (next.images.thumb != null && !noPicture && LocalContext.current.container.connection.baseUrl != null) {
+                    RemoteImage(
+                        next.images.thumb, UP_NEXT_PICTURE, contentDescription = null, onError = { noPicture = true },
+                        modifier = Modifier.width(UP_NEXT_PICTURE).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)),
+                    )
+                }
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text("Up next", style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
+                    Text(listOfNotNull(next.episodeLabel, next.title).joinToString(" · "), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = onPlay, modifier = Modifier.startFocus()) {
@@ -461,17 +568,35 @@ private fun UpNext(next: Item, seconds: Int, fromCredits: Boolean, onPlay: () ->
     }
 }
 
-private const val REMOTE_CONTROLS_MS = 6000
+/** On a TV the controls go after this long, as on the Vega app and the live player. */
+internal const val REMOTE_CONTROLS_MS = 5000
 private const val REMOTE_SKIP_MS = 10_000L
+private const val EPISODE_BUTTONS_MIN_DP = 480
+private val UP_NEXT_PICTURE = 112.dp
+
+/** Media3's player, whose next and previous keys (a keyboard's, a remote's) do as a headset's: [onSkip]. */
+@OptIn(UnstableApi::class)
+private open class FilmPlayerView(context: Context) : PlayerView(context) {
+    var onSkip: ((Boolean) -> Unit)? = null
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_MEDIA_NEXT && event.keyCode != KeyEvent.KEYCODE_MEDIA_PREVIOUS) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onSkip?.invoke(event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT)
+        return true
+    }
+}
 
 /**
- * The player with a remote, while its controls are hidden: left and right skip, OK pauses or plays (or presses the Skip
- * button while it shows: [onOk] says it did), and up and down bring the controls up. Showing, the arrows move between
- * their buttons as usual.
+ * The player with a remote, while its controls are hidden: left and right wind ten seconds and go on to the seek bar, so
+ * pressing on keeps winding; OK pauses or plays (or presses the Skip button while it shows: [onOk] says it did), and up
+ * and down bring the controls up. Showing, the arrows move between their buttons as usual.
  */
 @OptIn(UnstableApi::class)
-private class RemotePlayerView(context: Context) : PlayerView(context) {
+private class RemotePlayerView(context: Context) : FilmPlayerView(context) {
     var onOk: (() -> Boolean)? = null
+
+    /** Winding brought the controls up: the seek bar has the focus, until they go. */
+    var wound = false
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val player = player
@@ -479,7 +604,7 @@ private class RemotePlayerView(context: Context) : PlayerView(context) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> true
             else -> false
         }
-        if (player == null || !handled || isControllerFullyVisible) return super.dispatchKeyEvent(event)
+        if (player == null || !handled || !useController || isControllerFullyVisible) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> player.seekTo((player.currentPosition - REMOTE_SKIP_MS).coerceAtLeast(0))
@@ -489,7 +614,10 @@ private class RemotePlayerView(context: Context) : PlayerView(context) {
                     if (player.isPlaying) player.pause() else player.play()
                 }
             }
+            wound = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
             showController()
+            // Already on their way in: there may be no more word of them coming.
+            if (wound) findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.takeIf { it.isShown }?.requestFocus()
         }
         return true
     }

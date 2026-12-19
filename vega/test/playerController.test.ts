@@ -1,7 +1,9 @@
 import {ApiError} from '../src/api/http';
 import {Item, ItemDetails, MeResponse, PlaybackInfo, PlaybackRequest, SubtitleTrack} from '../src/api/types';
 import {DEFAULT_QUALITIES} from '../src/player/logic';
+import {ItemChoices} from '../src/store/playerPrefs';
 import {
+  DELAY_SETTLE_MS,
   MediaElement,
   METADATA_WAIT_MS,
   PlayerController,
@@ -83,7 +85,11 @@ Hello there
 
 function answer(id: number, req: PlaybackRequest, extra: Partial<PlaybackInfo> = {}): PlaybackInfo {
   const converted =
-    req.forceTranscode || req.audioIndex === 2 || req.burnSubtitle != null || req.quality !== 'original';
+    req.forceTranscode ||
+    req.audioIndex === 2 ||
+    req.burnSubtitle != null ||
+    !!req.audioOffsetMs ||
+    req.quality !== 'original';
   return {
     playId: `p${id}`,
     mode: converted ? 'hls' : 'direct',
@@ -112,6 +118,10 @@ function answer(id: number, req: PlaybackRequest, extra: Partial<PlaybackInfo> =
     ],
     timelineStart: 0,
     next: id === E1.id ? E2 : null,
+    prev: id === E2.id ? E1 : null,
+    audioOffsetMs: req.audioOffsetMs ?? 0,
+    subtitleOffsetMs: req.subtitleOffsetMs ?? 0,
+    offsetLimits: {audioMs: 10_000, subtitleMs: 600_000},
     ...extra,
   };
 }
@@ -123,11 +133,15 @@ interface Setup {
   answer?: (id: number, req: PlaybackRequest) => PlaybackInfo;
   canDecodePicture?: (codec: string | null | undefined, w: number | null | undefined) => boolean;
   startAt?: number;
+  /** What was chosen for a film before, by its id. */
+  choices?: Record<number, ItemChoices>;
 }
 
 function setup(o: Setup = {}) {
   const medias: FakeMedia[] = [];
   const saved = new Map<string, string>();
+  const choices: Record<number, ItemChoices> = {...o.choices};
+  const remaining = {on: false};
   const api = {
     me: jest.fn(async () => ({user: {id: 1, username: 'viewer'}, defaults: o.defaults ?? {}} as unknown as MeResponse)),
     item: jest.fn(
@@ -159,6 +173,14 @@ function setup(o: Setup = {}) {
       setQuality: async (atHome, id) => {
         saved.set(String(atHome), id);
       },
+      timeRemaining: async () => remaining.on,
+      setTimeRemaining: async on => {
+        remaining.on = on;
+      },
+      itemChoices: async id => choices[id] ?? {},
+      setItemChoices: async (id, c) => {
+        choices[id] = c;
+      },
     },
     atHome: () => true,
     awaitRoute: async () => true,
@@ -173,7 +195,7 @@ function setup(o: Setup = {}) {
   const media = () => medias[medias.length - 1];
   const states = () => api.progress.mock.calls.map(call => (call as unknown[])[3]);
   const lastRequest = () => api.playback.mock.calls[api.playback.mock.calls.length - 1][1] as PlaybackRequest;
-  return {c, api, deps, medias, media, states, lastRequest};
+  return {c, api, deps, medias, media, states, lastRequest, choices, remaining};
 }
 
 const flush = async () => {
@@ -820,6 +842,149 @@ describe('subtitles', () => {
     expect(t.c.getState().note).toMatch(/subtitles/);
     await playTo(t.media(), 6);
     expect(t.c.getState().cues).toEqual([]);
+  });
+});
+
+describe('delays, and what was chosen for a film', () => {
+  const playing = async (o: Setup = {}) => {
+    const t = setup(o);
+    await t.c.start();
+    await flush();
+    t.media().started();
+    return t;
+  };
+
+  test('a sound delay: the film starts again here once the pressing stops, and both are kept', async () => {
+    const t = await playing();
+    await playTo(t.media(), 200);
+    t.c.setSoundDelay(50);
+    await advance(DELAY_SETTLE_MS - 100);
+    t.c.setSoundDelay(100);
+    expect(t.c.getState().soundDelayMs).toBe(100);
+    await advance(DELAY_SETTLE_MS - 100);
+    expect(t.api.playback).toHaveBeenCalledTimes(1); // still pressing
+    await advance(200);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest()).toMatchObject({audioIndex: 1, audioOffsetMs: 100, subtitleOffsetMs: 0});
+    expect(t.choices[10]).toEqual({audio: 1, audioDelay: {1: 100}});
+    t.media().started();
+    expect(t.media().currentTime).toBeCloseTo(200 + STREAM_LEAD_S);
+    expect(t.c.getState().soundDelayMs).toBe(100);
+  });
+
+  test('put back before it settles: nothing starts again; and it stops at the limit', async () => {
+    const t = await playing();
+    t.c.setSoundDelay(50);
+    t.c.setSoundDelay(0);
+    await advance(DELAY_SETTLE_MS * 2);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    expect(t.choices[10]).toEqual({audio: 1, audioDelay: {}});
+    t.c.setSoundDelay(-999_999);
+    expect(t.c.getState().soundDelayMs).toBe(-10_000);
+  });
+
+  test('a subtitle delay moves the lines at once, with no conversion, and goes back with another track', async () => {
+    const t = await playing({defaults: {subtitles: {mode: 'always', codes: ['en', 'eng']}}});
+    await playTo(t.media(), 5.5);
+    expect(t.c.getState().cues).toHaveLength(1);
+    t.c.setSubtitleDelay(1000); // 6 s to 8 s now
+    await advance(250);
+    expect(t.c.getState().cues).toHaveLength(0);
+    await playTo(t.media(), 7.5);
+    expect(t.c.getState().cues).toHaveLength(1);
+    t.c.setSubtitleDelay(-1000); // 4 s to 6 s
+    await playTo(t.media(), 4.5);
+    expect(t.c.getState().cues).toHaveLength(1);
+    await advance(DELAY_SETTLE_MS * 2);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    expect(t.choices[10]).toEqual({subDelay: {s3: -1000}});
+
+    t.c.subtitleChoices().find(c => c.key === 's4')!.pick();
+    expect(t.c.getState().subtitleDelayMs).toBe(0);
+    t.c.subtitleChoices().find(c => c.key === 's3')!.pick();
+    expect(t.c.getState().subtitleDelayMs).toBe(-1000);
+    t.c.subtitleChoices()[0].pick();
+    expect(t.c.getState().subtitleDelayMs).toBeNull();
+    t.c.setSubtitleDelay(500); // none on
+    expect(t.choices[10]).toEqual({subDelay: {s3: -1000}});
+  });
+
+  test('burned-in subtitles are moved by the server', async () => {
+    const t = await playing({choices: {10: {subDelay: {s5: 2000}}}});
+    t.c.subtitleChoices().find(c => c.key === 's5')!.pick();
+    await flush();
+    expect(t.lastRequest()).toMatchObject({burnSubtitle: 5, subtitleOffsetMs: 2000});
+    expect(t.c.getState().subtitleDelayMs).toBe(2000);
+    t.media().started();
+    t.c.setSubtitleDelay(2050);
+    await advance(DELAY_SETTLE_MS);
+    expect(t.lastRequest()).toMatchObject({burnSubtitle: 5, subtitleOffsetMs: 2050});
+    expect(t.api.playback).toHaveBeenCalledTimes(3);
+  });
+
+  test('the sound track picked and its delay are there the next time; each track has its own', async () => {
+    const t = await playing({choices: {10: {audio: 2, audioDelay: {1: 30, 2: -80}}}});
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    expect(t.lastRequest()).toMatchObject({audioIndex: 2, audioOffsetMs: -80});
+    expect(t.c.getState().soundDelayMs).toBe(-80);
+    t.c.audioChoices()[0].pick();
+    await flush();
+    expect(t.lastRequest()).toMatchObject({audioIndex: 1, audioOffsetMs: 30});
+    expect(t.choices[10].audio).toBe(1);
+  });
+
+  test("a remembered track that has left the file: the server's choice, without the other's delay", async () => {
+    const t = setup({
+      choices: {10: {audio: 7, audioDelay: {7: 500}}},
+      answer: (id, req) => answer(id, {...req, audioIndex: req.audioIndex === 7 ? 1 : req.audioIndex}),
+    });
+    await t.c.start();
+    await flush();
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest()).toMatchObject({audioIndex: 1, audioOffsetMs: 0});
+    expect(t.c.getState()).toMatchObject({soundDelayMs: 0, info: {mode: 'direct'}});
+  });
+
+  test('gone to the background before it settled: the new player has it', async () => {
+    const t = await playing();
+    await playTo(t.media(), 40);
+    t.c.setSoundDelay(50);
+    await t.c.background();
+    await advance(DELAY_SETTLE_MS * 2);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    await t.c.foreground();
+    await flush();
+    expect(t.lastRequest().audioOffsetMs).toBe(50);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+  });
+
+  test('the time remaining is kept, for the next episode too', async () => {
+    const t = await playing();
+    t.c.setTimeRemaining(true);
+    expect(t.remaining.on).toBe(true);
+    t.c.playNext();
+    await flush();
+    expect(t.c.getState()).toMatchObject({timeRemaining: true, item: {id: 11}});
+  });
+});
+
+describe('the episodes beside this one', () => {
+  test('on to the next and back to the one before, each from its beginning', async () => {
+    const t = setup({startAt: 600});
+    await t.c.start();
+    await flush();
+    t.media().started();
+    t.c.playPrevious(); // the first: nothing before it
+    expect(t.c.getState().item?.id).toBe(10);
+    t.c.playNext();
+    await flush();
+    expect(t.states().slice(-1)).toEqual(['stopped']);
+    expect(t.c.getState().item?.id).toBe(11);
+    t.media().started();
+    await playTo(t.media(), 100);
+    t.c.playPrevious();
+    await flush();
+    expect(t.c.getState()).toMatchObject({item: {id: 10}, position: 0});
   });
 });
 

@@ -64,6 +64,12 @@ export function SignInScreen() {
 
   const show = (m: Mode) => {
     setError(null);
+    // Back to the first screen (with Back or the Back button) forgets the password and the code, as on Android; the
+    // address and username stay. A failed sign-in keeps them all, to try again.
+    if (m === 'choose') {
+      setPassword('');
+      setCode('');
+    }
     if (m !== 'phone') {
       tv.current?.cancel();
       setStep(null);

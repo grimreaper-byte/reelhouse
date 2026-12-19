@@ -20,7 +20,18 @@ Status: milestones 1–5 are done. You can:
 - see a film's or show's artwork fill its page and stay still while the page scrolls over it (since 0.1.11), with
   the poster and title right under the top bar (since 0.1.12);
 - open Settings from your picture at the top of Home (since 0.1.12), next to Search;
-- skip between a film's chapters with the player's ⏮ and ⏭ (since 0.5.0; shown for films whose file has chapters);
+- skip between a film's chapters with the player's « and » (since 0.5.0; shown for films whose file has chapters), see
+  them as marks on the seek bar and read the name of the one playing beside the times (since 0.23.0);
+- go to the previous or next episode with the player's ⏮ and ⏭, at the ends of the same row (since 0.23.0; offline,
+  the nearest one that's downloaded);
+- set a **Sound delay** and a **Subtitle delay** for a film under the player's ⚙, in a panel over the film (since
+  0.23.0); they're kept for that film and track, and so is the sound track picked, for the last 300 films. **Show time
+  remaining** there counts down what's left; on a phone, a tap on the time does the same;
+- see the poster of what's playing in the left corner of the player's controls, as in the web app (since 0.23.0; a
+  download's own when offline; left out where the screen is too narrow for it);
+- play, pause and skip with a headset's buttons, and on a TV box with a remote's media keys or the assistant, while
+  the player is on screen (since 0.23.0): next and previous go to the episode beside this one, or between chapters
+  when there's none, and between channels in Live TV;
 - play any copy of a film that has more than one (SD and HD, say) from **⋮ → Play version…** on its page, which
   shows a quality badge per copy (since 0.1.13; Play plays the best copy);
 - tap anyone in a cast for their page: who they are, their titles on the server and their other movies;
@@ -35,7 +46,8 @@ Status: milestones 1–5 are done. You can:
 - Skip intro while an episode's intro plays, and Up next (with **Watch credits**) as soon as its end credits start, or
   **Skip credits** after a show's last episode, as the server's **Settings → Intros & credits** says (since 0.17.0,
   with Reelhouse 0.27.0; on a TV box, OK presses the button while it shows, the arrows still wind on and back, and
-  Back puts it away);
+  Back puts it away); the seek bar shows the intro and end credits as lighter bands, and the times say **Intro** or
+  **Credits** while the position is in one, as in the web app (since 0.23.0);
 - keep a film, an episode or a TV channel playing in a small window over other apps with the picture-in-picture
   button at the top right of the player's controls (since 0.19.0, on phones and tablets; the window's buttons go back
   10 seconds, pause and forward 30 seconds, and the next episode plays on in it). Leaving the app any other way still
@@ -105,7 +117,13 @@ time, Android asks to allow Reelhouse to install apps.
 - **Picture and sound:** some phones show the picture a little after its sound. The app measures that from
   Android's reports of when each frame reaches the screen and makes up for it by itself, from the next video
   on as soon as it's known. **Settings → Playback → Picture and sound** shows what it measured, with a
-  fine-tune if it still looks off (also in the player's Audio menu, so you can watch while you change it).
+  fine-tune if it still looks off (also in the player, under ⚙ → Picture and sound on this device, so you can watch
+  while you change it). That one is for every film on this device; a film whose own sound is out has its Sound delay:
+  up to a second either way the app does it itself, beyond that Reelhouse converts the film (so a download played
+  offline stops at a second).
+- **Subtitle delay:** it takes effect at once, without converting anything (burned-in subtitles are the server's, as
+  on the web). After a jump, subtitles made *later* start that much after the new place, as the player reads the file
+  from there.
 - **Resume:**
   - starting something that was left part-way asks whether to resume or start over;
   - the episode or movie page has both buttons;
@@ -164,7 +182,9 @@ generation, both on Fire OS 6). It knows it's on one by the device being a TV or
   and coming back to a screen returns to what you left.
 - **Text boxes** don't bring up the keyboard as you pass over them: press OK on one to type, and Back to finish. In a
   search box, Right goes to its ✕, which empties it (since 0.13.1).
-- **The player:** Left and Right skip 10 seconds, OK pauses, Up or Down brings up the controls, Back hides them first.
+- **The player:** Left and Right skip 10 seconds and put the focus on the seek bar, so pressing on keeps winding 10
+  seconds a press (since 0.23.0); OK pauses, Up or Down brings up the controls, Back hides them first. They go by
+  themselves after 5 seconds. The subtitles move up above the seek bar while they show (since 0.23.0).
   The controls' back and forward buttons go 10 and 30 seconds, as on the web and the Vega app (since 0.21.0; 5 and 15
   before, on phones and tablets too).
   Unplugging the TV (its HDMI cable) pauses what's playing, and it stays paused when the TV is back.
@@ -280,7 +300,7 @@ adb shell "am start -a android.intent.action.VIEW -d 'reelhouse://pair?d=…'"
 | Storage | `data/store`: the sign-in and tunnel key, encrypted with an Android Keystore key (never backed up) |
 | API | `data/api`: one OkHttp client for the API, images (Coil) and video (Media3). The token only goes to Reelhouse's current address |
 | Live updates | `data/events`: `GET /api/events` while the app is on screen. Screens refresh on `library` and `state` events, and everything refreshes after a reconnect |
-| Playback | `data/playback` (the phone's decoders in the server's terms, the playback API) and `ui/player` (Media3 ExoPlayer in a `PlayerView`, track and quality menus, progress reports, recovery from decoder errors and the 3-second picture check, and picture timing: `TimedVideoRenderer` + `SyncedAudioSink` + `PictureTiming`) |
+| Playback | `data/playback` (the phone's decoders in the server's terms, the playback API) and `ui/player` (Media3 ExoPlayer in a `PlayerView`, track and quality menus, progress reports, recovery from decoder errors and the 3-second picture check, and picture timing: `TimedVideoRenderer` + `SyncedAudioSink` + `PictureTiming`). What's added to Media3's controls: `SeekBarMarks`, `EpisodeButtons`, `CoverArt`, `RaisedSubtitles`; `DelayedTextRenderer` moves the subtitles, `MediaKeys` is the headset's and the assistant's way in, and `data/store/ItemPrefs` keeps what was chosen for each film |
 | Downloads | `data/downloads`: the list and offline reports (JSON files next to the videos), a WorkManager worker that fetches with resumable range requests (`If-Range`, so a replaced file comes whole), and the rule that signing out or pairing with another Reelhouse removes them |
 | Updates | `data/update`: downloads a newer APK from Reelhouse's `/android/` and hands it to Android's installer |
 | UI | `ui/`: Jetpack Compose, Material 3, Navigation 3, in the web app's colours. `ui/Sidebar.kt` is the sidebar (strip, pop-out, pin, drawer) around the screens; `ui/BootScreen.kt` the boot screen over the app as it starts |

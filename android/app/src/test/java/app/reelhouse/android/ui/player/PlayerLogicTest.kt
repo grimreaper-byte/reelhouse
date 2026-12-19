@@ -203,4 +203,70 @@ class PlayerLogicTest {
         val hls = PlaybackInfo(playId = "p", mode = "hls", url = "/x.m3u8", reasons = listOf("ac3 audio"))
         assertTrue(playbackSummary(hls, "720p · 4 Mbps").startsWith("Converting · 720p · 4 Mbps (ac3 audio)"))
     }
+
+    @Test
+    fun `a sound delay - the player's clock up to a second, the server beyond`() {
+        assertEquals(SoundDelay(0, 0), splitSoundDelay(0, canConvert = true))
+        assertEquals(SoundDelay(250, 0), splitSoundDelay(250, canConvert = true))
+        assertEquals(SoundDelay(-1000, 0), splitSoundDelay(-1000, canConvert = true))
+        assertEquals(SoundDelay(0, 1050), splitSoundDelay(1050, canConvert = true))
+        assertEquals(SoundDelay(0, -4000), splitSoundDelay(-4000, canConvert = true))
+        assertEquals(SoundDelay(1000, 0), splitSoundDelay(4000, canConvert = false))
+    }
+
+    @Test
+    fun `delays in words`() {
+        assertEquals("0 ms", delayText(0, "sound"))
+        assertEquals("+350 ms · sound later", delayText(350, "sound"))
+        assertEquals("−50 ms · subtitles earlier", delayText(-50, "subtitles"))
+        assertEquals("+1 s", delayLabel(1000))
+        assertEquals("−1.05 s", delayLabel(-1050))
+        assertEquals("+2.5 s", delayLabel(2500))
+        assertEquals("+10 s", delayLabel(10_000))
+        assertEquals("+600 s", delayLabel(600_000))
+    }
+
+    @Test
+    fun `what's left of a film`() {
+        assertEquals(60_000L, timeRemaining(40_000, 100_000))
+        assertEquals(0L, timeRemaining(101_000, 100_000))
+        assertNull(timeRemaining(5_000, null))
+        assertNull(timeRemaining(5_000, 0))
+    }
+
+    @Test
+    fun `a title that already names the language stands alone`() {
+        assertEquals("English (SDH)", subtitleLabel(SubtitleTrack(id = "s3", language = "eng", title = "English (SDH)")))
+        assertEquals("English · Commentary · E-AC3 · 5.1", audioLabel(AudioTrack(index = 2, codec = "eac3", channels = 6, language = "eng", title = "Commentary")))
+    }
+
+    @Test
+    fun `the nearest episode either side, offline`() {
+        fun episode(id: Long, season: Int, number: Int) = Item(id = id, type = "episode", title = "E$number", seasonNumber = season, episodeNumber = number)
+        val here = episode(5, 2, 1)
+        val others = listOf(episode(9, 2, 4), episode(1, 1, 2), here, episode(8, 2, 3), episode(3, 1, 8))
+        assertEquals(8L, episodeBeside(here, others, 1)?.id)
+        assertEquals(3L, episodeBeside(here, others, -1)?.id) // the last of the season before
+        assertNull(episodeBeside(others.first(), others, 1))
+        assertNull(episodeBeside(Item(id = 2, type = "movie", title = "A film"), others, 1))
+    }
+
+    @Test
+    fun `the buttons' steps`() {
+        assertEquals(listOf("−50", "−10", "+10", "+50"), SOUND_STEPS.map(::stepLabel))
+        assertEquals(listOf("−1 s", "−50", "+50", "+1 s"), SUBTITLE_STEPS.map(::stepLabel))
+    }
+
+    @Test
+    fun `subtitles placed behind the seek bar go above it while it shows`() {
+        val unset = -Float.MAX_VALUE // Cue.DIMEN_UNSET: Media3's padding moves these
+        assertNull(raisedLine(unset, 1, 0.2f))
+        // A WebVTT file's last line, and the one above it: both up by the bar's height, still one above the other.
+        val last = raisedLine(-1f, 1, 0.2f)!!
+        assertEquals(-1 - 0.2 / (0.0533 * 1.17), last.toDouble(), 0.01)
+        assertEquals(1.0, (last - raisedLine(-2f, 1, 0.2f)!!).toDouble(), 0.001)
+        assertNull(raisedLine(0f, 1, 0.2f)) // at the top
+        assertEquals(0.8f, raisedLine(0.95f, 0, 0.2f)!!, 0.001f)
+        assertNull(raisedLine(0.1f, 0, 0.2f))
+    }
 }
