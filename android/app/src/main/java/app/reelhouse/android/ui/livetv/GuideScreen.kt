@@ -1,8 +1,12 @@
 package app.reelhouse.android.ui.livetv
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
@@ -25,6 +29,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +46,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -50,6 +57,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -58,6 +67,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -65,16 +76,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -87,8 +119,11 @@ import app.reelhouse.android.container
 import app.reelhouse.android.data.model.Channel
 import app.reelhouse.android.data.model.Programme
 import app.reelhouse.android.ui.common.CenteredMessage
+import app.reelhouse.android.ui.common.FocusNotes
 import app.reelhouse.android.ui.common.Loading
+import app.reelhouse.android.ui.common.LocalRemoteDevice
 import app.reelhouse.android.ui.common.arrowScroll
+import app.reelhouse.android.ui.common.focusNotes
 import app.reelhouse.android.ui.common.focusRow
 import app.reelhouse.android.ui.common.remoteFocus
 import app.reelhouse.android.ui.common.startFocus
@@ -97,7 +132,6 @@ import app.reelhouse.android.ui.components.statusRowBar
 import app.reelhouse.android.ui.remote.castingTo
 import app.reelhouse.android.ui.theme.Palette
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -115,6 +149,7 @@ private val DpPerMin = 4.dp // 30 minutes = 120 dp
 private val RowHeight = 60.dp
 private val RulerHeight = 30.dp
 private val ChannelWidth = 132.dp
+private val BlockShape = RoundedCornerShape(6.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,7 +161,9 @@ fun GuideScreen(radio: Boolean, onPlay: (Channel) -> Unit, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     var open by remember { mutableStateOf<Programme?>(null) }
     var cancelling by remember { mutableStateOf<Programme?>(null) }
-    var highlighted by remember { mutableStateOf<Long?>(null) }
+    // What's highlighted in the grid, read only by what shows it: the grid isn't drawn again for each step through it.
+    val highlighted = remember { mutableStateOf<Long?>(null) }
+    val silent = remember { mutableStateOf<Channel?>(null) } // a channel without guide information, on a remote
     val config = LocalConfiguration.current
     val wide = config.screenWidthDp >= WIDE_DP
     val statusRow = statusRowBar()
@@ -180,14 +217,21 @@ fun GuideScreen(radio: Boolean, onPlay: (Channel) -> Unit, onBack: () -> Unit) {
                 else -> {
                     DayChips(ui.day, ui.now, vm::pickDay)
                     val verb = if (radio) "Listen" else "Watch"
-                    val rows = ui.rows
-                    val pick: (Programme) -> Unit = { highlighted = it.id; open = it }
+                    val rows = remember(ui.channels, ui.events) { guideRows(ui.channels, ui.events) }
+                    val pick: (Programme) -> Unit = { highlighted.value = it.id; open = it }
                     if (wide) {
-                        val shown = ui.events.firstOrNull { it.id == highlighted && it.stop > ui.from } ?: firstHighlight(rows, ui.now, ui.from)
-                        GuideGrid(ui, rows, shown?.id, verb, timeOf, onPlay, pick, { highlighted = it.id }, vm::loadMore, Modifier.weight(1f))
-                        if (config.screenHeightDp >= SUMMARY_DP && shown != null) {
+                        val first = remember(rows, ui.now, ui.from) { firstHighlight(rows, ui.now, ui.from) }
+                        val shown = remember(ui.events, ui.from, first) {
+                            derivedStateOf { ui.events.firstOrNull { it.id == highlighted.value && it.stop > ui.from } ?: first }
+                        }
+                        GuideGrid(
+                            ui, rows, first?.id, shown, verb, timeOf, onPlay, pick,
+                            onFocused = { channel, p -> if (p != null) highlighted.value = p.id; silent.value = channel.takeIf { p == null } },
+                            onNearEnd = vm::loadMore, modifier = Modifier.weight(1f),
+                        )
+                        if (config.screenHeightDp >= SUMMARY_DP) {
                             HorizontalDivider(color = Palette.Border)
-                            Summary(shown, ui.channels.firstOrNull { it.uuid == shown.channel }, ui.now, timeOf)
+                            Highlighted(shown, silent, ui.channels, ui.now, verb, timeOf)
                         }
                     } else {
                         GuideList(rows, ui.now, verb, timeOf, onPlay, pick)
@@ -227,11 +271,14 @@ fun GuideScreen(radio: Boolean, onPlay: (Channel) -> Unit, onBack: () -> Unit) {
 
 @Composable
 private fun DayChips(day: Int, now: Long, onPick: (Int) -> Unit) {
-    Row(Modifier.focusRow().fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Coming up from the grid, the focus goes to the day showing, not to whichever is above.
+    val showing = remember { FocusRequester() }
+    Row(Modifier.focusRow(showing).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (i in 0 until 7) {
             FilterChip(
                 selected = i == day,
                 onClick = { onPick(i) },
+                modifier = if (i == day) Modifier.focusRequester(showing) else Modifier,
                 label = { Text(dayChip(i, now)) },
                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Palette.Accent, selectedLabelColor = Palette.AccentText),
             )
@@ -315,16 +362,19 @@ private fun RecDot() {
 
 // ---------- a wide screen: the grid ----------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GuideGrid(
     ui: GuideViewModel.Ui,
     rows: List<GuideRow>,
-    highlighted: Long?,
+    firstId: Long?,
+    shown: State<Programme?>,
     verb: String,
     timeOf: (Long) -> String,
     onPlay: (Channel) -> Unit,
     onOpen: (Programme) -> Unit,
-    onFocused: (Programme) -> Unit,
+    /** A programme has the focus, or the row of a channel without any. */
+    onFocused: (Channel, Programme?) -> Unit,
     onNearEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -332,10 +382,10 @@ private fun GuideGrid(
     val pxPerMin = with(density) { DpPerMin.toPx() }
     val channelPx = with(density) { ChannelWidth.toPx() }
     // How far along the hours the grid is scrolled (px); a new day starts from its beginning.
-    var scrollX by remember(ui.generation) { mutableFloatStateOf(0f) }
+    var scrollX by rememberSaveable(ui.generation) { mutableFloatStateOf(0f) }
     // Today's guide moves on with the time (followNow): the scroll moves back as much, so the hours on screen stay (at
     // the start, what's on now stays near the left as the programmes move along).
-    var scrolledFrom by remember(ui.generation) { mutableLongStateOf(ui.from) }
+    var scrolledFrom by rememberSaveable(ui.generation) { mutableLongStateOf(ui.from) }
     LaunchedEffect(ui.from) {
         if (ui.from > scrolledFrom) scrollX = max(0f, scrollX - (ui.from - scrolledFrom) / 60f * pxPerMin)
         scrolledFrom = ui.from
@@ -356,8 +406,36 @@ private fun GuideGrid(
     // The day of the hours on screen, along the top (only told again when it changes).
     val shownDay by remember(ui.from, ui.now) { derivedStateOf { dayLabel(ui.from + (scrollX / pxPerMin * 60).toLong(), ui.now) } }
     val titleRoom = with(density) { 56.dp.toPx() }
+    val gapPx = with(density) { 3.dp.roundToPx() }
+    val rowPx = with(density) { RowHeight.roundToPx() }
+    // Only the hours on screen are drawn, half an hour at a time, and a programme either side of them (near): each row that
+    // comes into sight is quicker to make.
+    val hours by remember(ui.from, viewport) {
+        derivedStateOf {
+            val start = ui.from + (scrollX / pxPerMin / 30).toLong() * HALF_HOUR
+            start to start + (viewport / pxPerMin * 60).toLong() + HALF_HOUR
+        }
+    }
+    val remote = LocalRemoteDevice.current
+    val notes = focusNotes()
+    val measurer = rememberTextMeasurer(cacheSize = 400)
+    val titleStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = LocalContentColor.current)
+    val timeStyle = MaterialTheme.typography.bodySmall.copy(color = Palette.TextDim)
+    val words = remember(measurer, titleStyle, timeStyle, timeOf) { BlockWords(measurer, titleStyle, timeStyle, timeOf) }
+    // A few rows above and below those on screen are made ready.
+    val list = rememberLazyListState(LazyLayoutCacheWindow(ahead = RowHeight * 3, behind = RowHeight * 3))
+    val scope = rememberCoroutineScope()
+    val keys = remember(list, scope) { GuideKeys(list, scope) }
+    SideEffect {
+        keys.visibleFrom = { ui.from + (scrollX / pxPerMin * 60).toLong() }
+        keys.show(rows, ui.now)
+    }
 
-    Box(modifier.fillMaxWidth().onSizeChanged { viewport = it.width - channelPx }.scrollable(scrollState, Orientation.Horizontal)) {
+    Box(
+        modifier.fillMaxWidth().onSizeChanged { viewport = it.width - channelPx }
+            // The grid brings programmes into sight itself (scrollToShow).
+            .scrollable(scrollState, Orientation.Horizontal, overscrollEffect = null, bringIntoViewSpec = StaysPut),
+    ) {
         Column(Modifier.fillMaxSize()) {
             // The times along the top.
             Row(Modifier.fillMaxWidth().height(RulerHeight)) {
@@ -374,34 +452,38 @@ private fun GuideGrid(
                 }
             }
             HorizontalDivider(color = Palette.Border)
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(
+                Modifier.fillMaxSize().guideKeys(keys, rowPx) { shown.value?.let { Spot(it.channel, it.id) } },
+                state = list,
+            ) {
                 items(rows, key = { it.channel.uuid }) { row ->
                     Row(Modifier.fillMaxWidth().height(RowHeight).padding(vertical = 2.dp)) {
-                        ChannelCell(row.channel, verb) { onPlay(row.channel) }
+                        val uuid = row.channel.uuid
+                        ChannelCell(row.channel, verb, Modifier.backTo("channel-$uuid", notes).spot(keys, Spot(uuid)) {}) { onPlay(row.channel) }
                         if (row.programmes.isEmpty()) {
-                            Box(Modifier.weight(1f).fillMaxHeight().padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
+                            // On a remote the highlight passes over it like over a programme, and OK plays the channel.
+                            val spot = Modifier.backTo("channel-$uuid-none", notes).spot(keys, Spot(uuid, NO_GUIDE)) { onFocused(row.channel, null) }
+                            val on = if (remote) spot.clip(BlockShape).clickable(onClickLabel = verb) { onPlay(row.channel) } else spot.focusable()
+                            Box(Modifier.weight(1f).fillMaxHeight().then(on).padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
                                 Text("No guide information", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
                             }
                         } else {
-                            val spans = row.programmes.map { it.span(ui.from, ui.to) }
-                            Timeline(spans, x, pxPerMin, gapPx = with(density) { 3.dp.roundToPx() }, Modifier.weight(1f).fillMaxHeight()) {
-                                row.programmes.forEachIndexed { i, p ->
-                                    val start = spans[i].startMin * pxPerMin
-                                    val room = max(0f, spans[i].lengthMin * pxPerMin - titleRoom)
-                                    // Partly scrolled off: its title stays in sight.
-                                    // With a remote: the one with the focus is the one described, and is brought into sight.
-                                    val end = start + spans[i].lengthMin * pxPerMin
-                                    val focus = Modifier.remoteFocus("programme-${p.id}", first = p.id == highlighted).onFocusChanged {
-                                        if (it.isFocused) {
-                                            onFocused(p)
-                                            if (start < scrollX) {
-                                                scrollX = start
-                                            } else if (end > scrollX + viewport) {
-                                                scrollX = min(start, end - viewport).coerceIn(0f, maxScroll)
-                                            }
+                            val programmes = remember(row, hours) { row.near(hours.first, hours.second) }
+                            val spans = remember(programmes, ui.from, ui.to) { programmes.map { it.span(ui.from, ui.to) } }
+                            Timeline(spans, x, pxPerMin, gapPx, Modifier.weight(1f).fillMaxHeight()) {
+                                programmes.forEachIndexed { i, p ->
+                                    key(p.id) {
+                                        val start = spans[i].startMin * pxPerMin
+                                        val end = start + spans[i].lengthMin * pxPerMin
+                                        // Partly scrolled off: its title stays in sight.
+                                        val room = max(0f, end - start - titleRoom)
+                                        // With a remote: the one with the focus is the one described, and is brought into sight.
+                                        val focus = Modifier.backTo("programme-${p.id}", notes, first = p.id == firstId).spot(keys, Spot(uuid, p.id), p) { upDown ->
+                                            onFocused(row.channel, p)
+                                            scrollX = scrollToShow(scrollX, start, end, viewport, max(0f, totalPx - viewport), upDown, titleRoom)
                                         }
+                                        ProgrammeBlock(p, ui.now, shown, words, focus, shift = { (scrollX - start).coerceIn(0f, room).roundToInt() }) { onOpen(p) }
                                     }
-                                    key(p.id) { ProgrammeBlock(p, ui.now, p.id == highlighted, timeOf, focus, shift = { (scrollX - start).coerceIn(0f, room).roundToInt() }) { onOpen(p) } }
                                 }
                             }
                         }
@@ -425,6 +507,47 @@ private fun GuideGrid(
     }
 }
 
+/** A focused programme moves nothing by itself: see [scrollToShow]. */
+@OptIn(ExperimentalFoundationApi::class)
+private object StaysPut : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+/** Up and Down for the rows ([GuideKeys]); coming down into them, the focus goes to what's highlighted ([current]). */
+private fun Modifier.guideKeys(keys: GuideKeys, rowPx: Int, current: () -> Spot?): Modifier =
+    onPreviewKeyEvent { event ->
+        val step = when (event.key) {
+            Key.DirectionDown -> 1
+            Key.DirectionUp -> -1
+            else -> {
+                keys.go(rowPx)
+                return@onPreviewKeyEvent false
+            }
+        }
+        event.type == KeyEventType.KeyDown && keys.move(step, rowPx)
+    }
+        .focusProperties { onEnter = { if (requestedFocusDirection == FocusDirection.Down) current()?.let(keys::enter) } }
+        .focusGroup()
+
+/** Something in the grid a remote can be on; [onFocus] hears whether Up or Down brought it here. */
+@Composable
+private fun Modifier.spot(keys: GuideKeys, spot: Spot, p: Programme? = null, onFocus: (upDown: Boolean) -> Unit): Modifier =
+    focusRequester(remember(keys, spot) { keys.requester(spot) }).onFocusChanged {
+        if (it.isFocused) {
+            val upDown = keys.focused(spot)
+            onFocus(upDown)
+            if (!upDown && p != null) keys.keep(p)
+        }
+    }
+
+/** [remoteFocus], for the first one and the one the screen is coming back to; for the others, only what they're called. */
+@Composable
+private fun Modifier.backTo(key: String, notes: FocusNotes?, first: Boolean = false): Modifier = when {
+    notes == null -> this
+    first || key == notes.last -> remoteFocus(key, first)
+    else -> onFocusChanged { if (it.isFocused) notes.focused(key) }
+}
+
 /**
  * Children placed along a time axis: each at its [spans] entry (minutes from the guide's start), [pxPerMin] wide per
  * minute less [gapPx], moved left by [scrollX] (read while placing, so scrolling only moves them).
@@ -444,9 +567,9 @@ private fun Timeline(spans: List<Span>, scrollX: () -> Float, pxPerMin: Float, g
 }
 
 @Composable
-private fun ChannelCell(channel: Channel, verb: String, onPlay: () -> Unit) {
+private fun ChannelCell(channel: Channel, verb: String, focus: Modifier, onPlay: () -> Unit) {
     Row(
-        Modifier.remoteFocus("channel-${channel.uuid}").width(ChannelWidth).fillMaxHeight().padding(horizontal = 6.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Elevated)
+        focus.width(ChannelWidth).fillMaxHeight().padding(horizontal = 6.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Elevated)
             .clickable(onClickLabel = verb, onClick = onPlay).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -458,27 +581,53 @@ private fun ChannelCell(channel: Channel, verb: String, onPlay: () -> Unit) {
     }
 }
 
+/** How the programmes in the grid are written. */
+private class BlockWords(val measurer: TextMeasurer, val title: TextStyle, val time: TextStyle, val timeOf: (Long) -> String)
+
+/** A programme in the grid: drawn in one go, as there are dozens on screen and each row scrolled to makes more of them. */
 @Composable
-private fun ProgrammeBlock(p: Programme, now: Long, selected: Boolean, timeOf: (Long) -> String, focus: Modifier, shift: () -> Int, onClick: () -> Unit) {
+private fun ProgrammeBlock(p: Programme, now: Long, shown: State<Programme?>, words: BlockWords, focus: Modifier, shift: () -> Int, onClick: () -> Unit) {
+    val selected by remember(shown, p.id) { derivedStateOf { shown.value?.id == p.id } }
     val base = if (p.airing(now)) Palette.Elevated3 else Palette.Elevated2
     val fill = genreColour(p.genreGroup())?.let { lerp(base, it, 0.3f) } ?: base
-    val border = when {
-        selected -> Palette.Accent
-        p.markedRecording() -> Palette.Danger
-        else -> Color.Transparent
-    }
-    Box(
-        focus.fillMaxSize().alpha(if (p.past(now)) 0.55f else 1f).clip(RoundedCornerShape(6.dp)).background(fill)
-            .border(if (selected) 2.dp else 1.dp, border, RoundedCornerShape(6.dp)).clickable(onClick = onClick),
-    ) {
-        if (p.dvr?.state == "recording") Box(Modifier.width(3.dp).fillMaxHeight().background(Palette.Danger))
-        Column(Modifier.offset { IntOffset(shift(), 0) }.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (p.markedRecording()) RecDot()
-                Text(p.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val marked = p.markedRecording()
+    val time = "${words.timeOf(p.start)}–${words.timeOf(p.stop)}"
+    Spacer(
+        focus.fillMaxSize().alpha(if (p.past(now)) 0.55f else 1f).clip(BlockShape).drawWithCache {
+            val edge = 8.dp.toPx()
+            val top = 6.dp.toPx()
+            val dot = if (marked) 14.dp.toPx() else 0f
+            val room = (size.width - 2 * edge).toInt()
+            val title = words.measurer.measure(p.title, words.title, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = max(0, room - dot.toInt())))
+            val times = words.measurer.measure(time, words.time, TextOverflow.Clip, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = max(0, room)))
+            onDrawBehind {
+                drawRect(fill)
+                if (p.dvr?.state == "recording") drawRect(Palette.Danger, size = Size(3.dp.toPx(), size.height))
+                if (room >= edge) translate(left = edge + shift(), top = top) {
+                    if (marked) drawCircle(Palette.Danger, 3.5.dp.toPx(), Offset(5.dp.toPx(), title.size.height / 2f))
+                    drawText(title, topLeft = Offset(dot, 0f))
+                    drawText(times, topLeft = Offset(0f, title.size.height.toFloat()))
+                }
+                val border = if (selected) Palette.Accent else if (marked) Palette.Danger else return@onDrawBehind
+                val line = (if (selected) 2.dp else 1.dp).toPx()
+                drawRoundRect(border, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), CornerRadius(6.dp.toPx() - line / 2), Stroke(line))
             }
-            Text("${timeOf(p.start)}–${timeOf(p.stop)}", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, maxLines = 1, overflow = TextOverflow.Clip)
+        }.semantics { text = AnnotatedString("${if (marked) "Recording: " else ""}${p.title}, $time") }.clickable(onClick = onClick),
+    )
+}
+
+/** What's highlighted, under the grid: a programme ([shown]), or a channel without guide information ([silent]). */
+@Composable
+private fun Highlighted(shown: State<Programme?>, silent: State<Channel?>, channels: List<Channel>, now: Long, verb: String, timeOf: (Long) -> String) {
+    val channel = silent.value
+    val p = shown.value
+    if (channel != null) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(channel.title(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("No guide information. Press OK to ${verb.lowercase()}.", style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim, modifier = Modifier.padding(top = 6.dp))
         }
+    } else if (p != null) {
+        Summary(p, channels.firstOrNull { it.uuid == p.channel }, now, timeOf)
     }
 }
 

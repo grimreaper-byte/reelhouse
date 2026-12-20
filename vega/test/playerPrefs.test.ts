@@ -26,6 +26,18 @@ test('the quality at home and away, each kept apart; null goes back to the defau
   expect(await new PlayerPrefs(s).quality(true)).toBeNull();
 });
 
+test('the volume settings; damaged or too far ones are made safe', async () => {
+  const s = storage();
+  const p = new PlayerPrefs(s);
+  expect(await p.volume()).toEqual({boostDb: 0, normalise: false});
+  await p.setVolume({boostDb: 12, normalise: true});
+  expect(await new PlayerPrefs(s).volume()).toEqual({boostDb: 12, normalise: true});
+  await p.setVolume({boostDb: 0, normalise: false});
+  expect(s.m.size).toBe(0);
+  expect(await new PlayerPrefs(storage({'reelhouse.volume': '{"boostDb":900,"normalise":1}'})).volume()).toEqual({boostDb: 30, normalise: false});
+  expect(await new PlayerPrefs(storage({'reelhouse.volume': 'nonsense'})).volume()).toEqual({boostDb: 0, normalise: false});
+});
+
 test('whether the time counts down', async () => {
   const s = storage();
   const p = new PlayerPrefs(s);

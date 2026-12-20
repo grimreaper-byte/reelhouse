@@ -34,6 +34,7 @@ import app.reelhouse.android.container
 import app.reelhouse.android.data.playback.AvSync
 import app.reelhouse.android.data.playback.Quality
 import app.reelhouse.android.data.update.AppUpdater
+import app.reelhouse.android.ui.common.LocalRemoteDevice
 import app.reelhouse.android.ui.common.formatSize
 import app.reelhouse.android.ui.common.startFocus
 import app.reelhouse.android.ui.components.Button
@@ -95,7 +96,7 @@ internal fun PlaybackSection() {
                 }
             },
             confirmButton = { TextButton(onClick = { syncing = false }) { Text("Done") } },
-            dismissButton = { TextButton(onClick = { set(0) }, enabled = sync != 0) { Text("Reset") } },
+            dismissButton = { TextButton(onClick = { set(0) }, enabled = sync != 0 || LocalRemoteDevice.current) { Text("Reset") } },
         )
     }
 

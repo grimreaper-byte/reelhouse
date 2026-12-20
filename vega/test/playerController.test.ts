@@ -89,6 +89,7 @@ function answer(id: number, req: PlaybackRequest, extra: Partial<PlaybackInfo> =
     req.audioIndex === 2 ||
     req.burnSubtitle != null ||
     !!req.audioOffsetMs ||
+    !!req.volume ||
     req.quality !== 'original';
   return {
     playId: `p${id}`,
@@ -122,6 +123,7 @@ function answer(id: number, req: PlaybackRequest, extra: Partial<PlaybackInfo> =
     audioOffsetMs: req.audioOffsetMs ?? 0,
     subtitleOffsetMs: req.subtitleOffsetMs ?? 0,
     offsetLimits: {audioMs: 10_000, subtitleMs: 600_000},
+    volumeLimits: {boostDb: 30},
     ...extra,
   };
 }
@@ -142,6 +144,7 @@ function setup(o: Setup = {}) {
   const saved = new Map<string, string>();
   const choices: Record<number, ItemChoices> = {...o.choices};
   const remaining = {on: false};
+  const volume = {kept: {boostDb: 0, normalise: false}};
   const api = {
     me: jest.fn(async () => ({user: {id: 1, username: 'viewer'}, defaults: o.defaults ?? {}} as unknown as MeResponse)),
     item: jest.fn(
@@ -177,6 +180,10 @@ function setup(o: Setup = {}) {
       setTimeRemaining: async on => {
         remaining.on = on;
       },
+      volume: async () => volume.kept,
+      setVolume: async v => {
+        volume.kept = v;
+      },
       itemChoices: async id => choices[id] ?? {},
       setItemChoices: async (id, c) => {
         choices[id] = c;
@@ -195,7 +202,7 @@ function setup(o: Setup = {}) {
   const media = () => medias[medias.length - 1];
   const states = () => api.progress.mock.calls.map(call => (call as unknown[])[3]);
   const lastRequest = () => api.playback.mock.calls[api.playback.mock.calls.length - 1][1] as PlaybackRequest;
-  return {c, api, deps, medias, media, states, lastRequest, choices, remaining};
+  return {c, api, deps, medias, media, states, lastRequest, choices, remaining, volume};
 }
 
 const flush = async () => {
@@ -870,6 +877,41 @@ describe('delays, and what was chosen for a film', () => {
     t.media().started();
     expect(t.media().currentTime).toBeCloseTo(200 + STREAM_LEAD_S);
     expect(t.c.getState().soundDelayMs).toBe(100);
+  });
+
+  test('the volume settings: kept for this device, and the server asked once the pressing stops', async () => {
+    const t = await playing();
+    expect(t.lastRequest().volume).toBeNull();
+    expect(t.c.volumeOffered()).toBe(true);
+    await playTo(t.media(), 200);
+    t.c.setVolume({boostDb: 5, normalise: false});
+    await advance(DELAY_SETTLE_MS - 100);
+    t.c.setVolume({boostDb: 99, normalise: true});
+    expect(t.c.getState().volume).toEqual({boostDb: 30, normalise: true});
+    expect(t.volume.kept).toEqual({boostDb: 30, normalise: true});
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    await advance(DELAY_SETTLE_MS + 100);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().volume).toEqual({boostDb: 30, normalise: true});
+    t.media().started();
+    expect(t.media().currentTime).toBeCloseTo(200 + STREAM_LEAD_S);
+    // Off again: the film as it is.
+    t.c.setVolume({boostDb: 0, normalise: false});
+    await advance(DELAY_SETTLE_MS + 100);
+    expect(t.lastRequest().volume).toBeNull();
+  });
+
+  test('the volume kept from before goes with the first start; a server that can\'t isn\'t offered it', async () => {
+    const t = setup();
+    t.volume.kept = {boostDb: 10, normalise: false};
+    t.api.playback.mockImplementationOnce(async (...args) => {
+      const info = await t.api.playback.getMockImplementation()!(...args);
+      return {...info, volumeLimits: undefined};
+    });
+    await t.c.start();
+    await flush();
+    expect(t.lastRequest().volume).toEqual({boostDb: 10, normalise: false});
+    expect(t.c.volumeOffered()).toBe(false);
   });
 
   test('put back before it settles: nothing starts again; and it stops at the limit', async () => {

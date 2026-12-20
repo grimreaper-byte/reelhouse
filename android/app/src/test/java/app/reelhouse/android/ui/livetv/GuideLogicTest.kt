@@ -113,6 +113,59 @@ class GuideLogicTest {
     }
 
     @Test
+    fun `going down the guide keeps to one time, however long the programmes on the way are`() {
+        val channels = listOf("a", "b", "c", "d").map { Channel(it, it) }
+        val rows = guideRows(
+            channels,
+            listOf(
+                p(1, "a", at(19, 50), at(20, 50)), p(2, "a", at(20, 50), at(22, 0)),
+                p(3, "b", at(11, 0), at(23, 0)), // all day
+                p(4, "c", at(19, 40), at(20, 15)), p(5, "c", at(20, 15), at(21, 0)), p(6, "c", at(21, 0), at(22, 0)),
+                p(7, "d", at(20, 30), at(21, 30)), // nothing yet
+            ),
+        )
+        val from = at(19, 30)
+        // From what's on now: what's on now on each, also once it's later than when the first one was reached.
+        val kept = keptTime(rows[0].programmes[0], now, from)
+        assertEquals(listOf(1L, 3L, 4L, 7L), rows.map { it.at(kept.at(now))?.id })
+        assertEquals(listOf(1L, 3L, 5L, 7L), rows.map { it.at(kept.at(at(20, 20)))?.id })
+        // From a later one: what's on as it starts.
+        val later = keptTime(rows[0].programmes[1], now, from)
+        assertEquals(KeptTime(false, at(20, 50)), later)
+        assertEquals(listOf(2L, 3L, 5L, 7L), rows.map { it.at(later.at(now))?.id })
+        // Scrolled on past now, with a long programme: the hours on screen, not now's off to the left.
+        assertEquals(KeptTime(false, at(21, 0)), keptTime(rows[1].programmes[0], now, at(21, 0)))
+        assertNull(GuideRow(channels[0], emptyList()).at(now))
+    }
+
+    @Test
+    fun `the hours near those on screen are drawn, with a programme on either side to go on to`() {
+        val row = GuideRow(Channel("a", "a"), (0..9).map { p(it.toLong(), "a", at(10 + it, 0), at(11 + it, 0)) })
+        assertEquals(listOf(2L, 3L, 4L, 5L), row.near(at(13, 0), at(15, 0)).map { it.id })
+        assertEquals(listOf(0L, 1L, 2L), row.near(at(9, 0), at(12, 0)).map { it.id })
+        // None in those hours: the ones nearest.
+        val gap = GuideRow(Channel("a", "a"), listOf(p(1, "a", at(8, 0), at(9, 0)), p(2, "a", at(20, 0), at(21, 0))))
+        assertEquals(listOf(1L, 2L), gap.near(at(12, 0), at(14, 0)).map { it.id })
+        assertEquals(listOf(2L), gap.near(at(22, 0), at(23, 0)).map { it.id })
+        assertEquals(listOf(1L), gap.near(at(5, 0), at(6, 0)).map { it.id })
+        assertTrue(GuideRow(Channel("a", "a"), emptyList()).near(0, 1).isEmpty())
+    }
+
+    @Test
+    fun `left and right bring a programme into sight, up and down leave the hours as they are`() {
+        assertEquals(100f, scrollToShow(100f, 150f, 300f, 800f, 2000f, upDown = false, room = 56f))
+        assertEquals(150f, scrollToShow(400f, 150f, 500f, 800f, 2000f, upDown = false, room = 56f))
+        assertEquals(200f, scrollToShow(0f, 700f, 1000f, 800f, 2000f, upDown = false, room = 56f))
+        assertEquals(300f, scrollToShow(0f, 300f, 1500f, 800f, 2000f, upDown = false, room = 56f))
+        // Up and down: some of it shows, so nothing moves.
+        assertEquals(400f, scrollToShow(400f, 150f, 500f, 800f, 2000f, upDown = true, room = 56f))
+        assertEquals(0f, scrollToShow(0f, 700f, 1000f, 800f, 2000f, upDown = true, room = 56f))
+        // Hardly any of it does, or none.
+        assertEquals(220f, scrollToShow(0f, 780f, 1020f, 800f, 2000f, upDown = true, room = 56f))
+        assertEquals(20f, scrollToShow(400f, 20f, 90f, 800f, 2000f, upDown = true, room = 56f))
+    }
+
+    @Test
     fun `how long, how far through, and the words for it`() {
         val news = p(1, "a", at(20, 0), at(21, 0))
         assertTrue(news.airing(now))

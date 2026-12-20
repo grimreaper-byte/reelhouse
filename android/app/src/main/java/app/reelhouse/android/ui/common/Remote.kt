@@ -158,15 +158,37 @@ fun Modifier.remoteFocus(key: Any, first: Boolean = false): Modifier {
     val name = key.toString()
     val requester = remember { FocusRequester() }
     LaunchedEffect(name, first) {
-        if (memory.key() == name || (first && memory.key() == null)) {
+        val wanted = { memory.key() == name || (first && memory.key() == null) }
+        if (wanted()) {
             withFrameNanos { }
-            if (runCatching { requester.requestFocus() }.isSuccess) memory.hadFocus = true
+            // Not if the remote has gone on to something else meanwhile.
+            if (wanted() && runCatching { requester.requestFocus() }.isSuccess) memory.hadFocus = true
         }
     }
     return focusRequester(requester).onFocusChanged {
         if (it.isFocused) {
             memory.hadFocus = true
             memory.remember(name)
+        }
+    }
+}
+
+/** What last had the focus on this screen; [focused] tells it what has it now. */
+class FocusNotes internal constructor(val last: String?, private val tell: (String) -> Unit) {
+    fun focused(key: String) = tell(key)
+}
+
+/**
+ * For a grid with so many things on it that a [remoteFocus] for each is slow to make (the guide): only the one the focus
+ * comes back to ([FocusNotes.last], as the grid appears) and the first need it, the others just tell what they are.
+ */
+@Composable
+fun focusNotes(): FocusNotes? {
+    val memory = LocalFocusMemory.current ?: return null
+    return remember(memory) {
+        FocusNotes(memory.key()) {
+            memory.hadFocus = true
+            memory.remember(it)
         }
     }
 }
@@ -185,10 +207,10 @@ fun Modifier.startFocus(): Modifier {
 
 /**
  * A row that scrolls sideways: the focus stays on its last card rather than jumping up to whatever is nearest, and coming
- * back to the row it returns to the card it left.
+ * back to the row it returns to the card it left ([first] the first time).
  */
-fun Modifier.focusRow(): Modifier =
-    focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Right) cancelFocusChange() } }.focusRestorer().focusGroup()
+fun Modifier.focusRow(first: FocusRequester = FocusRequester.Default): Modifier =
+    focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Right) cancelFocusChange() } }.focusRestorer(first).focusGroup()
 
 /**
  * A panel over something that can take the focus too, on a remote: the arrows stay among the panel's buttons, rather than

@@ -2,6 +2,7 @@
 // (data/events/LiveUpdates.kt): server-sent events, parsed here from the text as it arrives.
 
 import {RemoteCommand, remoteCommandFrom} from '../remote/remote';
+import {NewTitle, newTitlesFrom} from './newTitles';
 
 /** One event as sent: its type (the `event:` line) and its data. */
 export interface RawEvent {
@@ -66,6 +67,8 @@ export type ServerEvent =
   | {kind: 'requests'}
   /** A library's items changed; all: everything may have (a library gone, another order, Coming soon on or off). */
   | {kind: 'library'; all: boolean}
+  /** Films and episodes were added, for the notes in the corner (newTitles.ts). */
+  | {kind: 'added'; titles: NewTitle[]}
   /** A phone's command for this TV. */
   | {kind: 'remote'; command: RemoteCommand}
   /** This TV's stream as a target opened: it tells Reelhouse again what it offers. */
@@ -82,6 +85,10 @@ export function parseServerEvent(e: RawEvent): ServerEvent | null {
       return {kind: 'requests'};
     case 'library':
       return {kind: 'library', all: /"(deleted|order)":true/.test(e.data)};
+    case 'added': {
+      const titles = newTitlesFrom(e.data);
+      return titles ? {kind: 'added', titles} : null;
+    }
     case 'remote-hello':
       return {kind: 'remote-hello'};
     case 'remote': {

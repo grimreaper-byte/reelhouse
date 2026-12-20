@@ -44,6 +44,7 @@ import {
   usableMarkers,
 } from './logic';
 import {Cue, cuesAt, parseVtt} from './vtt';
+import {clampBoost, sameVolume, VOLUME_OFF, volumeRequest, VolumeSettings} from './volume';
 import {RemoteCommand, RemoteControls, RemoteVolume} from '../remote/remote';
 
 /** The part of Vega's VideoPlayer the controller uses (an HTMLMediaElement). */
@@ -98,6 +99,8 @@ export interface PlayerDeps {
     setQuality(atHome: boolean, id: string): Promise<void>;
     timeRemaining(): Promise<boolean>;
     setTimeRemaining(on: boolean): Promise<void>;
+    volume(): Promise<VolumeSettings>;
+    setVolume(v: VolumeSettings): Promise<void>;
     itemChoices(id: number): Promise<ItemChoices>;
     setItemChoices(id: number, choices: ItemChoices): Promise<void>;
   };
@@ -136,6 +139,8 @@ export interface PlayerState {
   subtitleDelayMs: number | null;
   /** The time counts down what's left. */
   timeRemaining: boolean;
+  /** Volume normalisation and amplification, for everything on this device. */
+  volume: VolumeSettings;
   status: string | null;
   error: string | null;
   /** The subtitles showing (a text track drawn by the app); burned-in ones are in the picture. */
@@ -228,6 +233,7 @@ const INITIAL: PlayerState = {
   soundDelayMs: 0,
   subtitleDelayMs: null,
   timeRemaining: false,
+  volume: VOLUME_OFF,
   status: null,
   error: null,
   subtitle: null,
@@ -265,6 +271,8 @@ export class PlayerController {
   /** The delays the server was asked for with what's playing: the sound's, and burned-in subtitles'. */
   private madeSoundMs = 0;
   private madeBurnedMs = 0;
+  private madeVolume = VOLUME_OFF;
+  private volumeLoaded: Promise<void> | null = null;
   private delayTimer: ReturnType<typeof setTimeout> | null = null;
   private markers: Segment[] = [];
   private readonly dismissed = new Set<string>();
@@ -377,6 +385,10 @@ export class PlayerController {
       .catch(() => {});
     this.deps.prefs.timeRemaining().then(
       timeRemaining => this.set({timeRemaining}),
+      () => {},
+    );
+    this.volumeLoaded = this.deps.prefs.volume().then(
+      volume => this.set({volume}),
       () => {},
     );
     this.tickTimer = setInterval(() => this.tick(), TICK_MS);
@@ -550,6 +562,7 @@ export class PlayerController {
     this.set({
       ...INITIAL,
       timeRemaining: this.state.timeRemaining,
+      volume: this.state.volume,
       item: sameItem ? this.state.item : null,
       showTitle: sameItem ? this.state.showTitle : null,
     });
@@ -595,6 +608,7 @@ export class PlayerController {
     if (!this.deps.api.url('/') && !(await this.deps.awaitRoute(ROUTE_WAIT_MS)))
       return fail("Reelhouse can't be reached");
     await Promise.race([this.defaultsLoaded, sleep(DEFAULTS_WAIT_MS)]);
+    await this.volumeLoaded;
     let res: PlaybackInfo;
     try {
       const all = await this.deps.caps();
@@ -609,6 +623,7 @@ export class PlayerController {
       const ask = (force: boolean, previous: string | null | undefined) => {
         this.madeSoundMs = this.state.soundDelayMs;
         this.madeBurnedMs = this.burnedDelay();
+        this.madeVolume = this.state.volume;
         return this.deps.api.playback(this.itemId, {
           caps,
           quality,
@@ -616,6 +631,7 @@ export class PlayerController {
           burnSubtitle: this.burnSubtitle,
           audioOffsetMs: this.madeSoundMs,
           subtitleOffsetMs: this.madeBurnedMs,
+          volume: volumeRequest(this.madeVolume),
           forceTranscode: force,
           previousSession: previous ?? null,
         });
@@ -1288,10 +1304,30 @@ export class PlayerController {
     this.settleDelays();
   }
 
-  /** A delay the server makes has changed: the film starts again here once the pressing has stopped. */
+  /** This server can change the volume (older ones can't: the settings aren't offered). */
+  volumeOffered(): boolean {
+    return this.info?.volumeLimits != null;
+  }
+
+  /** Volume normalisation and amplification: kept for everything on this device, and heard once the film starts again. */
+  setVolume(v: VolumeSettings): void {
+    const volume = {boostDb: clampBoost(v.boostDb, this.info?.volumeLimits?.boostDb), normalise: v.normalise};
+    if (sameVolume(volume, this.state.volume)) return;
+    this.deps.prefs.setVolume(volume).catch(() => {});
+    this.set({volume});
+    this.settleDelays();
+  }
+
+  /** Something the server does to the film has changed: it starts again here once the pressing has stopped. */
   private settleDelays(): void {
     this.clearDelayTimer();
-    if (this.state.soundDelayMs === this.madeSoundMs && this.burnedDelay() === this.madeBurnedMs) return;
+    if (
+      this.state.soundDelayMs === this.madeSoundMs &&
+      this.burnedDelay() === this.madeBurnedMs &&
+      sameVolume(this.state.volume, this.madeVolume)
+    ) {
+      return;
+    }
     this.delayTimer = setTimeout(() => {
       this.delayTimer = null;
       this.restart();

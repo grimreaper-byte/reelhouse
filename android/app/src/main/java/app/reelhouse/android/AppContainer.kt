@@ -7,6 +7,7 @@ import app.reelhouse.android.data.api.ReelhouseApi
 import app.reelhouse.android.data.connection.ConnectionManager
 import app.reelhouse.android.data.connection.RoutePlanner
 import app.reelhouse.android.data.events.LiveUpdates
+import app.reelhouse.android.data.events.NewTitles
 import app.reelhouse.android.data.events.ServerEvent
 import app.reelhouse.android.data.downloads.DownloadManager
 import app.reelhouse.android.data.downloads.DownloadStore
@@ -81,6 +82,9 @@ class AppContainer(app: Application) {
         remoteSharedOn.value = on
     }
 
+    /** The notes in the corner when a film or episode is added (Settings; off unless switched on). */
+    val newTitles = NewTitles(prefs)
+
     /** A message for the pairing screen, e.g. why this device was signed out. */
     val notice = MutableStateFlow<String?>(null)
 
@@ -121,7 +125,10 @@ class AppContainer(app: Application) {
                 val all = downloadStore.downloads.value
                 val gone = downloadsToRemove(before, after, all)
                 if (gone.isNotEmpty() && gone.size == all.size) downloads.removeAll() else gone.forEach { downloads.remove(it.itemId) }
-                if (before != null && after?.serverId != before?.serverId) itemPrefs.clear()
+                if (before != null && after?.serverId != before?.serverId) {
+                    itemPrefs.clear()
+                    newTitles.clear()
+                }
                 before = after
             }
         }
@@ -133,6 +140,7 @@ class AppContainer(app: Application) {
                     ServerEvent.RemoteHello -> if (remoteTargetOn.value) remoteReceiver.hello()
                     is ServerEvent.DefaultsChanged -> connection.serverDefaultsChanged(e.defaults)
                     ServerEvent.Resync, ServerEvent.LiveTvChanged -> connection.refreshServerDefaults()
+                    is ServerEvent.TitlesAdded -> newTitles.added(e.titles)
                     is ServerEvent.RequestsChanged -> connection.requestsChanged(e.count)
                     else -> Unit
                 }

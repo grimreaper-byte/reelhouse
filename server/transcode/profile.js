@@ -1,5 +1,6 @@
 // Playback decisions: can the browser play the file as-is ("direct"), or do we transcode to HLS?
 import { exactRate } from './even-timestamps.js';
+import { volumeSettings } from './volume.js';
 
 export const QUALITIES = [
   { id: 'original', label: 'Original', height: null, bitrate: null },
@@ -72,7 +73,7 @@ export function decide(media, caps = {}, opts = {}) {
   const defaultAudio = selectAudio(media, null);
   // A player that plays files itself (the Kodi add-on) always takes the original; nothing is converted for it.
   if (opts.direct) {
-    return { mode: 'direct', reasons, quality: qualityById('original'), audio, burnSubtitle: null, audioOffsetMs: 0, subtitleOffsetMs: 0 };
+    return { mode: 'direct', reasons, quality: qualityById('original'), audio, burnSubtitle: null, audioOffsetMs: 0, subtitleOffsetMs: 0, volume: null };
   }
 
   if (!video) reasons.push('no video stream');
@@ -109,6 +110,9 @@ export function decide(media, caps = {}, opts = {}) {
   // Browsers can't play audio early/late relative to the picture, so an offset needs conversion.
   const audioOffsetMs = audio ? clampOffset(opts.audioOffsetMs, MAX_AUDIO_OFFSET_MS) : 0;
   if (audioOffsetMs) reasons.push('audio sync adjustment');
+  // Asked for only by players that can't change the sound themselves (transcode/volume.js).
+  const volume = audio ? volumeSettings(opts.volume) : null;
+  if (volume) reasons.push('volume settings');
   const subtitleOffsetMs = burnSubtitle != null ? clampOffset(opts.subtitleOffsetMs, MAX_SUBTITLE_OFFSET_MS) : 0;
   if (opts.forceTranscode) reasons.push('transcode requested');
   // The picture travels as it is when the player can play it and only the sound or the file's container needs
@@ -127,7 +131,7 @@ export function decide(media, caps = {}, opts = {}) {
   }
   const videoCopy = reasons.length > 0 && reasons.every(soundOrContainer) && copyable;
   return {
-    mode: reasons.length ? 'hls' : 'direct', reasons, quality, audio, burnSubtitle, audioOffsetMs, subtitleOffsetMs, videoCopy, directIfNoCopy,
+    mode: reasons.length ? 'hls' : 'direct', reasons, quality, audio, burnSubtitle, audioOffsetMs, subtitleOffsetMs, volume, videoCopy, directIfNoCopy,
   };
 }
 
@@ -139,7 +143,7 @@ function millisecondJudder(fps) {
 
 /** A reason to convert that's only about the sound or the file around the picture. */
 const soundOrContainer = (reason) => reason.endsWith(' container') || reason.endsWith(' audio')
-  || reason === 'alternate audio track' || reason.startsWith('MKV ');
+  || reason === 'alternate audio track' || reason === 'volume settings' || reason.startsWith('MKV ');
 
 /**
  * The first content-encoded Matroska track (e.g. header removal compression from old mkvmerge

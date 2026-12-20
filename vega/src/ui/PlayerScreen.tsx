@@ -29,7 +29,7 @@ import {Cue} from '../player/vtt';
 import {awaitRoute} from '../connection/awaitRoute';
 import {useServices} from '../services';
 import {ChoiceMenu} from './components/ChoiceMenu';
-import {DelayKind, DelayPanel} from './components/DelayPanel';
+import {BoostPanel, DelayKind, DelayPanel, volumeChoices} from './components/DelayPanel';
 import {RemoteImage} from './components/RemoteImage';
 import {CardButton, ErrorBox, Shade} from './components/PlayerParts';
 import {Icon, IconName} from './components/Icon';
@@ -141,8 +141,8 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
    */
   const [zone, setZone] = useState<Zone>('buttons');
   const [menu, setMenu] = useState<Menu | null>(null);
-  /** A delay being set, in its panel over the film (the controls out of the way). */
-  const [panel, setPanel] = useState<DelayKind | null>(null);
+  /** A delay or the amplification being set, in its panel over the film (the controls out of the way). */
+  const [panel, setPanel] = useState<DelayKind | 'volume' | null>(null);
   const [lastKey, setLastKey] = useState(0);
 
   const show = (at: Zone) => {
@@ -252,11 +252,12 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
     BACK_SCREEN,
   );
 
-  const adjust = (kind: DelayKind) => {
+  const adjust = (kind: DelayKind | 'volume') => {
     setPanel(kind);
     setControls(false); // the film alone, to judge it by
   };
   const settings = (): MenuChoice[] => [
+    ...(controller.volumeOffered() ? volumeChoices(s.volume, v => controller.setVolume(v), () => adjust('volume')) : []),
     {key: 'sound', label: 'Sound delay', detail: delayLabel(s.soundDelayMs), pick: () => adjust('sound')},
     ...(s.subtitleDelayMs != null
       ? [{key: 'subs', label: 'Subtitle delay', detail: delayLabel(s.subtitleDelayMs), pick: () => adjust('subtitles')}]
@@ -336,7 +337,9 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
           onClose={() => setMenu(null)}
         />
       ) : null}
-      {panel && !upNextShows && !s.error ? (
+      {panel === 'volume' && !upNextShows && !s.error ? (
+        <BoostPanel volume={s.volume} onChange={v => controller.setVolume(v)} onDone={() => setPanel(null)} />
+      ) : panel && panel !== 'volume' && !upNextShows && !s.error ? (
         <DelayPanel
           kind={panel}
           ms={panel === 'sound' ? s.soundDelayMs : s.subtitleDelayMs ?? 0}

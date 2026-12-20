@@ -15,6 +15,7 @@ import {
   videoEncoderArgs,
 } from './hls.js';
 import { qualitiesFor, qualityById } from './profile.js';
+import { volumeFilters } from './volume.js';
 
 const log = logger('livetv');
 
@@ -60,12 +61,12 @@ export const liveConversionCount = () => sessions.size;
  * `channel.radio` converts the sound alone; a channel found to have no picture switches to that and calls
  * `onRadio()` (so it's listed as radio from then on).
  */
-export async function startLiveSession({ channel, quality, userId, streamUrl, onRadio }) {
+export async function startLiveSession({ channel, quality, volume, userId, streamUrl, onRadio }) {
   // A preset that isn't below the channel (as far as is known yet) means the original, as for files.
   if (!liveQualities(pictures.get(channel.uuid), { radio: channel.radio }).some((q) => q.id === quality.id)) {
     quality = qualityById('original');
   }
-  const session = new LiveSession({ channel, quality, userId, streamUrl, onRadio });
+  const session = new LiveSession({ channel, quality, volume, userId, streamUrl, onRadio });
   sessions.set(session.id, session);
   try {
     await session.start();
@@ -100,12 +101,13 @@ export function streamProblem(stderr, { started = false } = {}) {
 }
 
 class LiveSession {
-  constructor({ channel, quality, userId, streamUrl, onRadio }) {
+  constructor({ channel, quality, volume = null, userId, streamUrl, onRadio }) {
     this.id = crypto.randomBytes(16).toString('hex');
     this.channel = channel;
     this.radio = !!channel.radio;
     this.onRadio = onRadio;
     this.quality = quality;
+    this.volume = volume; // volume normalisation and amplification (volume.js), for players that can't do it
     this.video = null; // the channel's picture size, once ffmpeg has described the stream
     this.userId = userId;
     this.streamUrl = streamUrl;
@@ -372,6 +374,7 @@ export function liveArgs(session, url, { append = false, startNumber = 0 } = {})
   const encoder = radio ? null : pickEncoder(session);
   session.encoder = encoder;
   const abr = quality.bitrate && quality.bitrate <= 2000 ? '128k' : '192k';
+  const shape = volumeFilters(session.volume);
   const flags = ['delete_segments', 'temp_file', 'independent_segments'];
   if (append) flags.push('append_list', 'discont_start');
   // Radio: the sound alone. Television: yadif deinterlaces only the frames marked interlaced, so progressive
@@ -390,6 +393,7 @@ export function liveArgs(session, url, { append = false, startNumber = 0 } = {})
     '-rw_timeout', '15000000',
     '-i', url,
     ...picture,
+    ...(shape.length ? ['-af', shape.join(',')] : []),
     '-c:a', 'aac', '-ac', '2', '-b:a', abr,
     '-sn', '-dn', '-map_metadata', '-1', '-max_muxing_queue_size', '4096',
     // The stream's clock starts with its first picture. ffmpeg starts it 0.7 s before, and the Vega app's player plays

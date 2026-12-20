@@ -25,6 +25,7 @@ import {
 import {followServerName} from '../deviceName';
 import {commandAction} from '../remote/dispatch';
 import {useConnection, useProfile, useServices} from '../services';
+import {NewTitleNote} from './components/NewTitleNote';
 import {useToast} from './components/Toast';
 import {FilmScreen} from './FilmScreen';
 import {GuideScreen} from './GuideScreen';
@@ -210,6 +211,7 @@ export function Root() {
             />
           ) : null,
         )}
+        <NewTitleNote overPlayer={playing} />
       </View>
     </NavContext.Provider>
   );

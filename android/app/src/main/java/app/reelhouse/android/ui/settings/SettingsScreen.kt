@@ -177,6 +177,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPairTv: () -> U
             }
 
             PlaybackSection()
+            NotificationsSection()
             RemoteSection()
 
             Section("Downloads")
@@ -285,6 +286,32 @@ internal fun Row2(label: String, value: String) {
 /** Material's, but off shows too: its thumb and border are the outline colour, here nearly the background. */
 @Composable
 private fun SettingSwitch(): SwitchColors = SwitchDefaults.colors(uncheckedThumbColor = Palette.TextDim, uncheckedBorderColor = Palette.TextFaint)
+
+/** The notes in the corner when something is added (data/events/NewTitles.kt); switching them on shows what they look like. */
+@Composable
+private fun NotificationsSection() {
+    val c = LocalContext.current.container
+    val on by c.newTitles.on.collectAsState()
+    val defaults by c.connection.serverDefaults.collectAsState()
+    Section("Notifications")
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, null, TextRing, role = Role.Switch) { c.newTitles.set(it) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Show new films and episodes")
+            Text(
+                "A note in the top right corner when a film or episode is added to a library you can open, while " +
+                    "Reelhouse is open here and also while something is playing." +
+                    // An older Reelhouse says nothing, however the switch is.
+                    if (defaults?.tellsAdded == false) " Your Reelhouse needs version 0.33.0 or later for this." else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.TextDim,
+            )
+        }
+        Switch(checked = on, onCheckedChange = null, colors = SettingSwitch())
+    }
+}
 
 /**
  * The phone remote: whether a phone may control this device (on by default on a TV box), and what it is. A phone has

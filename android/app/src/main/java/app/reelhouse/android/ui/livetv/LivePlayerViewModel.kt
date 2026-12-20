@@ -28,11 +28,13 @@ import app.reelhouse.android.data.playback.AvSync
 import app.reelhouse.android.data.playback.PictureTiming
 import app.reelhouse.android.data.playback.Quality
 import app.reelhouse.android.data.playback.TimedRenderersFactory
+import app.reelhouse.android.data.playback.VolumeSettings
 import app.reelhouse.android.data.remote.RemoteCommand
 import app.reelhouse.android.data.remote.RemoteControls
 import app.reelhouse.android.data.remote.RemoteVolume
 import app.reelhouse.android.ui.common.errorText
 import app.reelhouse.android.ui.player.PlayerViewModel
+import app.reelhouse.android.ui.player.VolumeControl
 import app.reelhouse.android.ui.player.chooseQuality
 import app.reelhouse.android.ui.player.subtitlesOffAtFirst
 import kotlinx.coroutines.CancellationException
@@ -68,6 +70,8 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
         /** What it's converted at, and the qualities worth offering for this channel. */
         val quality: String? = null,
         val qualities: List<Quality> = emptyList(),
+        /** Volume normalisation and amplification, for everything on this device. */
+        val shape: VolumeSettings = VolumeSettings(),
         /** The channel isn't there any more: back to the guide. */
         val missing: Boolean = false,
     )
@@ -76,7 +80,10 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
     private var syncMs = AvSync.clamp(c.prefs.avSyncMs)
     private val timing = PictureTiming(c.prefs.pictureDelayUs)
 
-    val player: ExoPlayer = ExoPlayer.Builder(context, TimedRenderersFactory(context, timing, manualUs = { syncMs * 1000L }))
+    /** Volume normalisation and amplification. */
+    private val shaping = VolumeControl(c.prefs)
+
+    val player: ExoPlayer = ExoPlayer.Builder(context, TimedRenderersFactory(context, timing, { syncMs * 1000L }, shaping.processor))
         // Through the app's HTTP client, as films: the current route (maybe the tunnel).
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(c.http))))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -84,7 +91,7 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
         .build()
         .apply { trackSelectionParameters = subtitlesOffAtFirst(trackSelectionParameters) }
 
-    private val _ui = MutableStateFlow(Ui(radio = radio))
+    private val _ui = MutableStateFlow(Ui(radio = radio, shape = shaping.settings))
     val ui: StateFlow<Ui> = _ui.asStateFlow()
 
     private var channelUuid = channelUuid
@@ -323,6 +330,12 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
         c.prefs.setQuality(atHome(), id)
         restarts = 0
         start()
+    }
+
+    /** Heard at once, and kept for everything played on this device. */
+    fun setShape(settings: VolumeSettings) {
+        val kept = shaping.set(player, settings)
+        _ui.update { it.copy(shape = kept) }
     }
 
     /** Left the app: the stream stops now (freeing Tvheadend's tuner) rather than playing to nobody. */

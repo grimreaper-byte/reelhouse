@@ -43,7 +43,7 @@ function drop(client, end = false) {
   client.onClose?.(client);
 }
 
-/** [data] can be a function of the user, for an event whose contents differ from person to person. */
+/** [data] can be a function of the user, for an event whose contents differ from person to person (null: not for them). */
 function send(type, data, allowed) {
   for (const client of clients) {
     const user = client.currentUser();
@@ -52,7 +52,9 @@ function send(type, data, allowed) {
       continue;
     }
     if (allowed && !allowed(user)) continue;
-    client.res.write(`event: ${type}\ndata: ${JSON.stringify(typeof data === 'function' ? data(user) : data)}\n\n`);
+    const theirs = typeof data === 'function' ? data(user) : data;
+    if (theirs == null) continue;
+    client.res.write(`event: ${type}\ndata: ${JSON.stringify(theirs)}\n\n`);
   }
 }
 
@@ -99,6 +101,14 @@ export function accessChanged(userId) {
 /** Files new to a library being read (the top bar's "Adding …"), for those who can open it; see scanner/index.js. */
 export function scanProgress(data) {
   send('scan', data, (user) => canAccessLibrary(user, data.libraryId));
+}
+
+/**
+ * New films and episodes, for the notes apps show in the corner (server/added.js): [notesFor](user) is what each person
+ * is told, or null for nothing.
+ */
+export function titlesAdded(libraryId, notesFor) {
+  send('added', notesFor, (user) => canAccessLibrary(user, libraryId));
 }
 
 /** A user's watch state changed for these items; only that user's pages and apps hear about it. */

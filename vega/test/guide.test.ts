@@ -16,10 +16,13 @@ import {
   genreGroup,
   guideRows,
   halfHours,
+  keptTime,
   lengthText,
   markedRecording,
   mergeEvents,
   mix,
+  near,
+  programmeAt,
   progress,
   recordAction,
   recordedText,
@@ -234,5 +237,44 @@ describe('the grid', () => {
     expect(scrollToShow(0, 300, 1500, 800, 2000)).toBe(300);
     // Never past the end.
     expect(scrollToShow(0, 2500, 3000, 800, 2000)).toBe(2000);
+  });
+
+  test('going up and down leaves the hours as they are while enough of the programme shows', () => {
+    expect(scrollToShow(400, 150, 500, 800, 2000, true, 56)).toBe(400);
+    expect(scrollToShow(0, 700, 1000, 800, 2000, true, 56)).toBe(0);
+    expect(scrollToShow(0, 780, 1020, 800, 2000, true, 56)).toBe(220);
+    expect(scrollToShow(400, 20, 90, 800, 2000, true, 56)).toBe(20);
+  });
+
+  test('going down the guide keeps to one time, however long the programmes on the way are', () => {
+    const t = (h: number, mi = 0) => at(2026, 12, 11, h, mi);
+    const rows = [
+      [prog({id: 1, start: t(19, 50), stop: t(20, 50)}), prog({id: 2, start: t(20, 50), stop: t(22)})],
+      [prog({id: 3, start: t(11), stop: t(23)})], // all day
+      [prog({id: 4, start: t(19, 40), stop: t(20, 15)}), prog({id: 5, start: t(20, 15), stop: t(21)}), prog({id: 6, start: t(21), stop: t(22)})],
+      [prog({id: 7, start: t(20, 30), stop: t(21, 30)})], // nothing yet
+    ];
+    const from = t(19, 30);
+    // From what's on now: what's on now on each of them.
+    expect(keptTime(rows[0][0], NOW, from)).toEqual({now: true, time: NOW});
+    expect(rows.map(r => programmeAt(r, NOW)?.id)).toEqual([1, 3, 4, 7]);
+    // From a later one: what's on as it starts.
+    expect(keptTime(rows[0][1], NOW, from)).toEqual({now: false, time: t(20, 50)});
+    expect(rows.map(r => programmeAt(r, t(20, 50))?.id)).toEqual([2, 3, 5, 7]);
+    // Scrolled on past now, with a long programme: the hours on screen, not now's off to the left.
+    expect(keptTime(rows[1][0], NOW, t(21))).toEqual({now: false, time: t(21)});
+    expect(programmeAt([], NOW)).toBeNull();
+  });
+
+  test('the hours near those on screen are drawn, with a programme on either side to go on to', () => {
+    const t = (h: number) => at(2026, 12, 11, h);
+    const row = Array.from({length: 10}, (_, i) => prog({id: i, start: t(10 + i), stop: t(11 + i)}));
+    expect(near(row, t(13), t(15)).map(p => p.id)).toEqual([2, 3, 4, 5]);
+    expect(near(row, t(9), t(12)).map(p => p.id)).toEqual([0, 1, 2]);
+    const gap = [prog({id: 1, start: t(8), stop: t(9)}), prog({id: 2, start: t(20), stop: t(21)})];
+    expect(near(gap, t(12), t(14)).map(p => p.id)).toEqual([1, 2]);
+    expect(near(gap, t(22), t(23)).map(p => p.id)).toEqual([2]);
+    expect(near(gap, t(5), t(6)).map(p => p.id)).toEqual([1]);
+    expect(near([], 0, 1)).toEqual([]);
   });
 });

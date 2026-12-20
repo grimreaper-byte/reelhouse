@@ -15,9 +15,12 @@ import { playerOpened, playerClosed, controlsChanged } from '../remote-target.js
 import { toggleFullscreen, playerLeft } from '../fullscreen.js';
 import { adopt, released, dockedPlayer, miniChanged, onLeave } from '../player-dock.js';
 import { miniBar } from '../mini-bar.js';
+import { SHAPES_SOUND, VolumeShaper, volumeRequest } from '../volume-shaper.js';
+import { volumeRows } from './volume-panel.js';
 
 const REPORT_EVERY_MS = 10000;
 const HIDE_CONTROLS_MS = 3000;
+const VOLUME_APPLY_DELAY_MS = 900; // let the presses finish before starting the channel again
 const AT_LIVE_SECONDS = 10; // nearer the live edge than this counts as watching live
 
 const timeOf = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -89,6 +92,7 @@ class LivePlayer {
     this.video = h('video', { playsinline: true, autoplay: true });
     this.video.volume = prefs.volume ?? 1;
     this.video.muted = !!prefs.muted;
+    this.shaper = new VolumeShaper(this.video); // volume normalisation and amplification
     this.centerEl = h('div.player-center');
     this.msgEl = h('div.player-msg', { hidden: true });
     this.panelEl = h('div.player-panel', { hidden: true });
@@ -150,7 +154,7 @@ class LivePlayer {
             h('button.pbtn', { 'aria-label': 'Next channel', title: 'Next (Page Up)', onClick: () => this.zap(1) }, icon('chevronUp', 24)),
             this.liveBtn),
           h('div.ctl-tools',
-            h('button.pbtn.tv-only', { 'aria-label': 'Quality', title: 'Quality', onClick: () => this.toggleQuality() }, icon('settings', 22)),
+            h('button.pbtn', { 'aria-label': 'Playback settings', title: 'Playback settings', onClick: () => this.toggleSettings() }, icon('settings', 22)),
             pipBtn,
             h('button.pbtn.tv-only', { 'aria-label': 'Fullscreen', title: 'Fullscreen (F)', onClick: () => this.toggleFullscreen() }, icon('fullscreen', 22)),
             this.volumeEl),
@@ -320,6 +324,7 @@ class LivePlayer {
 
   async start() {
     const seq = ++this.startSeq;
+    clearTimeout(this.applyTimer);
     const stale = () => this.destroyed || seq !== this.startSeq;
     this.setSpinner(true);
     this.hideMessage();
@@ -327,7 +332,7 @@ class LivePlayer {
     this.teardownMedia();
     let info;
     try {
-      info = await api.post(`/api/livetv/play/${this.channel.uuid}`, { caps: browserCaps(), quality: this.quality, previousSession });
+      info = await api.post(`/api/livetv/play/${this.channel.uuid}`, { caps: browserCaps(), quality: this.quality, volume: volumeRequest(), previousSession });
     } catch (err) {
       if (stale()) return;
       this.info = null;
@@ -516,17 +521,23 @@ class LivePlayer {
     }
   }
 
-  toggleQuality() {
+  toggleSettings() {
     if (this.panel) return this.closePanel();
-    this.panel = 'quality';
+    this.panel = 'settings';
     this.panelEl.hidden = false;
     // What this channel offers (the server leaves out presets above it) and what it's converted at, which is the
     // original when the preferred quality is above this channel; the preference itself is kept for the next one.
     const offered = this.info?.qualities;
     const current = this.info?.quality || this.quality;
     setChildren(this.panelEl,
-      h('div.pp-head', 'Quality'),
-      this.qualities.filter((q) => !offered || offered.includes(q.id)).map((q) => h('button.pp-item', {
+      h('div.pp-head', 'Playback'),
+      volumeRows((v) => {
+        this.shaper.set(v);
+        if (!SHAPES_SOUND) this.restartSoon(); // the server's work there
+      }),
+      // A radio station's sound is always sent as it is.
+      !this.radio && h('div.pp-section.pp-rule', 'Quality'),
+      !this.radio && this.qualities.filter((q) => !offered || offered.includes(q.id)).map((q) => h('button.pp-item', {
         'aria-pressed': String(q.id === current),
         onClick: () => {
           this.closePanel();
@@ -536,8 +547,13 @@ class LivePlayer {
           void this.start();
         },
       }, h('span.tick', q.id === current ? icon('check', 18) : null), h('span', q.label))),
-      h('div.pp-note', 'Live TV is always converted for the browser. Lower qualities suit slow connections.'));
+      !this.radio && h('div.pp-note', 'Live TV is always converted for the browser. Lower qualities suit slow connections.'));
     this.poke();
+  }
+
+  restartSoon() {
+    clearTimeout(this.applyTimer);
+    this.applyTimer = setTimeout(() => void this.start(), VOLUME_APPLY_DELAY_MS);
   }
 
   closePanel() {
@@ -672,8 +688,10 @@ class LivePlayer {
     clearTimeout(this.nowTimer);
     clearTimeout(this.idleTimer);
     clearTimeout(this.healthyTimer);
+    clearTimeout(this.applyTimer);
     for (const fn of this.unbinders || []) fn();
     this.teardownMedia();
+    this.shaper.close();
     released(this); // off the page (or out of the bar)
     playerLeft();
     if (!this.mini) document.title = 'Reelhouse'; // in the bar, the title is the page's being browsed

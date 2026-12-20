@@ -6,6 +6,7 @@
 import { refresh } from './router.js';
 import { state } from './state.js';
 import { toast } from './components.js';
+import { newTitlesOn, titlesAdded } from './new-titles.js';
 import { eventsUrl, remoteHello, remoteGone, remoteCommand } from './remote-target.js';
 
 const SETTLE_MS = 1200; // coalesce bursts of events into one refresh
@@ -55,7 +56,8 @@ function scheduleRefresh() {
 }
 
 function announce(data) {
-  if (!(data.added > 0) || location.pathname.startsWith('/play/')) return;
+  // With the notes about new titles on (new-titles.js), those say it, once the posters are there.
+  if (!(data.added > 0) || newTitlesOn() || location.pathname.startsWith('/play/')) return;
   const lib = state.libraries.find((l) => l.id === data.libraryId);
   if (!lib) return;
   const noun = lib.type === 'movie' ? 'movie' : 'episode';
@@ -96,6 +98,8 @@ function connect() {
   source.addEventListener('activity', (e) => activity?.set(JSON.parse(e.data).count));
   // New files being added to a library this user can open: which one, and how far along.
   source.addEventListener('scan', (e) => scan?.set(JSON.parse(e.data)));
+  // New films and episodes, with their posters: a note in the corner, where that's switched on.
+  source.addEventListener('added', (e) => titlesAdded(JSON.parse(e.data)));
   // Live TV turned on or off, or this account's Live TV switches changed: show or hide it.
   source.addEventListener('livetv', () => onMe());
   // Someone asked for a film, a request was removed, or a requested film arrived: the sidebar's count and an open

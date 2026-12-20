@@ -9,6 +9,7 @@ import {ReelhouseApi} from './api/reelhouse';
 import {ConnectionManager, ConnectionState} from './connection/connection';
 import {deviceNameFrom} from './deviceName';
 import {LiveUpdates} from './events/liveUpdates';
+import {NewTitles} from './events/newTitles';
 import {xhrStream} from './events/xhrStream';
 import {Pairer} from './pairing/pairer';
 import {Looker, nativeLooker} from './pairing/discovery';
@@ -37,6 +38,8 @@ export interface Services {
   playerPrefs: PlayerPrefs;
   /** The phone remote's switches (Settings). */
   remotePrefs: RemotePrefs;
+  /** The notes in the corner when a film or episode is added (Settings; off unless switched on). */
+  newTitles: NewTitles;
   /** Reelhouse's live update stream (the phone remote's commands come down it). */
   live: LiveUpdates;
   /** The phone remote, this TV's side: commands for Root and the player on screen. */
@@ -79,6 +82,10 @@ export function createServices(): Services {
     query: () => liveStreamQuery(remotePrefs.current.target, remotePrefs.current.shared),
     log: line => console.info(`Reelhouse events: ${line}`),
   });
+  const newTitles = new NewTitles(AsyncStorage);
+  live.subscribe(e => {
+    if (e.kind === 'added') newTitles.added(e.titles);
+  });
   const receiver = new RemoteReceiver(api, () => remotePrefs.current.target);
   // Commands only while a phone may control this TV (a stream opened before the switch went off may still bring one).
   live.subscribe(e => {
@@ -92,7 +99,10 @@ export function createServices(): Services {
   const playerPrefs = new PlayerPrefs(AsyncStorage);
   let signedIn = false;
   store.subscribe(p => {
-    if (signedIn && !p) playerPrefs.forgetItems();
+    if (signedIn && !p) {
+      playerPrefs.forgetItems();
+      newTitles.clear();
+    }
     signedIn = p != null;
   });
   let started: Promise<void> | null = null;
@@ -107,10 +117,11 @@ export function createServices(): Services {
     handoff: nativeHandoff(RhTunnelModule),
     playerPrefs,
     remotePrefs,
+    newTitles,
     live,
     receiver,
     start: () =>
-      (started ??= remotePrefs.load().then(() => {
+      (started ??= Promise.all([remotePrefs.load(), newTitles.load()]).then(() => {
         live.start();
       })),
     notice,

@@ -31,15 +31,15 @@ Everything runs on your own computer: no cloud accounts, no subscriptions, no pa
   a rating such as PG or 12A, everywhere (ratings come from TMDB, so check them)
 - See what's being watched: a count in the top bar for admins, the details in Settings → Activity & logs, and a log
   of who started and stopped what, on which device
-- Subtitles (embedded and `.srt`/`.ass`/`.vtt` files), multiple audio tracks, chapters (buttons to skip between them), and audio/subtitle sync
-  adjustment in milliseconds (earlier or later)
-- Remote access built in: **WireGuard VPN** with QR codes for phones, or **Dynamic DNS + port forwarding + free HTTPS certificates**,
-  plus a WireGuard tunnel built into Reelhouse for the Reelhouse app (paired with a QR code, only the app's traffic
-  goes through it)
+- Subtitles (embedded and `.srt`/`.ass`/`.vtt` files), multiple audio tracks, chapters (buttons to skip between them),
+  and audio/subtitle sync adjustment in milliseconds (earlier or later)
+- Remote access built in: **WireGuard VPN** with QR codes for phones, or **Dynamic DNS + port forwarding + free HTTPS
+  certificates**, plus a WireGuard tunnel built into Reelhouse and its apps for Android, Fire TV (Fire OS and Vega OS)
+  and Android TV: nothing to install, and only the app's own traffic goes through it
 - A **Reelhouse app for Android** that plays at home or away, downloads for offline viewing, and installs and updates
   from your own Reelhouse, on phones, tablets and TV boxes such as a Fire TV (driven with its remote)
 - A **Reelhouse app for the newer Fire TV sticks** that run Vega OS instead of Android, such as the Fire TV Stick 4K
-  Select
+  Select, at home or away
 - A **Kodi add-on** that puts your movies and shows into Kodi's own library, with watched status and resume points
   kept in sync both ways
 - **[Signing in a TV](#signing-in-a-tv)** without typing a password: the TV shows a code, and you approve it in the
@@ -47,13 +47,18 @@ Everything runs on your own computer: no cloud accounts, no subscriptions, no pa
 - **[The app as a remote](#phone-remote)**: play a film, an episode or a live channel from your phone on Reelhouse
   open in a browser, in Kodi, or on the app on a TV box on the same network, and pause, skip, stop it or change its
   sound, subtitles and volume from the phone; a shared living-room TV can be used by everyone at home
-- **Live TV** from [Tvheadend](#live-tv-tvheadend): a TV guide, live channels in the browser and the Android app, and
-  recordings scheduled from the guide, one at a time or a whole series, for the accounts you allow, each person seeing
-  their own on a Manage Recordings page, and, if you like, the channels they've watched in Continue Watching
+- **Live TV** from [Tvheadend](#live-tv-tvheadend): a TV guide, live channels and radio in the browser, the Reelhouse
+  apps and Kodi, and recordings scheduled from the guide, one at a time or a whole series, for the accounts you allow,
+  each person seeing their own on a Manage Recordings page, and, if you like, the channels they've watched in Continue
+  Watching
 - **[Requests](#requests)**: anyone can ask for a movie or TV show that isn't on the server, and see what everyone has
   asked for
 - **[Coming soon](#coming-soon)** on Home, if you like: movies and new TV shows out in the next three months, each
   with its own page and a Request button
+- **[New films and episodes](#new-films-and-episodes)** announced in the corner of the screen as they're added, if you
+  like, over a film that's playing too
+- **[Volume normalisation and amplification](#volume-normalisation-and-amplification)** in the players: quiet speech
+  louder and loud scenes quieter, or everything louder, for each device on its own
 - **[Skip intro](#skip-intro-and-credits)** in every player, and **Up next** as soon as an episode's end credits
   start: Reelhouse finds them by listening for the music a show's episodes share, at a time of night you choose, or
   from files whose chapters name them
@@ -95,9 +100,9 @@ runs as its own user and keeps data in `/var/lib/reelhouse`.
 
 The ready-made image, `ghcr.io/grimreaper-byte/reelhouse:latest`, is on GitHub's container registry for 64-bit
 Intel/AMD servers (`x86_64`), 64-bit ARM (`arm64`: Raspberry Pi 4/5, most NAS boxes) and 32-bit ARM (`arm/v7`: older
-NAS boxes, such as QNAP's ARM models), since 0.24.0. Docker picks the right one by itself. On 32-bit ARM it runs on
-Node.js 22, as Node.js 24 has no 32-bit ARM builds. Copy [docker-compose.yml](docker-compose.yml) to your server, edit
-the media paths in it, then start it:
+NAS boxes, such as QNAP's ARM models). Docker picks the right one by itself. On 32-bit ARM it runs on Node.js 22, as
+Node.js 24 has no 32-bit ARM builds. Copy [docker-compose.yml](docker-compose.yml) to your server, edit the media
+paths in it, then start it:
 
 ```bash
 docker compose up -d
@@ -188,49 +193,49 @@ Release-style names (`The.Matrix.1999.1080p.BluRay.x264.mkv`, `show.s02e05.720p.
 and start with the video's own name: `Heat (1995).srt`, or with the language, `Heat (1995).en.srt`; add `.forced` or
 `.sdh` after it if it is. Ones added, corrected or deleted later are noticed on the next scan.
 
-Add `{tmdb-949}` to a folder name to force a specific match. Kodi `.nfo` files and `poster.jpg` / `fanart.jpg` next
-to your media are picked up automatically: `movie.nfo` or `<video name>.nfo` for movies, `tvshow.nfo` in a show's
-folder and `<video name>.nfo` for episodes (as written by Kodi, tinyMediaManager or Jellyfin). Whatever an `.nfo`
-sets (title, plot, cast and so on) wins over the online metadata, and adding, editing or deleting one later is
-noticed on the next scan; there's no need to re-add the file. Actor photos are taken from the `.nfo`'s TMDB thumbnail
-links, or from TMDB's cast when the names match. Image files added or renamed later are picked up on the next scan
-too (since 0.24.0), unless you chose that picture yourself with the pencil button (see **Changing artwork** below);
-TMDB's picture gives way to your file unless you turned off **Prefer local artwork** (Settings → Metadata).
+Add `{tmdb-949}` to a folder name to force a specific match. Kodi `.nfo` files and `poster.jpg` / `fanart.jpg` next to
+your media are picked up automatically: `movie.nfo` or `<video name>.nfo` for movies, `tvshow.nfo` in a show's folder
+and `<video name>.nfo` for episodes (as written by Kodi, tinyMediaManager or Jellyfin). Whatever an `.nfo` sets
+(title, plot, cast and so on) wins over the online metadata, and adding, editing or deleting one later is noticed on
+the next scan; there's no need to re-add the file. Actor photos are taken from the `.nfo`'s TMDB thumbnail links, or
+from TMDB's cast when the names match. Image files added or renamed later are picked up on the next scan too, unless
+you chose that picture yourself with the pencil button (see **Changing artwork** below); TMDB's picture gives way to
+your file unless you turned off **Prefer local artwork** (Settings → Metadata).
 
-Two copies of a film in one library (say `Heat (1995).avi` and `Heat (1995) 1080p.mkv`, in one folder or two) are
-one film: they have the same online match, or the same title and year when there's no match. **Play** plays the
-best copy (the sharpest picture). The film's page shows a badge for each copy's quality (e.g. 1080p and SD), and
-**⋯ → Play version…** plays, resumes or downloads any of them; **Media info** has a tab for each. Watching either
-copy counts for the film, and deleting one copy leaves the other, still where you left off. The Android app has
-Play version… under **⋮** (since app 0.1.13); Kodi gets the film once and plays the best copy.
+Two copies of a film in one library (say `Heat (1995).avi` and `Heat (1995) 1080p.mkv`, in one folder or two) are one
+film: they have the same online match, or the same title and year when there's no match. **Play** plays the best copy
+(the sharpest picture). The film's page shows a badge for each copy's quality (e.g. 1080p and SD), and **⋯ → Play
+version…** plays, resumes or downloads any of them; **Media info** has a tab for each. Watching either copy counts for
+the film, and deleting one copy leaves the other, still where you left off. The Reelhouse apps have Play version… on
+the film's page too; Kodi gets the film once and plays the best copy.
 
 In the web app, a library sorted by Title has the letters down the right of the page: click one to jump to that part
-of the list (since 0.19.0 whenever the page can scroll, with the letters that have no titles dimmed). Each library
-remembers its own sort, so one left on Date added shows no letters until it's sorted by Title again. Going **Back** to
-a page (a library from a film, Home, a film's page after the player) returns to where it was scrolled to, as in the
-Android app (since 0.24.1); a link or the sidebar still opens a page at its top.
+of the list (the letters that have no titles are dimmed). Each library remembers its own sort, so one left on Date
+added shows no letters until it's sorted by Title again. Going **Back** to a page (a library from a film, Home, a
+film's page after the player) returns to where it was scrolled to, as in the Android app; a link or the sidebar still
+opens a page at its top.
 
 Pointing at a cover (on Home, in a library, in search results) shows a **✓** in its top-left corner: click it to mark
-the film or episode watched without opening it, or a show or season with all its episodes (since 0.24.1). On something
-already watched the ✓ is gold and marks it unwatched again. Touch screens leave it out, since they can't point; a
-title's own page has the same button.
+the film or episode watched without opening it, or a show or season with all its episodes. On something already
+watched the ✓ is gold and marks it unwatched again. Touch screens leave it out, since they can't point; a title's own
+page has the same button.
 
-The order of your libraries in **Settings → Libraries** (move them with the arrows) is their order in the sidebar,
-on Home and in the Android app; it's saved straight away. Each library can also have its own icon (since 0.9.0):
-pick one when adding a library or with its edit button — a film strip, a TV, a TV with a red recording dot, an old
-TV, a flat-screen TV, a TV with a play button, a clapperboard, a movie camera, a trophy or a heart. A library starts
-with its type's (the film strip for movies, the TV for shows), and the sidebar in the web app, the Android app
-(0.4.0) and Kodi's Reelhouse screens (add-on 0.3.0) shows the one you picked; older apps keep the type's.
+The order of your libraries in **Settings → Libraries** (move them with the arrows) is their order in the sidebar, on
+Home and in the Reelhouse apps; it's saved straight away. Each library can also have its own icon: pick one when
+adding a library or with its edit button — a film strip, a TV, a TV with a red recording dot, an old TV, a flat-screen
+TV, a TV with a play button, a clapperboard, a movie camera, a trophy or a heart. A library starts with its type's
+(the film strip for movies, the TV for shows), and the sidebar in the web app, the Reelhouse apps and Kodi's Reelhouse
+screens shows the one you picked.
 
 **☰** beside the search box shrinks the sidebar to its icons (point at them and the full sidebar slides out); click
 it again for the full sidebar. The browser remembers which you chose.
 
 New files appear within about a minute (folders are watched), and there's a full rescan every hour. Open pages update
 by themselves when that happens: the new title shows up in the library and on Home, the sidebar counts change, and a
-short "1 new movie in Movies" notice pops up. No need to reload. Posters fill in the same way once they've been
-downloaded. While new files are being read, the top bar says which one, just after the search box, e.g. "Adding 4 of
-12: Heat (1995).mkv", with a bar under it (since 0.20.0; on a phone, just the count and the bar); scans that find
-nothing new don't show it.
+short "1 new movie in Movies" notice pops up (or [a note about each](#new-films-and-episodes), if you switch that on).
+No need to reload. Posters fill in the same way once they've been downloaded. While new files are being read, the top
+bar says which one, just after the search box, e.g. "Adding 4 of 12: Heat (1995).mkv", with a bar under it (on a
+phone, just the count and the bar); scans that find nothing new don't show it.
 
 Folder watching relies on the operating system's change notifications. On network shares (SMB/NFS) mounted from
 another machine these often don't arrive, so new files there show up at the next hourly scan, or right away if you
@@ -247,12 +252,12 @@ the pencil button on the same page (admins only; see **Changing artwork** below)
 
 ## Content ratings
 
-Since 0.26.0 an admin can give an account a content rating limit: in **Settings → Users**, edit the person and choose
-a **Content rating**. Films and shows rated above it are hidden from them everywhere (Home, the libraries, search,
-people's pages, related titles) and can't be opened or played, in the web app, the Reelhouse app and Kodi, whose
-library drops them at its next sync. A show's seasons and episodes go by the show's rating. The choices are your
-metadata country's ratings (en-GB: U, PG, 12A and 12, 15; en-US: G and TV-Y up to R and TV-MA; elsewhere ages). Behind
-each is an age, so other countries' ratings compare too: PG-13 counts as 13, a UK 15 as 15, TV-MA as 17.
+An admin can give an account a content rating limit: in **Settings → Users**, edit the person and choose a **Content
+rating**. Films and shows rated above it are hidden from them everywhere (Home, the libraries, search, people's pages,
+related titles) and can't be opened or played, in the web app, the Reelhouse apps and Kodi, whose library drops them
+at its next sync. A show's seasons and episodes go by the show's rating. The choices are your metadata country's
+ratings (en-GB: U, PG, 12A and 12, 15; en-US: G and TV-Y up to R and TV-MA; elsewhere ages). Behind each is an age, so
+other countries' ratings compare too: PG-13 counts as 13, a UK 15 as 15, TV-MA as 17.
 
 > [!WARNING]
 > **Ratings come from TMDB, and some are missing or wrong.** Reelhouse uses the rating TMDB has for your metadata
@@ -266,8 +271,6 @@ each is an age, so other countries' ratings compare too: PG-13 counts as 13, a U
   account: they come from TMDB with no rating to check.
 - **Live TV and recordings** have no ratings: use the account's Live TV switches on the same page.
 - **Admins** are never limited.
-- **Titles added before 0.26.0** get the US rating where your country has none when their metadata is refreshed
-  (**Settings → Metadata → Refresh all**).
 - **A change takes effect straight away:** the person's open pages and apps reload, and Kodi syncs its library again.
   Downloads already on a phone stay there; delete them on the phone if need be.
 
@@ -295,44 +298,48 @@ WireGuard, or a web address (one, or more than one).
 
 ### Option 1: The Reelhouse app tunnel (if you only use the Reelhouse apps away from home)
 
-The simplest way in when the only devices you use away from home have a Reelhouse app: Android phones and tablets,
-and Fire TVs and other TV boxes, the newer Fire TV sticks with Vega OS included. **You don't need to install
-WireGuard**, on the server or on the device: the tunnel is built into Reelhouse and into the apps. It uses the same
-encryption as WireGuard, but there's no WireGuard program to install or set up. Nothing else on the device goes
-through it, other VPNs keep working, devices are added without restarting anything, and only Reelhouse can be reached
-through it (not the rest of the machine).
+The simplest way in when the devices you use away from home have a Reelhouse app: Android phones and tablets, Fire TVs
+(with Fire OS, and the newer sticks with Vega OS) and Android TV boxes. **You don't need to install WireGuard**, on
+the server or on the device: the tunnel is built into Reelhouse and into the apps. It uses the same encryption as
+WireGuard, but there's no WireGuard program to install or set up. Nothing else on the device goes through it, other
+VPNs keep working, devices are added without restarting anything, and only Reelhouse can be reached through it (not
+the rest of the machine).
 
 1. In **Settings → Remote access → Reelhouse app tunnel**, tick **Use the app tunnel** and save.
 2. Forward **UDP 51821** to this computer on your router, or turn on UPnP. With Docker, also publish the port
    (`- "51821:51821/udp"`), unless the container uses host networking.
-3. Pair each phone from **Your account → Apps and devices → Pair the Reelhouse app**: scan the QR code in the app,
-   or type the code while at home. Each phone gets its own key; signing the phone out removes it. An admin can
-   also make the code for someone else, without their password: **Settings → Users**, the link button next to them.
-   For a phone that isn't with you, **Copy a link to send** makes a link to email or message instead (since 0.24.0).
-   Tapped on the phone, it opens the app through a page on Reelhouse's website (`reelhouseapp.com/pair/`), which
-   never sees the code: that's after the `#`. It works once and lasts a day, even after the pairing window is closed,
-   which lists the links not used yet so you can call them back.
-   **A TV** (a Fire TV Stick, say) has no camera and nothing to tap a link on. At home it signs in with a code
-   ([Signing in a TV](#signing-in-a-tv)) and gets its own tunnel key then. Away from home, choose **Pair with your
-   phone (away from home)** on the TV, then on a phone already signed in open **Settings → Sign in a TV → Away from
-   home? Scan the TV's QR code** and scan the code the TV shows (since app 0.14.0). The phone makes a pairing for its
-   own account and sends it to the TV over the network they share, encrypted with a key only the TV's screen shows;
-   the phone has to be on the same Wi-Fi as the TV.
+3. **Phones and tablets:** pair each one from **Your account → Apps and devices → Pair the Reelhouse app**: scan the
+   QR code in the app, or type the code while at home. Each device gets its own key; signing it out removes it. An
+   admin can also make the code for someone else, without their password: **Settings → Users**, the link button next
+   to them. For a phone that isn't with you, **Copy a link to send** makes a link to email or message instead. Tapped
+   on the phone, it opens the app through a page on Reelhouse's website (`reelhouseapp.com/pair/`), which never sees
+   the code: that's after the `#`. It works once and lasts a day, even after the pairing window is closed, which lists
+   the links not used yet so you can call them back.
 
-The paired devices are listed under the tunnel's settings in order of person, each with when it last connected (a
-date and time, or "connected now"). Since 0.29.0 that's remembered when Reelhouse restarts.
+   **TVs** (a Fire TV with Fire OS or Vega OS, or an Android TV box) have no camera and nothing to tap a link on. At
+   home a TV signs in with a code ([Signing in a TV](#signing-in-a-tv)) and gets its own tunnel key then. Away from
+   home, choose **Pair with your phone (away from home)** on the TV, then on a phone already signed in open **Settings
+   → Sign in a TV → Away from home? Scan the TV's QR code** and scan the code the TV shows. The phone makes a pairing
+   for its own account and sends it to the TV over the network they share, encrypted with a key only the TV's screen
+   shows; the phone has to be on the same Wi-Fi as the TV.
+
+The paired devices are listed under the tunnel's settings in order of person, each with when it last connected (a date
+and time, or "connected now").
 
 The Docker image includes the tunnel; on a Windows or Linux install, build it first
-([tunnel/README.md](tunnel/README.md)). The app itself is in [android/](android/README.md). It pairs, browses,
-searches, updates live, plays (directly or converted, with resume and the next episode) and downloads for offline
-viewing. On phones and tablets, get it from
-[Google Play](https://play.google.com/store/apps/details?id=app.reelhouse.android), which also keeps it up to date.
-Or install it from Reelhouse itself: download the APK from the [latest
+([tunnel/README.md](tunnel/README.md)). There are two apps with the tunnel built in: the [Android
+app](android/README.md), for phones, tablets, Fire TVs with Fire OS and Android TV boxes, and the [Vega OS
+app](vega/README.md), for the newer Fire TV sticks. Both browse, search, update live and play (directly or converted,
+with resume and the next episode), at home and away; the Android app also downloads for offline viewing.
+
+On phones and tablets, get the app from [Google
+Play](https://play.google.com/store/apps/details?id=app.reelhouse.android), which also keeps it up to date. Or install
+it from Reelhouse itself: download the APK from the [latest
 release](https://github.com/grimreaper-byte/reelhouse/releases/latest) (or build it yourself), upload it in **Settings
 → Android app**, then open `http://<server>/android/` on the phone (the pairing dialog has a QR code for it).
 Uploading a newer version lets every phone that installed it this way update itself from Settings in the app. It also
-runs on a Fire TV or Android TV box, from Android 7.1, with its remote (since app 0.13.0;
-[how to install it](android/README.md#on-a-fire-tv-or-android-tv-box)).
+runs on a Fire TV with Fire OS or an Android TV box, from Android 7.1, with its remote ([how to install
+it](android/README.md#on-a-fire-tv-or-android-tv-box)).
 
 On a Fire TV, the easiest way is Amazon's [Appstore](https://www.amazon.co.uk/dp/B0HKL8BPPX): search for **Reelhouse**
 on the TV. The newer sticks that run Vega OS (the Fire TV Stick 4K Select, and the 2026 Fire TV Stick HD and 4K) can't
@@ -342,7 +349,7 @@ For a web browser, a laptop, an iPhone or Kodi away from home, use Option 2 as w
 
 ### Option 2: WireGuard VPN (recommended)
 
-The way in for any device, not just the Reelhouse app: web browsers on laptops, iPhones and iPads, Kodi. This one
+The way in for any device, not just the Reelhouse apps: web browsers on laptops, iPhones and iPads, Kodi. This one
 does need WireGuard installed, on the server and on each device. Your devices join an encrypted tunnel to your
 computer. Reelhouse stays invisible to the internet, and only WireGuard's UDP port is open. WireGuard ignores anyone
 without a key.
@@ -375,10 +382,10 @@ Logins are rate-limited.
 
 **Your own reverse proxy** (Caddy, nginx, Cloudflare Tunnel and the like) in front of Reelhouse: turn on **Settings →
 Server → Behind a reverse proxy** and restart Reelhouse, so it sees each device's own address. Until then it sees only
-the proxy's, so everyone coming through the proxy counts as away from home (since 0.30.0): a phone there isn't on the
-same network as a TV for [Signing in a TV](#signing-in-a-tv) or the phone remote, the web player picks its away from
-home quality, and the first account must be made at Reelhouse's home address. Settings → Server says when it has
-seen requests come through a proxy.
+the proxy's, so everyone coming through the proxy counts as away from home: a phone there isn't on the same network as
+a TV for [Signing in a TV](#signing-in-a-tv) or the phone remote, the web player picks its away from home quality, and
+the first account must be made at Reelhouse's home address. Settings → Server says when it has seen requests come
+through a proxy.
 
 **CGNAT**: some internet providers don't give you a public IP. Reelhouse warns you when it detects this. None of
 the ways in work then. Ask your ISP for a public IPv4 address, or use a relay such as Tailscale or Cloudflare Tunnel.
@@ -429,23 +436,23 @@ to converting by itself within a few seconds. One known case is handled up front
 often use "header compression", which Firefox can't read, so Firefox gets those converted while Chrome and Edge play
 them directly.
 
-In the player, the gear menu has Quality (useful away from home; it lists only the original and the qualities
-below it) and Speed. Away from home, playing starts at **Settings → Server → Conversion → Default quality outside
-your home network**: Original unless you change it (since 0.22.0), so nothing is converted that a device can play
-as it is. If your upload can't keep up with your files, pick something lower there. The **Audio & subtitles** button
-lists every audio track and subtitle. Image-based subtitles (PGS/VobSub) are burned into the picture.
+In the player, the gear menu has Quality (useful away from home; it lists only the original and the qualities below
+it) and Speed. Away from home, playing starts at **Settings → Server → Conversion → Default quality outside your home
+network**: Original unless you change it, so nothing is converted that a device can play as it is. If your upload
+can't keep up with your files, pick something lower there. The **Audio & subtitles** button lists every audio track
+and subtitle. Image-based subtitles (PGS/VobSub) are burned into the picture.
 
-**Languages** (since 0.26.0): admins choose in **Settings → Languages** the sound track and subtitles films and
-episodes start with, for everyone, in the web app, the Android app and Kodi alike:
+**Languages:** admins choose in **Settings → Languages** the sound track and subtitles films and episodes start with,
+for everyone, in the web app, the Reelhouse apps and Kodi alike:
 
 - **Preferred audio language:** a film or episode with a sound track in that language plays it, the others their
-  default track; the default is always the file's default track. A browser can only play a file's default sound
-  track, so for a browser a file whose default is in another language is converted, with the picture copied as it is
-  (light work); the Android app and Kodi switch tracks themselves. Kodi remembers the track each file last played
-  with, and keeps it when no language is preferred.
+  default track; the default is always the file's default track. Browsers and the Vega OS app can only play a file's
+  default sound track, so for them a file whose default is in another language is converted, with the picture copied
+  as it is where it can be (light work); the Android app and Kodi switch tracks themselves. Kodi remembers the track
+  each file last played with, and keeps it when no language is preferred.
 - **When a film or episode starts:** *Off, forced ones too* (turned on in the player when wanted); *Only a file's
-  forced subtitles* (the default, as since 0.24.0); *In the preferred language when the sound is in another
-  language*; *Always in the preferred language*. A file's own default subtitle track never comes on by itself.
+  forced subtitles* (the default); *In the preferred language when the sound is in another language*; *Always in the
+  preferred language*. A file's own default subtitle track never comes on by itself.
 - **Preferred subtitle language** (the metadata language's unless set): used by the last two when a file has
   subtitles in it (a full track before one for the deaf and hard of hearing; in a browser, text ones only), and first
   when someone turns subtitles on with C in the web player.
@@ -456,20 +463,41 @@ sits beside it: some releases flag their only, full track as forced, which would
 Going on to the next or previous episode keeps the subtitles that were showing, and subtitles turned off stay off,
 forced ones too, whatever the setting. Live TV channels play as they come and start without subtitles.
 
+### Volume normalisation and amplification
+
+For films whose speech is too quiet and whose action is too loud, and for anything too quiet altogether. Both are
+under **⚙** in the player, in the web app and the Reelhouse apps:
+
+- **Volume normalisation** brings quiet speech up and loud scenes down, so there's less need to reach for the volume.
+  Off unless you switch it on.
+- **Volume amplification** makes everything louder, by up to 30 dB in steps of 1 and 5, as Kodi's does. Sound that's
+  already loud is held back at the top, so it can't distort.
+
+They're kept on the device (or in the browser) they're set on, for everything played there: films, episodes, Live TV
+and radio. A phone can have them on and the TV in the living room off.
+
+Browsers and the Android app change the sound themselves, so you hear it at once, the file still plays as it is, and
+in the app it works for downloads played offline too. Vega's player can't, nor can an iPhone's or iPad's browser: for
+those, the server converts the sound while a setting is on (an MKV's picture is copied as it is; other files are
+converted whole), and the film or channel starts again where it was once you've stopped pressing. With a setting on,
+sound that normally goes to a TV or receiver undecoded (Dolby, DTS) is decoded by the app instead, as it couldn't be
+changed otherwise; where a device can't decode it, it plays as before. Browsers and the server make stereo of surround
+sound for these. Kodi has both settings of its own, under its player's audio settings.
+
 ### Skip intro and credits
 
-Since 0.27.0 (with app 0.17.0 and Kodi add-on 0.17.0), episodes get a **Skip intro** button for as long as their intro
-plays, and when their end credits start, the **Up next** card with its 10-second countdown to the next episode
-(**Watch credits** puts it away and lets them play). The countdown waits while you drag the seek bar, and if the
-episode ends while it counts, the next one still follows. After a show's last episode there's a **Skip credits**
-button instead, which ends it. Watching up to the end credits counts as having watched the episode. It's the same in
-the web app (where `S` presses the button), the Android app (on a TV, OK presses it while it shows), the Vega OS app
-and Kodi, and the phone remote shows the button of the device it controls. Films have none.
+Episodes get a **Skip intro** button for as long as their intro plays, and when their end credits start, the **Up
+next** card with its 10-second countdown to the next episode (**Watch credits** puts it away and lets them play). The
+countdown waits while you drag the seek bar, and if the episode ends while it counts, the next one still follows.
+After a show's last episode there's a **Skip credits** button instead, which ends it. Watching up to the end credits
+counts as having watched the episode. It's the same in the web app (where `S` presses the button), the Android app (on
+a TV, OK presses it while it shows), the Vega OS app and Kodi, and the phone remote shows the button of the device it
+controls. Films have none.
 
 The seek bar shows an episode's intro and end credits as lighter bands, and the time says **Intro** or **Credits**
-while the position is in one: in the web app (on the seek bar's tooltip), and since app 0.23.0 and Vega app 0.3.0 in
-the Android and Vega OS apps (beside the times, while playing or moving along the bar). They show whatever **Settings
-→ Intros & credits** says the players do.
+while the position is in one: in the web app (on the seek bar's tooltip), and in the Android and Vega OS apps (beside
+the times, while playing or moving along the bar). They show whatever **Settings → Intros & credits** says the players
+do.
 
 **How they're found:** a show's episodes share their intro and credits music, so Reelhouse listens to the start (the
 first quarter, at most 10 minutes) and the end (the last few minutes) of each episode once, with ffmpeg's Chromaprint,
@@ -497,9 +525,9 @@ Docker, set `TZ` to your time zone (e.g. `Europe/London`), or the times are UTC.
 ffmpeg has it.
 
 **What's being watched:** admins see a TV in the top bar (next to the account button) with the number of streams
-playing right now on its screen, from browsers, the Android app and Kodi alike. It updates by itself, and clicking it
-opens **Settings → Activity & logs**, which lists each stream in the order it started, with its cover (an episode's is
-its season's, else its show's; an episode with its show, series and episode number): who, on which device, played
+playing right now on its screen, from browsers, the Reelhouse apps and Kodi alike. It updates by itself, and clicking
+it opens **Settings → Activity & logs**, which lists each stream in the order it started, with its cover (an episode's
+is its season's, else its show's; an episode with its show, series and episode number): who, on which device, played
 directly or converted (and why), and how far in. The log records every stream that starts and stops, with the user and
 device, e.g. `User "admin" started "My Movie" on Pixel 8 (192.168.0.20) (direct play)` and `User "admin" stopped "My
 Movie" … at 3:50 of 7:57`. A player that goes quiet (a closed tab, a lost connection) counts as stopped after 2
@@ -511,43 +539,42 @@ Reelhouse remembers the offset for that title and track. Subtitle timing changes
 server convert the video while it's set, so the stream restarts once you stop adjusting; Reset returns to Direct
 Play.
 
-The Android and Vega OS apps have both since app 0.23.0 and Vega app 0.3.0, under the player's **⚙ → Sound delay** and
-**Subtitle delay**: a small panel over the film, so you can watch while you set it (10 and 50 ms steps for the sound,
-50 ms and 1 s for the subtitles). They're remembered for that title and track too, as is the sound track you picked,
-on each device. The Android app moves the sound itself by up to a second, so the file still plays as it is; on Vega,
-and beyond a second, the server converts it as for the web player.
+The Android and Vega OS apps have both under the player's **⚙ → Sound delay** and **Subtitle delay**: a small panel
+over the film, so you can watch while you set it (10 and 50 ms steps for the sound, 50 ms and 1 s for the subtitles).
+They're remembered for that title and track too, as is the sound track you picked, on each device. The Android app
+moves the sound itself by up to a second, so the file still plays as it is; on Vega, and beyond a second, the server
+converts it as for the web player.
 
-The control bar shows the poster (an episode's is its series' or show's, since 0.33.0), what's playing and the time on
-the left, the playback buttons in the middle (previous episode, previous chapter, back 10 s, play/pause, forward 30 s,
-next chapter, next episode, stop) and the other tools on the right. On phones it becomes two rows. The ■ stop button
-goes back to the title's page; your position is saved, so **Resume** carries on from there. Going back (⌄, `Esc`)
-keeps it playing in a bar at the bottom of the page instead (see below). The Android and Vega OS players have the
-poster in the same corner since app 0.23.0 and Vega app 0.3.0.
+The control bar shows the poster (an episode's is its series' or show's), what's playing and the time on the left, the
+playback buttons in the middle (previous episode, previous chapter, back 10 s, play/pause, forward 30 s, next chapter,
+next episode, stop) and the other tools on the right. On phones it becomes two rows. The ■ stop button goes back to
+the title's page; your position is saved, so **Resume** carries on from there. Going back (⌄, `Esc`) keeps it playing
+in a bar at the bottom of the page instead (see below). The Android and Vega OS players have the poster in the same
+corner.
 
-Films with chapters in the file (common in MKVs) show their chapters as marks on the seek bar, and two chapter buttons
-(since 0.10.0): « goes back to the start of the chapter playing, or to the one before if it began under 3 seconds
-ago, and » goes to the next. Each jump names the chapter for a moment ("Chapter 3 of 12 · The Heist"; the name only
-when the file gives one), and pointing at the seek bar shows the chapter there. A keyboard's or headset's
-next/previous keys go between chapters too, unless there's a next or previous episode. The Android app (since 0.5.0)
-and the Vega OS app have the same two chapter buttons; since app 0.23.0 and Vega app 0.3.0 both have the chapters'
-marks on the seek bar, the chapter's name beside the times, and buttons for the previous and next episode too. Their
-**⚙ → Show time remaining** counts down what's left, as a click on the time does in the web player. Kodi's own player
-shows a file's chapters itself.
-Volume is a vertical slider above the speaker button: hover it with a mouse (click to mute), or tap it on a touch
-screen. iPhones and iPads only allow volume from the side buttons, so there the speaker button just mutes.
+Films with chapters in the file (common in MKVs) show their chapters as marks on the seek bar, and two chapter
+buttons: « goes back to the start of the chapter playing, or to the one before if it began under 3 seconds ago, and »
+goes to the next. Each jump names the chapter for a moment ("Chapter 3 of 12 · The Heist"; the name only when the file
+gives one), and pointing at the seek bar shows the chapter there. A keyboard's or headset's next/previous keys go
+between chapters too, unless there's a next or previous episode. The Android and Vega OS apps have the same two
+chapter buttons, the chapters' marks on the seek bar, the chapter's name beside the times, and buttons for the
+previous and next episode too. Their **⚙ → Show time remaining** counts down what's left, as a click on the time does
+in the web player. Kodi's own player shows a file's chapters itself. Volume is a vertical slider above the speaker
+button: hover it with a mouse (click to mute), or tap it on a touch screen. iPhones and iPads only allow volume from
+the side buttons, so there the speaker button just mutes.
 
 Keyboard: `Space`/`K` play/pause · `X` stop · `←`/`→` 10s/30s · `↑`/`↓` volume · `F` fullscreen · `M` mute ·
 `C` subtitles · `G`/`H` subtitles 50 ms earlier/later · `P`/`N` previous/next episode · `Page Up`/`Page Down`
 previous/next chapter · `S` Skip intro (or Skip credits) while it shows · `Esc` minimise.
 
-**Keep watching while you browse (web, since 0.29.0):** the ⌄ in the player's top corner, `Esc` or the browser's Back
-button shrinks the player into a bar at the bottom of the page, and it carries on playing while you look around
-Reelhouse. The bar shows the picture, what's playing (a link to its page), how far in it is (click the line along its
-top to go somewhere else), and play/pause, back 10 s, forward 30 s, the next episode and mute. ▲ or a click on the
-picture makes it full screen again, just where it is, and ✕ stops it. Skip intro and Up next carry on in the bar: the
-next episode plays there. Live TV and radio shrink the same way, with channel up and down in the bar. One thing plays
-at a time: playing something else stops what's in the bar. While it's in the bar, the keys are the page's again
-(the arrows and `Space` scroll); a keyboard's media keys still work.
+**Keep watching while you browse (web app):** the ⌄ in the player's top corner, `Esc` or the browser's Back button
+shrinks the player into a bar at the bottom of the page, and it carries on playing while you look around Reelhouse.
+The bar shows the picture, what's playing (a link to its page), how far in it is (click the line along its top to go
+somewhere else), and play/pause, back 10 s, forward 30 s, the next episode and mute. ▲ or a click on the picture makes
+it full screen again, just where it is, and ✕ stops it. Skip intro and Up next carry on in the bar: the next episode
+plays there. Live TV and radio shrink the same way, with channel up and down in the bar. One thing plays at a time:
+playing something else stops what's in the bar. While it's in the bar, the keys are the page's again (the arrows and
+`Space` scroll); a keyboard's media keys still work.
 
 Season pages can show episodes as a detailed list or as a grid of episode stills; use the toggle next to the season
 tabs.
@@ -555,13 +582,14 @@ tabs.
 **Changing artwork (admins):** the pencil button on a movie, show, season or episode page opens the artwork editor.
 Pick the poster or background (a season's poster, an episode's thumbnail) from every image TMDB has for it, or from
 image files in the title's own folder. Your pick stays when metadata is refreshed or the folder is scanned again;
-choose **Automatic** to let Reelhouse decide again. TMDB's images need a TMDB key (Settings → Metadata) and a matched title.
+choose **Automatic** to let Reelhouse decide again. TMDB's images need a TMDB key (Settings → Metadata) and a matched
+title.
 
 **Downloads:** every signed-in user can save the original file with **⋯ → Download file** on a movie or episode, for
 the libraries they have access to, and the Android app can download movies, episodes and seasons to watch offline.
-It's one server-wide switch, **Allow downloads** in Settings → General: off on a new server (since 0.19.0; one already
-in use keeps what it had). Turning it off hides the option and blocks downloads for everyone straight away, including
-ones in progress. Files already downloaded to a phone still play.
+It's one server-wide switch, **Allow downloads** in Settings → General: it's off until you turn it on. Turning it off
+hides the option and blocks downloads for everyone straight away, including ones in progress. Files already downloaded
+to a phone still play.
 
 ## Live TV (Tvheadend)
 
@@ -576,8 +604,8 @@ Tvheadend does the TV side (tuners such as an HDHomeRun, the guide, recording); 
    the account may watch and record, and (if it may record) how much space is left on Tvheadend's recordings drive.
    Pick the recording profile to use, and save.
 3. **Settings → Users**: each account has **Can watch live TV** (on for new accounts), **Can schedule recordings**
-   (off until you turn it on) and **Can set series recordings** (since 0.20.0; off until you turn it on, and it needs
-   Can schedule recordings). Admins can always do all three.
+   (off until you turn it on) and **Can set series recordings** (off until you turn it on, and it needs Can schedule
+   recordings). Admins can always do all three.
 
 **Live TV** then appears in the sidebar. The guide is a grid of channels and times (a now/next list on a phone),
 tinted by genre in Kodi's colours (film orange, news green, sport red, children's teal…) when Tvheadend knows the
@@ -586,69 +614,69 @@ described under the grid (with the minutes left, or its length); the arrow keys 
 Kodi (←/→ along a channel, ↑/↓ between channels, Enter to open). A programme opens its details with **Watch** and
 **Record**, **Cancel recording** or **Stop recording**, and **Record series** for the accounts allowed to. In the
 player, the arrows (or Page Up / Page Down) change channel, pausing keeps up to five minutes, **Live** jumps back to
-now, and the gear picks a lower quality for slow connections (only those below the channel's own picture are offered).
-Channel logos come from Tvheadend (whatever it shows in its own channel list) and are kept by Reelhouse, so they
-appear straight away; the playing channel's logo sits in the corner of the control bar. SVG logos are drawn as PNGs,
-so the Android app and Kodi can show them too; that needs an ffmpeg with SVG support (librsvg), as the Docker image's
-has. Without it they stay SVG, which browsers show but the app and Kodi replace with the channel's first letters.
+now, and the gear has the [volume settings](#volume-normalisation-and-amplification) and a lower quality for slow
+connections (only those below the channel's own picture are offered). Channel logos come from Tvheadend (whatever it
+shows in its own channel list) and are kept by Reelhouse, so they appear straight away; the playing channel's logo
+sits in the corner of the control bar. SVG logos are drawn as PNGs, so the Reelhouse apps and Kodi can show them too;
+that needs an ffmpeg with SVG support (librsvg), as the Docker image's has. Without it they stay SVG, which browsers
+show but the apps and Kodi replace with the channel's first letters.
 
 **Radio** has its own page in the sidebar: the same guide for radio stations. Listening shows the station's
 logo and programme instead of a picture, and the arrows change between radio stations. Reelhouse knows a station is
 radio from Tvheadend's channel tags (its "Radio channels" tag, made when it maps services with *Create type-based
 tags*; any tag with "radio" in its name works); Settings → Live TV's test says how many it found.
 
-**Channels in Continue Watching** (since 0.21.0; off until you turn it on in Settings → Live TV): a channel someone
-has watched for at least 30 seconds appears on their Home among the films and episodes they're part-way through, the
-most recent first. It's just the logo and name, with nothing about what's on and no timeline, and selecting it plays
-it. Each person has their own, the newest 8 show, and radio stations don't appear. This works in the web app, the
-Android app (since 0.12.0) and the Kodi screens.
+**Channels in Continue Watching** (off until you turn it on in Settings → Live TV): a channel someone has watched for
+at least 30 seconds appears on their Home among the films and episodes they're part-way through, the most recent
+first. It's just the logo and name, with nothing about what's on and no timeline, and selecting it plays it. Each
+person has their own, the newest 8 show, and radio stations don't appear. This works in the web app, the Reelhouse
+apps and the Kodi screens.
 
-The **Android app** has Live TV and Radio in its sidebar too, for the same accounts: a now/next list with the phone
-upright, the grid on its side or on a tablet, the same programme details with **Watch** and recording, and a player
-with channel up/down, pause and **Live**, and the quality. Leaving the app stops the stream (freeing the tuner) and
-coming back starts it again; nothing keeps playing in the background.
+The **Reelhouse apps** have Live TV and Radio in their sidebar too, for the same accounts: the grid on a TV, a tablet
+or a phone on its side, a now/next list with the phone upright, the same programme details with **Watch** and
+recording, and a player with channel up/down, pause and **Live**, the quality, and the volume settings under ⚙.
+Leaving the app stops the stream (freeing the tuner) and coming back starts it again; nothing keeps playing in the
+background.
 
-**Series recording** (since 0.20.0, app 0.11.0, Kodi add-on 0.11.0; Tvheadend calls these autorecs): **Record series**
-in a programme's details records every episode of that show on that channel from then on, as the guide lists them. It
-goes by the guide's series link when there is one, else by the show's whole name, with or without "New: " in front, so
-"News" doesn't catch "Newsnight". Repeats are left out when the guide can tell, by its programme ids, else its series
-and episode numbers, else the subtitle and description; when it can't, they record too (a "New: " episode and a later
-repeat without it only count as the same when the guide's programme ids match). A scheduled episode then offers **Skip
-this episode** rather than Cancel recording, as Tvheadend would schedule a cancelled one again, and **Record** puts a
-skipped one back. **Cancel series recording**, in a programme's details or under **Series recordings** on Manage
-Recordings, removes what it has scheduled; what's recording now or already recorded stays. A show has one series
-recording on a channel: if someone else has it you're told whose, and only they or an admin can change it. Turning
-someone's switch off stops them setting new ones; those they have carry on until they or an admin cancel them, and
-deleting someone's account ends theirs. A new series can come with a series link of its own, which the old one won't
-catch: **Record series** on one of its programmes sets another.
+**Series recording** (Tvheadend calls these autorecs): **Record series** in a programme's details records every
+episode of that show on that channel from then on, as the guide lists them. It goes by the guide's series link when
+there is one, else by the show's whole name, with or without "New: " in front, so "News" doesn't catch "Newsnight".
+Repeats are left out when the guide can tell, by its programme ids, else its series and episode numbers, else the
+subtitle and description; when it can't, they record too (a "New: " episode and a later repeat without it only count
+as the same when the guide's programme ids match). A scheduled episode then offers **Skip this episode** rather than
+Cancel recording, as Tvheadend would schedule a cancelled one again, and **Record** puts a skipped one back. **Cancel
+series recording**, in a programme's details or under **Series recordings** on Manage Recordings, removes what it has
+scheduled; what's recording now or already recorded stays. A show has one series recording on a channel: if someone
+else has it you're told whose, and only they or an admin can change it. Turning someone's switch off stops them
+setting new ones; those they have carry on until they or an admin cancel them, and deleting someone's account ends
+theirs. A new series can come with a series link of its own, which the old one won't catch: **Record series** on one
+of its programmes sets another.
 
-**Manage Recordings** (since 0.14.0, called Recordings before 0.18.0; in the Android app since 0.6.0, and in Kodi's
-Reelhouse screens since add-on 0.6.0) is in the sidebar for the accounts that may record. It looks like a TV library
-(since 0.17.0, app 0.8.0, Kodi add-on 0.8.0): what you've set to record from the guide, grouped by show, each with its
-cover art — a poster from TMDB found by the show's name (with a TMDB key, as for posters; only a show or film with
-exactly that name that people have voted on, so a generic name like "News" gets none rather than a wrong one), else
-the guide's own picture, else the channel's logo. The shows sit under headings (since 0.18.0, app 0.9.0, Kodi add-on
-0.9.0), each a grid like a library's (since 0.19.0, app 0.10.0, Kodi add-on 0.10.0): **Recording now** (a red REC
-mark), **Recorded** (newest first, the number of recorded episodes in the corner) and **Scheduled** (soonest first,
-with when the next episode records); a show with episodes in more than one is in each. Under them are your **Series
-recordings** (since 0.20.0, app 0.11.0, Kodi add-on 0.11.0), each with when its next episode records. Across from the
-title is how full Tvheadend's recordings drive is, as in Settings → Live TV (since 0.20.0; in the app, on the line
-under the title). A "New: " in front of a programme's name (how UK guides mark a new episode) is left off here, so new
-episodes and repeats are one show. A show opens its series' covers (TMDB's poster for each series, else the show's;
-the guide's series numbers), and a series its episodes' pictures (TMDB's still for each episode, else the guide's
-picture), each with its day, time, length and size, and Scheduled, REC or Tvheadend's word when something went wrong
-("Time missed"); a show without series numbers opens straight to its episodes. Pointing at a cover (always, on a
-phone) shows a button in its top left corner: the bin deletes the show (under Recorded), the series or the recording
-(deletes its file from Tvheadend's recordings drive, after asking; what's still to come keeps recording), × cancels a
-scheduled episode (skips it, if a series recording set it) or a series recording, and ■ stops one recording now
-(what's recorded stays). **Delete show** and **Delete series** at the top of their pages do the same; an episode opens
-its details, with who set it and their picture. The pages keep themselves up to date. People see only their own; in
-the guide, a recording someone else set shows as recorded but only they or an admin can cancel it. Admins can switch
-to **Everyone's** and change any: under each cover is who set it, their picture and name as under a request's poster
-(since 0.19.0, app 0.10.0, Kodi add-on 0.10.0). Tvheadend records everything under the one account Reelhouse uses, so
-Reelhouse keeps who set what itself: recordings scheduled before 0.14.0, or in Tvheadend or Kodi's own TV section,
-show only in Everyone's, as not set through Reelhouse (and only those Tvheadend lets Reelhouse's account see: its own,
-or all of them if it has Tvheadend's right to manage every recording).
+**Manage Recordings** is in the sidebar of the web app, the Android app (on a Fire TV with Fire OS too) and Kodi's
+Reelhouse screens, for the accounts that may record. It looks like a TV library: what you've set to record from the
+guide, grouped by show, each with its cover art — a poster from TMDB found by the show's name (with a TMDB key, as for
+posters; only a show or film with exactly that name that people have voted on, so a generic name like "News" gets none
+rather than a wrong one), else the guide's own picture, else the channel's logo. The shows sit under headings, each a
+grid like a library's: **Recording now** (a red REC mark), **Recorded** (newest first, the number of recorded episodes
+in the corner) and **Scheduled** (soonest first, with when the next episode records); a show with episodes in more
+than one is in each. Under them are your **Series recordings**, each with when its next episode records. Across from
+the title is how full Tvheadend's recordings drive is, as in Settings → Live TV (in the app, on the line under the
+title). A "New: " in front of a programme's name (how UK guides mark a new episode) is left off here, so new episodes
+and repeats are one show. A show opens its series' covers (TMDB's poster for each series, else the show's; the guide's
+series numbers), and a series its episodes' pictures (TMDB's still for each episode, else the guide's picture), each
+with its day, time, length and size, and Scheduled, REC or Tvheadend's word when something went wrong ("Time missed");
+a show without series numbers opens straight to its episodes. Pointing at a cover (always, on a phone) shows a button
+in its top left corner: the bin deletes the show (under Recorded), the series or the recording (deletes its file from
+Tvheadend's recordings drive, after asking; what's still to come keeps recording), × cancels a scheduled episode
+(skips it, if a series recording set it) or a series recording, and ■ stops one recording now (what's recorded stays).
+**Delete show** and **Delete series** at the top of their pages do the same; an episode opens its details, with who
+set it and their picture. The pages keep themselves up to date. People see only their own; in the guide, a recording
+someone else set shows as recorded but only they or an admin can cancel it. Admins can switch to **Everyone's** and
+change any: under each cover is who set it, their picture and name as under a request's poster. Tvheadend records
+everything under the one account Reelhouse uses, so Reelhouse keeps who set what itself: recordings scheduled in
+Tvheadend itself, or in Kodi's own TV section, show only in Everyone's, as not set through Reelhouse (and only those
+Tvheadend lets Reelhouse's account see: its own, or all of them if it has Tvheadend's right to manage every
+recording).
 
 If the guide, the channels or their logos look wrong or out of date, **Settings → Live TV → Delete cached guide data
 and fetch again** throws away what Reelhouse kept from Tvheadend and fetches it all again, then says what came back
@@ -657,51 +685,46 @@ first: **Configuration → Channel / EPG → EPG Grabber**, *Re-run Internal EPG
 
 Broadcast TV is interlaced and its sound often MP2 or AC3, so Reelhouse converts every channel (with your GPU if you
 have one). Each channel being watched holds one of Tvheadend's tuners until its player closes, and counts towards the
-account's devices playing at once. On a channel change the channel being left plays on until the next one has started
-(since 0.23.0), so one that can't play leaves it playing; with no tuner to spare, the one left lends its tuner to the
-next, and carries on if that one can't play (since 0.33.0). To watch recordings, add Tvheadend's recordings folder as
-a library (**Settings → Libraries**); its `.ts` files play like any other. A "New_ " or "New: " in front of a show's
-folder or file names (how Tvheadend writes the UK guide's "New: " for a new episode) is left off there too (since
-0.18.1), so new episodes and repeats are one show with its TMDB poster, with a folder per show or the recordings all
-in one folder; a library scanned before puts them together on its next scan, keeping what was watched. In Docker,
-Reelhouse only needs to reach Tvheadend's web port (9981).
+account's devices playing at once. On a channel change the channel being left plays on until the next one has started,
+so one that can't play leaves it playing; with no tuner to spare, the one left lends its tuner to the next, and
+carries on if that one can't play. To watch recordings, add Tvheadend's recordings folder as a library (**Settings →
+Libraries**); its `.ts` files play like any other. A "New_ " or "New: " in front of a show's folder or file names (how
+Tvheadend writes the UK guide's "New: " for a new episode) is left off there too, so new episodes and repeats are one
+show with its TMDB poster, with a folder per show or the recordings all in one folder. In Docker, Reelhouse only needs
+to reach Tvheadend's web port (9981).
 
 ## Requests
 
-**Requests** in the sidebar (web app, Android app and Vega OS app) is where anyone can ask for a movie or TV show
-that isn't on the server (shows since 0.32.0, in the Android app from 0.22.0 and the Vega OS app from 0.2.0). Search
-for it (a year after the title narrows it down, e.g. "Heat 1995"): each one found on TMDB either opens (it's already
-on the server), says who has already asked for it, or has a **Request** button. Below the search is every request,
-newest first, with its poster, who asked and when; the sidebar shows how many there are. Accounts with a [content
-rating](#content-ratings) limit don't have Requests.
+**Requests** in the sidebar (web app, Android app and Vega OS app) is where anyone can ask for a movie or TV show that
+isn't on the server. Search for it (a year after the title narrows it down, e.g. "Heat 1995"): each one found on TMDB
+either opens (it's already on the server), says who has already asked for it, or has a **Request** button. Below the
+search is every request, newest first, with its poster, who asked and when; the sidebar shows how many there are.
+Accounts with a [content rating](#content-ratings) limit don't have Requests.
 
-You can also ask from an actor's page (since 0.32.0). Press someone in a film's cast, and under **Not on this server**
-are the other movies they've been in; each opens a page like any film's, with its poster, description, rating and
-cast, and a **Request** button where Play would be, or who has already asked for it. Once the film is on the server,
-its own page opens instead. This needs app 0.22.0 or later on Android, and 0.2.0 on Vega OS.
-[Coming soon](#coming-soon) on Home opens the same pages, for movies and new TV shows.
+You can also ask from an actor's page. Press someone in a film's cast, and under **Not on this server** are the other
+movies they've been in; each opens a page like any film's, with its poster, description, rating and cast, and a
+**Request** button where Play would be, or who has already asked for it. Once the film is on the server, its own page
+opens instead. [Coming soon](#coming-soon) on Home opens the same pages, for movies and new TV shows.
 
 You can remove your own requests; admins can remove anyone's, or all of them at once. A request also goes by itself
 once its movie or show is in a library the person who asked can open (checked after each library scan, matched by its
 TMDB entry). Requests needs a TMDB key (see [Posters and descriptions](#posters-and-descriptions-free-tmdb-key)): it
 stays off until one is set up, as on a fresh install, with its box in Settings → General unticked and greyed out, and
-turns on by itself once one is added (since 0.11.0).
+turns on by itself once one is added.
 
-Admins can turn Requests on or off in **Settings → General** (since 0.10.0; on once there's a key). Turned off, it's
-gone from everyone's sidebar, an open Requests page says so, and nothing can be asked for or removed; the list is
-kept, and comes back when it's turned on again. The Android app hides it the next time it's opened.
+Admins can turn Requests on or off in **Settings → General** (on once there's a key). Turned off, it's gone from
+everyone's sidebar, an open Requests page says so, and nothing can be asked for or removed; the list is kept, and
+comes back when it's turned on again. The Android app hides it the next time it's opened.
 
-The same panel can limit how many requests each person has waiting at once (since 0.11.0; 0 for no limit, which is
-where it starts). Admins aren't limited, and a request stops counting once it arrives or it's removed. Someone
-at their limit sees how many they have on the Requests page, with the Request buttons greyed out; the Android app
-says why if they try.
+The same panel can limit how many requests each person has waiting at once (0 for no limit, which is where it starts).
+Admins aren't limited, and a request stops counting once it arrives or it's removed. Someone at their limit sees how
+many they have on the Requests page, with the Request buttons greyed out; the Android app says why if they try.
 
 ### Coming soon
 
 A row at the end of Home with what's out in the next three months: the 12 most popular movies and the 12 most popular
-new TV shows on TMDB, the next one out first, each with its date. Turn it on in **Settings → General → Coming soon**
-(since 0.32.0). It's off until you do, needs a TMDB key, and is for everyone's Home in the web app, in the Android app
-from 0.22.0 and in the Vega OS app from 0.2.0.
+new TV shows on TMDB, the next one out first, each with its date. Turn it on in **Settings → General → Coming soon**.
+It's off until you do, needs a TMDB key, and is for everyone's Home in the web app and the Reelhouse apps.
 
 Pressing one opens its page, with its poster, description and cast, the day it's out, and a **Request** button (while
 Requests is on). What's already on the server isn't in the row. Movies have the day they reach cinemas in your
@@ -716,23 +739,22 @@ few times a day at most. Accounts with a [content rating](#content-ratings) limi
 The Reelhouse add-on for Kodi 21 puts your movies and TV shows into Kodi's own Movies and TV Shows sections, with
 artwork, cast and file details, and plays them straight from Reelhouse. Watched marks and resume points stay in sync
 with the web app both ways, and new media appears in Kodi within seconds of Reelhouse finding it. Its **Open
-Reelhouse** (since add-on 0.2.0) shows Reelhouse as the web app looks — sidebar, Home, libraries, film and show pages,
-search, the live TV guide and Manage Recordings — driven with the remote, and it can open by itself when Kodi starts.
-Back never leaves it (since add-on 0.4.0): the sidebar's **Exit** returns to Kodi, and while something plays **Now
-playing** at the top of the sidebar returns to the player (since add-on 0.11.0). Films and episodes play in Kodi's own
-player, whose controls show an episode under its show as "S1 · E3 — title", with its season's cover in the info panel
-(since add-on 0.14.1). While a live channel plays, Reelhouse's own player controls show it as Kodi shows its own TV
-channels (the programme's times and progress, when it ends, the channel's logo), with channel changes, record, and
-pausing when Kodi has its InputStream FFmpeg Direct add-on, which the screens offer to install (since add-on 0.14.0).
-A Kodi where channels spin without starting through it can switch that off in the add-on's settings, **Pause live TV
-(uses InputStream FFmpeg Direct)**: channels then play in Kodi's own player, without pause (since add-on 0.19.0).
-When Kodi starts, a notification says who it's signed in as (since add-on 0.5.0).
+Reelhouse** shows Reelhouse as the web app looks — sidebar, Home, libraries, film and show pages, search, the live TV
+guide and Manage Recordings — driven with the remote, and it can open by itself when Kodi starts. Back never leaves
+it: the sidebar's **Exit** returns to Kodi, and while something plays **Now playing** at the top of the sidebar
+returns to the player. Films and episodes play in Kodi's own player, whose controls show an episode under its show as
+"S1 · E3 — title", with its season's cover in the info panel. While a live channel plays, Reelhouse's own player
+controls show it as Kodi shows its own TV channels (the programme's times and progress, when it ends, the channel's
+logo), with channel changes, record, and pausing when Kodi has its InputStream FFmpeg Direct add-on, which the screens
+offer to install. A Kodi where channels spin without starting through it can switch that off in the add-on's settings,
+**Pause live TV (uses InputStream FFmpeg Direct)**: channels then play in Kodi's own player, without pause. When Kodi
+starts, a notification says who it's signed in as.
 
 Reelhouse serves the add-on at `http://<your server>:8484/kodi/`. In Kodi, turn on **Settings → System → Add-ons →
-Unknown sources**, add that address under **Settings → File manager → Add source**, then use **Add-ons → Install
-from zip file** and sign in from the add-on, with a password or with a code you approve on your phone
-([Signing in a TV](#signing-in-a-tv), since add-on 0.18.0). Signed-in Kodi devices are listed under **Settings →
-Your account → Apps and devices**, where you can sign them out. Full guide: [kodi/README.md](kodi/README.md).
+Unknown sources**, add that address under **Settings → File manager → Add source**, then use **Add-ons → Install from
+zip file** and sign in from the add-on, with a password or with a code you approve on your phone ([Signing in a
+TV](#signing-in-a-tv)). Signed-in Kodi devices are listed under **Settings → Your account → Apps and devices**, where
+you can sign them out. Full guide: [kodi/README.md](kodi/README.md).
 
 Admins find all of this in **Settings → Kodi add-on**: what it does, the install steps with this server's address
 filled in, the signed-in Kodis, and the things to watch out for. Start with an empty Kodi library (a fresh install
@@ -741,8 +763,8 @@ up twice. For the same reason, don't add your media folders to Kodi yourself.
 
 ## Signing in a TV
 
-Typing a password with a TV remote is slow, so the Reelhouse app on a TV box (a Fire TV or another Android TV) and the
-Kodi add-on can sign in by showing a code that you approve on your phone (since 0.30.0):
+Typing a password with a TV remote is slow, so the Reelhouse app on a TV (a Fire TV with Fire OS or Vega OS, or an
+Android TV box) and the Kodi add-on can sign in by showing a code that you approve on your phone:
 
 1. On the TV choose **Sign in with your phone** (in Kodi: the add-on's **Sign in to Reelhouse…**, then **Sign in with
    your phone**). It looks for Reelhouse on the home network and shows a code such as `K7M-4QP`. If more than one
@@ -763,25 +785,38 @@ network the question doesn't reach the container, so type the address on the TV.
 on a TV pairs through the app tunnel instead
 ([Option 1](#option-1-the-reelhouse-app-tunnel-if-you-only-use-the-reelhouse-apps-away-from-home)).
 
+## New films and episodes
+
+The web app and the Reelhouse apps can show a note in the top right corner of the screen when a film or episode has
+been added: its poster, its name, and "New film", "New show", or "New episode" and which one it is. It comes once the
+poster and details are in, goes by itself after 3 seconds, and shows over a playing film or channel too. It's only
+there to be read: clicks, taps and the remote go to what's under it.
+
+It's off until you switch it on, on each device where you want it: **Settings → Show new films and episodes** in the
+apps (**Settings → Your account → Notifications** in a browser). Switching it on shows an example. Only devices with
+Reelhouse open on the screen show the notes.
+
+Everyone hears only of what they may see: libraries they can open, within their [content rating](#content-ratings) if
+they have one. Several new episodes of a show are one note, and when many titles arrive at once the last note counts
+the rest. A new library's first scan isn't announced, nor is a better copy of something you had, a file that was
+renamed, or another copy of the same film. Kodi has notifications of its own.
+
 ## Phone remote
 
-Since 0.25.0 (with app 0.15.0 and Kodi add-on 0.15.0), the Reelhouse app on a phone or tablet can play films and
-episodes on your other devices and control them, like casting. A **Cast** button appears at the top of the app's Home
-and film pages when one of them is about: pick the device, and **Play** goes there; a bar along the bottom and a
-remote screen show what's playing, with pause, skips, a seek bar, next and previous episode, and Stop. In the phone's
-own player, the Cast button carries on over there from where you are, and the remote screen shows the film's cover
-behind it. (The app's top bar shows how it's connected as a coloured dot after the name, which makes room for the
-button; Settings still says it in words.)
+The Reelhouse app on a phone or tablet can play films, episodes and live channels on your other devices and control
+them, like casting. A **Cast** button appears at the top of the app's Home and film pages when one of them is about:
+pick the device, and **Play** goes there; a bar along the bottom and a remote screen show what's playing, with pause,
+skips, a seek bar, next and previous episode, and Stop. In the phone's own player, the Cast button carries on over
+there from where you are, and the remote screen shows the film's cover behind it. (The coloured dot after the name in
+the app's top bar shows how it's connected; Settings says it in words.)
 
 <p align="center">
   <img src="docs/screenshots/android-play-on.jpg" alt="The app's Play on list on a phone: this phone, then a Fire TV playing a film, a browser, a tablet, Kodi and a TV, each with an icon for what it is" width="300">
 </p>
 
-Since 0.27.0 (with app 0.17.0 and Kodi add-on 0.17.0), while the device shows a [Skip intro or Skip credits
-button](#skip-intro-and-credits), or Up next at an episode's end credits, the remote screen shows it too: **Skip
-intro**, **Play next episode** or **Skip credits**, pressed there as if on the device.
-
-Since 0.26.0 (with app 0.16.0 and Kodi add-on 0.16.0):
+While the device shows a [Skip intro or Skip credits button](#skip-intro-and-credits), or Up next at an episode's end
+credits, the remote screen shows it too: **Skip intro**, **Play next episode** or **Skip credits**, pressed there as
+if on the device.
 
 - **Live TV and radio:** with a device picked, a channel tapped in the app's guide (which then says "Plays on …")
   plays there. The remote screen shows the channel and what's on, with channel up and down, pause (where the device
@@ -796,13 +831,13 @@ Since 0.26.0 (with app 0.16.0 and Kodi add-on 0.16.0):
   both of you may watch, so a [content rating](#content-ratings) limit still holds. Others see what it's playing only
   when their own account may see it; otherwise just that something is playing.
 
-Since 0.26.2 (with app 0.16.2), each device in the list has an icon for what it is: a Fire TV, a tablet, another TV
-box or Kodi, or a browser. On a tablet, the list's first entry is **This tablet**.
+Each device in the list has an icon for what it is: a Fire TV, a tablet, another TV box or Kodi, or a browser. On a
+tablet, the list's first entry is **This tablet**.
 
-Since 0.31.0 (with app 0.21.0), each device is listed under its name in **Settings → Your account → Apps and
-devices**. Two devices of the same model would sign in with the same name, so the second gets a number ("Amazon AFTMM
-(2)"). To tell them apart, rename them there with the pencil button, or on the device itself in the app's **Settings →
-This device**. Each of your apps needs a name of its own, and a new name shows on the phone at once.
+Each device is listed under its name in **Settings → Your account → Apps and devices**. Two devices of the same model
+would sign in with the same name, so the second gets a number ("Amazon AFTMM (2)"). To tell them apart, rename them
+there with the pencil button, or on the device itself in the app's **Settings → This device**. Each of your apps needs
+a name of its own, and a new name shows on the phone at once.
 
 What it can play on:
 
@@ -810,11 +845,11 @@ What it can play on:
   start a video by themselves on a page you've already clicked in; otherwise the phone says to press Play there. To
   keep a browser out of it: **Settings → Your account → Phone remote**. A phone can't set the volume of a browser on
   an iPhone or iPad (iOS keeps it under the buttons).
-- **Kodi** with the Reelhouse add-on (0.15.0 or newer; 0.16.0 for channels, sound, subtitles and volume), while Kodi
-  is running. Off in the add-on's settings with **Let your phone control Kodi**.
-- **The Reelhouse app on a Fire TV or TV box**, while Reelhouse is open on it. On a tablet this is off until switched
-  on in the app's **Settings → Let your phone control this device**; a phone is the remote, so it has no such switch
-  (since app 0.16.1).
+- **Kodi** with the Reelhouse add-on, while Kodi is running. Off in the add-on's settings with **Let your phone
+  control Kodi**.
+- **The Reelhouse app on a Fire TV (Fire OS or Vega OS) or Android TV box**, while Reelhouse is open on it. On a
+  tablet this is off until switched on in the app's **Settings → Let your phone control this device**; a phone is the
+  remote, so it has no such switch.
 
 Only your own devices and shared ones are listed, and only those on the **same network** as the phone: at home
 together, or both at a friend's house through the app tunnel. Reelhouse checks this again for every command. The phone
@@ -843,8 +878,8 @@ meanwhile. The sign-in page's **Forgot your password?** says the same.
 - **Docker, building it yourself:** replace the project files with the new version (or `git pull`), then
   `docker compose up -d --build`. With an image file instead (Portainer): import the new file, then recreate the
   container without re-pulling.
-- **Android app:** from Google Play, it updates like any other app (a new version can take a few days to appear
-  there). Installed from Reelhouse: upload the newer APK from the [latest
+- **Reelhouse apps:** from Google Play or Amazon's Appstore, they update like any other app (a new version can take a
+  few days to appear there). The Android app installed from Reelhouse: upload the newer APK from the [latest
   release](https://github.com/grimreaper-byte/reelhouse/releases/latest) in Settings → Android app; phones offer the
   update in Settings → About (a dot appears on your picture at the top of Home, and on Settings in the sidebar).
 - **Windows / Linux:** replace the project files with the new version (or `git pull`), run `npm install`, then restart
@@ -900,8 +935,12 @@ npm run icons   # regenerates favicon.ico and the PNG app icons after editing we
 - `server/`: Express API, SQLite (`node:sqlite`), library scanner, TMDB client, HLS transcoder, remote-access helpers
 - `web/`: the browser app, written in plain ES modules with no build step. The logo is `web/favicon.svg`; after
   editing it, run `npm run icons` to regenerate the `.ico` and PNG icons
+- `android/`: the Android app (Kotlin), for phones, tablets, Fire TVs with Fire OS and Android TV boxes
+  ([android/README.md](android/README.md))
+- `vega/`: the app for Fire TV sticks with Vega OS (TypeScript; [vega/README.md](vega/README.md))
 - `kodi/`: the Kodi add-on (Python) and its tests (`python3 -m unittest discover -s kodi/tests`)
-- `tunnel/`: the app tunnel endpoint and the `tunnel-check` client (Go; see [tunnel/README.md](tunnel/README.md))
+- `tunnel/`: the app tunnel: Reelhouse's end of it, the part built into the Android and Vega OS apps, and the
+  `tunnel-check` client (Go; see [tunnel/README.md](tunnel/README.md))
 - `scripts/`: developer tools (the icon generator)
 - `docker/`, `deploy/`: container entrypoint and the Linux systemd unit
 - `docs/`: guides (GPU / hardware transcoding)

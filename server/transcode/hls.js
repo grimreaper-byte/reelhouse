@@ -22,6 +22,7 @@ import { ffmpegBin, cachedCapabilities, noteVaapiConstantQuality, vaapiRateContr
 import { logger } from '../lib/log.js';
 import { liveConversionCount } from './live.js';
 import { evenSegmentFile, exactRate } from './even-timestamps.js';
+import { volumeFilters } from './volume.js';
 
 const log = logger('transcode');
 
@@ -592,7 +593,8 @@ export function buildArgs(session, startSegment) {
   } else {
     graph = `${source}${vf.join(',')}[vout]`;
   }
-  if (audioInput) graph += `;[1:${audio.index}]atrim=start=${start.toFixed(3)}[aout]`;
+  const shape = volumeFilters(decision.volume, start);
+  if (audioInput) graph += `;[1:${audio.index}]${[`atrim=start=${start.toFixed(3)}`, ...shape].join(',')}[aout]`;
   args.push('-filter_complex', graph, '-map', '[vout]');
   if (audio) args.push('-map', audioInput ? '[aout]' : `0:${audio.index}`);
 
@@ -600,6 +602,7 @@ export function buildArgs(session, startSegment) {
   args.push('-force_key_frames', `expr:gte(t,n_forced*${SEGMENT_SECONDS})`);
   if (audio) {
     const abr = quality.bitrate && quality.bitrate <= 2000 ? '128k' : '192k';
+    if (!audioInput && shape.length) args.push('-af', shape.join(','));
     args.push('-c:a', 'aac', '-ac', '2', '-b:a', abr);
   }
   args.push(
@@ -655,7 +658,8 @@ export function buildCopyArgs(session, startSegment) {
   args.push('-c:v', 'copy');
   if (audio) {
     // Timestamps here count from the time asked for, so the keyframe is at -COPY_SEEK_PAST.
-    if (start > 0) args.push('-af', `atrim=start=${-COPY_SEEK_PAST}`);
+    const af = [start > 0 && `atrim=start=${-COPY_SEEK_PAST}`, ...volumeFilters(decision.volume)].filter(Boolean);
+    if (af.length) args.push('-af', af.join(','));
     const abr = decision.quality.bitrate && decision.quality.bitrate <= 2000 ? '128k' : '192k';
     args.push('-c:a', 'aac', '-ac', '2', '-b:a', abr);
   }

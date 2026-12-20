@@ -1,6 +1,8 @@
 package app.reelhouse.android.data.store
 
 import android.content.Context
+import app.reelhouse.android.data.playback.MAX_BOOST_DB
+import app.reelhouse.android.data.playback.VolumeSettings
 
 /** Small, non-secret choices the app remembers. */
 class Prefs(context: Context) {
@@ -25,6 +27,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("playback.pictureDelayUs", 0)
         set(value) = sp.edit().putLong("playback.pictureDelayUs", value).apply()
 
+    /** Volume normalisation and amplification, for everything played on this device (⚙ in the players). */
+    var volume: VolumeSettings
+        get() = VolumeSettings(sp.getInt("playback.volumeBoostDb", 0).coerceIn(0, MAX_BOOST_DB), sp.getBoolean("playback.volumeNormalise", false))
+        set(value) = sp.edit().putInt("playback.volumeBoostDb", value.boostDb).putBoolean("playback.volumeNormalise", value.normalise).apply()
+
     /** The player's time counts down what's left instead of up from the start (⚙ there, or a tap on the time). */
     var timeRemaining: Boolean
         get() = sp.getBoolean("playback.timeRemaining", false)
@@ -47,6 +54,11 @@ class Prefs(context: Context) {
     var remoteShared: Boolean
         get() = sp.getBoolean("remote.shared", false)
         set(value) = sp.edit().putBoolean("remote.shared", value).apply()
+
+    /** A note in the corner when a film or episode is added (data/events/NewTitles.kt); off unless switched on. */
+    var newTitles: Boolean
+        get() = sp.getBoolean("notes.newTitles", false)
+        set(value) = sp.edit().putBoolean("notes.newTitles", value).apply()
 
     /** Download only over Wi-Fi (or another unmetered network). */
     var wifiOnlyDownloads: Boolean

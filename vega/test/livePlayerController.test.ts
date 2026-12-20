@@ -62,9 +62,10 @@ function setup(o: Setup = {}) {
     me: jest.fn(async () => ({user: {id: 1}, defaults: {remoteQuality: o.remoteQuality ?? '4m-720'}} as unknown as MeResponse)),
     channels: jest.fn(async () => [ONE, TWO, RADIO, THREE]),
     qualities: jest.fn(async () => DEFAULT_QUALITIES),
-    playLive: jest.fn(async (uuid: string, quality: string, previous: string | null): Promise<LivePlayInfo> => {
+    playLive: jest.fn(async (uuid: string, quality: string, previous: string | null, volume: unknown): Promise<LivePlayInfo> => {
       started++;
       void previous;
+      void volume;
       const ch = [ONE, TWO, THREE, RADIO].find(c => c.uuid === uuid)!;
       return {
         playId: `play${started}`,
@@ -75,6 +76,7 @@ function setup(o: Setup = {}) {
         qualities: ['original', '4m-720'],
         now: {id: 1, channel: uuid, start: clock / 1000 - 600, stop: clock / 1000 + 1200, title: `On ${ch.name}`},
         next: null,
+        volumeLimits: {boostDb: 30},
       };
     }),
     livePlaylistReady: jest.fn(async () => {
@@ -89,12 +91,17 @@ function setup(o: Setup = {}) {
     url: (p: string) => `http://reelhouse.test:8599${p}`,
   };
   const saved = new Map<string, string>();
+  const volume = {kept: {boostDb: 0, normalise: false}};
   const deps: LiveDeps = {
     api,
     prefs: {
       quality: async atHome => saved.get(String(atHome)) ?? null,
       setQuality: async (atHome, id) => {
         saved.set(String(atHome), id);
+      },
+      volume: async () => volume.kept,
+      setVolume: async v => {
+        volume.kept = v;
       },
     },
     atHome: () => o.atHome ?? true,
@@ -110,7 +117,7 @@ function setup(o: Setup = {}) {
   const c = new LivePlayerController(deps, o.channel ?? ONE.uuid, false);
   const media = () => medias[medias.length - 1];
   const reports = () => api.liveProgress.mock.calls.map(call => (call as unknown[]).join(' '));
-  const starts = () => api.playLive.mock.calls.map(call => (call as unknown[]).join(' '));
+  const starts = () => api.playLive.mock.calls.map(call => (call as unknown[]).slice(0, 3).join(' '));
   return {
     c,
     api,
@@ -121,6 +128,7 @@ function setup(o: Setup = {}) {
     starts,
     tick: (ms: number) => (clock += ms),
     saved,
+    volume,
   };
 }
 
@@ -398,6 +406,28 @@ test('a quality picked is kept and the channel starts again at it', async () => 
   await flush();
   expect(t.saved.get('true')).toBe('4m-720');
   expect(t.starts()[1]).toBe('one 4m-720 play1');
+});
+
+test('the volume settings: kept, and the channel starts again with them once the pressing stops', async () => {
+  const t = await started();
+  const asked = () => t.api.playLive.mock.calls.map(call => (call as unknown[])[3]);
+  expect(asked()).toEqual([null]);
+  expect(t.c.getState().volumeOffered).toBe(true);
+  t.c.setVolume({boostDb: 5, normalise: false});
+  await advance(t, 500);
+  t.c.setVolume({boostDb: 10, normalise: false});
+  await advance(t, 500);
+  expect(t.starts()).toHaveLength(1); // still pressing
+  await advance(t, 500);
+  expect(t.starts()[1]).toBe('one original play1');
+  expect(asked()[1]).toEqual({boostDb: 10, normalise: false});
+  expect(t.volume.kept).toEqual({boostDb: 10, normalise: false});
+  // Another channel keeps it; a change left by changing channel goes with that start.
+  t.c.setVolume({boostDb: 10, normalise: true});
+  t.c.zap(1);
+  await advance(t, 2000);
+  expect(t.starts()).toHaveLength(3);
+  expect(asked()[2]).toEqual({boostDb: 10, normalise: true});
 });
 
 test('leaving stops the stream and lets the player go', async () => {

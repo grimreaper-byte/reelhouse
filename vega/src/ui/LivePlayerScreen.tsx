@@ -1,6 +1,6 @@
 // Watching a channel, or listening to a radio station (the Android TV app's ui/livetv/LivePlayerScreen.kt). TV: the
 // picture full screen; Up and Down change channel over it, showing what's on, without the buttons; OK, Left or Right
-// bring up the buttons (previous channel, play/pause, next channel, Live, Quality). Back puts away what's showing,
+// bring up the buttons (previous channel, play/pause, next channel, Live, Quality, ⚙). Back puts away what's showing,
 // then leaves. Radio: the station's logo and programme fill the screen, and its buttons stay.
 
 import {useKeplerAppStateManager, useTVEventHandler} from '@amazon-devices/react-native-kepler';
@@ -17,6 +17,7 @@ import {useNav} from '../nav/Nav';
 import {vegaMedia} from '../player/vegaMedia';
 import {useServices} from '../services';
 import {ChoiceMenu} from './components/ChoiceMenu';
+import {BoostPanel, volumeChoices} from './components/DelayPanel';
 import {ControlButton, ErrorBox, Shade} from './components/PlayerParts';
 import {ChannelLogo} from './GuideScreen';
 import {Palette, Type} from './theme';
@@ -26,6 +27,8 @@ const CONTROLS_MS = 5000;
 
 /** Nothing over the picture; what's on (after changing channel); or that and the buttons. */
 type Controls = 'hidden' | 'info' | 'buttons';
+
+type Menu = 'quality' | 'settings';
 
 const CHANNEL_UP = new Set(['channel_up', 'channelUp', 'channelup', 'page_up', 'pageUp']);
 const CHANNEL_DOWN = new Set(['channel_down', 'channelDown', 'channeldown', 'page_down', 'pageDown']);
@@ -103,7 +106,9 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
   // ---------- the controls ----------
 
   const [controls, setControls] = useState<Controls>('info');
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  /** The amplification's panel, over the picture. */
+  const [boosting, setBoosting] = useState(false);
   const [lastKey, setLastKey] = useState(0);
   const touch = () => setLastKey(Date.now());
 
@@ -120,12 +125,12 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
     // OK without the buttons acts when it's let go: acting as it's pressed would bring up the buttons in time for its
     // release to press Play/Pause. Everything else acts as it's pressed.
     const released = action != null && action !== 0;
-    if (type === 'select' && !buttons && !menu) {
+    if (type === 'select' && !buttons && !menu && !boosting) {
       if (action != null && !released) return;
     } else if (released) {
       return;
     }
-    if (menu || s.error) return; // theirs
+    if (menu || boosting || s.error) return; // theirs
     if (type === 'playpause' || type === 'play' || type === 'pause') {
       controller.togglePlay();
       if (!buttons) setControls('info');
@@ -157,7 +162,7 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
 
   useBack(
     () => {
-      if (menu) return false; // the menu's own handler
+      if (menu || boosting) return false; // the menu's own handler, or the panel's
       if (!s.radio && !s.error && controls !== 'hidden' && s.playing) {
         setControls('hidden');
         return true;
@@ -169,16 +174,25 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
     BACK_SCREEN,
   );
 
-  const menuChoices = menu ? controller.qualityChoices() : [];
+  const openBoost = () => {
+    setBoosting(true);
+    if (!s.radio) setControls('hidden'); // the picture alone while it's set
+  };
+  const menuChoices =
+    menu === 'quality'
+      ? controller.qualityChoices()
+      : menu === 'settings'
+      ? volumeChoices(s.volume, v => controller.setVolume(v), openBoost)
+      : [];
   const showBars = !s.radio && (controls !== 'hidden' || !s.playing) && s.error == null;
 
   return (
     <View style={styles.root}>
       <Surface controller={controller} />
       {s.radio ? (
-        <RadioScreen s={s} now={now} controller={controller} onQuality={() => setMenu(true)} />
+        <RadioScreen s={s} now={now} controller={controller} onMenu={setMenu} />
       ) : showBars ? (
-        <TvBars s={s} now={now} buttons={controls === 'buttons'} controller={controller} onQuality={() => setMenu(true)} />
+        <TvBars s={s} now={now} buttons={controls === 'buttons'} controller={controller} onMenu={setMenu} />
       ) : null}
       {(s.loading || s.buffering) && !s.error ? (
         <View style={styles.center} pointerEvents="none">
@@ -195,14 +209,18 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
       ) : null}
       {menu ? (
         <ChoiceMenu
-          title="Quality"
+          title={menu === 'quality' ? 'Quality' : 'Playback settings'}
+          fromTop={menu === 'settings'}
           choices={menuChoices.length > 0 ? menuChoices : [{key: '__none', label: 'Nothing to choose from'}]}
           onPick={key => {
-            setMenu(false);
+            setMenu(null);
             menuChoices.find(c => c.key === key)?.pick();
           }}
-          onClose={() => setMenu(false)}
+          onClose={() => setMenu(null)}
         />
+      ) : null}
+      {boosting && !s.error ? (
+        <BoostPanel volume={s.volume} onChange={v => controller.setVolume(v)} onDone={() => setBoosting(false)} />
       ) : null}
     </View>
   );
@@ -225,13 +243,13 @@ function TvBars({
   now,
   buttons,
   controller,
-  onQuality,
+  onMenu,
 }: {
   s: LivePlayerState;
   now: number;
   buttons: boolean;
   controller: LivePlayerController;
-  onQuality: () => void;
+  onMenu: (menu: Menu) => void;
 }) {
   return (
     <>
@@ -248,7 +266,7 @@ function TvBars({
           <NowText s={s} now={now} />
           {!buttons ? <LiveBadge behindMs={s.behindMs} /> : null}
         </View>
-        {buttons ? <Buttons s={s} controller={controller} onQuality={onQuality} /> : null}
+        {buttons ? <Buttons s={s} controller={controller} onMenu={onMenu} /> : null}
       </View>
     </>
   );
@@ -259,12 +277,12 @@ function RadioScreen({
   s,
   now,
   controller,
-  onQuality,
+  onMenu,
 }: {
   s: LivePlayerState;
   now: number;
   controller: LivePlayerController;
-  onQuality: () => void;
+  onMenu: (menu: Menu) => void;
 }) {
   const p = s.now;
   return (
@@ -295,14 +313,22 @@ function RadioScreen({
         ) : null}
       </View>
       <View style={styles.radioButtons}>
-        <Buttons s={s} controller={controller} onQuality={onQuality} />
+        <Buttons s={s} controller={controller} onMenu={onMenu} />
       </View>
     </View>
   );
 }
 
-/** Previous channel, play/pause, next channel; Live and Quality on the right. */
-function Buttons({s, controller, onQuality}: {s: LivePlayerState; controller: LivePlayerController; onQuality: () => void}) {
+/** Previous channel, play/pause, next channel; Live, Quality and ⚙ on the right. */
+function Buttons({
+  s,
+  controller,
+  onMenu,
+}: {
+  s: LivePlayerState;
+  controller: LivePlayerController;
+  onMenu: (menu: Menu) => void;
+}) {
   const noun = s.radio ? 'station' : 'channel';
   const behind = behindText(s.behindMs);
   return (
@@ -327,7 +353,10 @@ function Buttons({s, controller, onQuality}: {s: LivePlayerState; controller: Li
           onPress={() => controller.goLive()}
         />
         {s.qualities.length > 1 ? (
-          <ControlButton icon="speed" label="Quality" text="Quality" onPress={onQuality} />
+          <ControlButton icon="speed" label="Quality" text="Quality" onPress={() => onMenu('quality')} />
+        ) : null}
+        {s.volumeOffered ? (
+          <ControlButton icon="gear" label="Playback settings" onPress={() => onMenu('settings')} />
         ) : null}
       </View>
     </FocusGroup>

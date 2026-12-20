@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -42,6 +43,9 @@ import java.util.concurrent.TimeUnit
 sealed interface ServerEvent {
     /** A library's items or metadata changed (null: a library was added or deleted). */
     data class LibraryChanged(val libraryId: Long?) : ServerEvent
+
+    /** Films and episodes were added, for the notes in the corner (data/events/NewTitles.kt). */
+    data class TitlesAdded(val titles: List<NewTitle>) : ServerEvent
 
     /** This user's watch state changed for these movies and episodes (e.g. watched on another device). */
     data class StateChanged(val itemIds: Set<Long>) : ServerEvent
@@ -81,6 +85,7 @@ fun parseServerEvent(type: String?, data: String): ServerEvent? = runCatching {
         "library" -> ServerEvent.LibraryChanged(
             if (obj["deleted"]?.jsonPrimitive?.booleanOrNull == true) null else obj.long("libraryId"),
         )
+        "added" -> ServerEvent.TitlesAdded(AppJson.decodeFromJsonElement(ListSerializer(NewTitle.serializer()), obj["notes"] ?: return null))
         "state" -> ServerEvent.StateChanged(obj["itemIds"]?.jsonArray?.mapNotNull { it.jsonPrimitive.longOrNull }?.toSet() ?: emptySet())
         "defaults" -> ServerEvent.DefaultsChanged(AppJson.decodeFromJsonElement(Defaults.serializer(), obj))
         "livetv" -> ServerEvent.LiveTvChanged

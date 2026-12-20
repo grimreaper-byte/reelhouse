@@ -3,6 +3,7 @@
 
 import {joinUrl} from '../connection/addresses';
 import {ApiError, FetchFn, NetworkError, OfflineError, requestHeaders, requestJson, RequestOptions} from './http';
+import {VolumeSettings} from '../player/volume';
 import {RemoteControls} from '../remote/remote';
 import {
   Channel,
@@ -307,10 +308,15 @@ export class ReelhouseApi {
    * Starts a channel for this TV. previousSession: the channel being changed from, stopped by the server once the
    * new one has started (so its tuner is free, and the change doesn't count as a second stream).
    */
-  async playLive(channel: string, quality: string, previousSession: string | null): Promise<LivePlayInfo> {
+  async playLive(
+    channel: string,
+    quality: string,
+    previousSession: string | null,
+    volume: VolumeSettings | null = null,
+  ): Promise<LivePlayInfo> {
     const info = await this.call<LivePlayInfo>(`/api/livetv/play/${encodeURIComponent(channel)}`, {
       method: 'POST',
-      body: {quality, ...(previousSession ? {previousSession} : {})},
+      body: {quality, ...(volume ? {volume} : {}), ...(previousSession ? {previousSession} : {})},
       timeoutMs: 60_000,
     });
     return {

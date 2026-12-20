@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.text.TextOutput
@@ -35,13 +36,14 @@ class TimedVideoRenderer(builder: MediaCodecVideoRenderer.Builder, private val t
 /**
  * Media3's renderers with picture timing: the video renderer reports when frames reach the screen, and the audio
  * output's position (the player's clock) is moved by the measured delay plus [manualUs]. The subtitles come later than
- * that clock by [subtitleUs] ([DelayedTextRenderer]).
+ * that clock by [subtitleUs] ([DelayedTextRenderer]). The sound goes through [volume] on its way.
  */
 @OptIn(UnstableApi::class)
 class TimedRenderersFactory(
     context: Context,
     private val timing: PictureTiming,
     private val manualUs: () -> Long,
+    private val volume: VolumeProcessor,
     private val subtitleUs: () -> Long = { 0 },
 ) : DefaultRenderersFactory(context) {
     override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
@@ -49,9 +51,15 @@ class TimedRenderersFactory(
         for (i in out.indices) (out[i] as? TextRenderer)?.let { out[i] = DelayedTextRenderer(it, subtitleUs) }
     }
 
-    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
-        super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
-            ?.let { SyncedAudioSink(it, timing) { timing.compensationUs + manualUs() } }
+    /** Media3's own sink (as DefaultRenderersFactory builds it) with [volume] in it. */
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
+        val sink = DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
+            .setAudioProcessors(arrayOf(volume))
+            .build()
+        return SyncedAudioSink(sink, timing, volume) { timing.compensationUs + manualUs() }
+    }
 
     override fun buildVideoRenderers(
         context: Context,

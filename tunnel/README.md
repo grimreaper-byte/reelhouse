@@ -1,9 +1,10 @@
 # Reelhouse app tunnel
 
-A WireGuard endpoint built into Reelhouse, for the Reelhouse app. The app carries its own WireGuard client, so
-only the app's traffic goes through the tunnel: no VPN app on the phone, no VPN slot taken, and other VPNs keep
-working. On the server, nothing is installed or reconfigured, devices are added and removed live, and the only
-thing reachable through the tunnel is Reelhouse itself.
+A WireGuard endpoint built into Reelhouse, for the Reelhouse apps: the [Android app](../android/README.md) (phones,
+tablets, Fire TVs with Fire OS and Android TV boxes) and the [Vega OS app](../vega/README.md) (the newer Fire TV
+sticks). Each carries its own WireGuard client, so only the app's traffic goes through the tunnel: no VPN app on the
+device, no VPN slot taken, and other VPNs keep working. On the server, nothing is installed or reconfigured, devices
+are added and removed live, and the only thing reachable through the tunnel is Reelhouse itself.
 
 This folder holds two Go programs, both built on [wireguard-go](https://git.zx2c4.com/wireguard-go) in userspace
 with gVisor's network stack, so neither touches the machine's network setup or needs admin rights:
@@ -11,13 +12,14 @@ with gVisor's network stack, so neither touches the machine's network setup or n
 | Program | |
 | --- | --- |
 | `reelhouse-tunnel` (`main.go`) | The endpoint. Reelhouse starts it, gives it its key and the device list, and stops it. Inside the tunnel it answers HTTP on ports 80 and Reelhouse's own port and passes requests to Reelhouse. |
-| `tunnel-check` (`cmd/tunnel-check`) | A command-line client: pairs and calls Reelhouse through the tunnel the way the Android app does. Used by the end-to-end tests. |
+| `tunnel-check` (`cmd/tunnel-check`) | A command-line client: pairs and calls Reelhouse through the tunnel the way the apps do. Used by the end-to-end tests. |
 
 `mobile/` is the app's end of the tunnel, a library the Android app builds in with gomobile (see below). `vega/`
 is the same library as a C archive for the Vega OS app (see below).
 
 Turn the tunnel on in **Settings → Remote access → Reelhouse app tunnel**, forward its UDP port (51821) on the
-router, then pair phones from **Your account → Apps and devices**.
+router, then pair phones and tablets from **Your account → Apps and devices**. TVs get their tunnel key when they sign
+in with a code at home, or pair through a phone away from home.
 
 ## Building
 

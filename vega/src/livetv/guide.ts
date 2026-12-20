@@ -326,10 +326,56 @@ export function halfHours(from: number, to: number): number[] {
 }
 
 /**
- * The grid's scroll (px along the hours) that brings a programme into sight: its start at the left if it's off to the
- * left or longer than the view; just its end in sight if it's off to the right.
+ * The time Up and Down keep to in the grid, so that the highlight goes straight up and down instead of drifting to
+ * whatever is nearest: what's on now, or a time.
  */
-export function scrollToShow(scroll: number, startPx: number, endPx: number, viewport: number, maxScroll: number): number {
+export interface KeptTime {
+  now: boolean;
+  time: number;
+}
+
+/** The time to keep to from a programme, with the hours on screen starting at [visibleFrom]. */
+export function keptTime(p: Programme, now: number, visibleFrom: number): KeptTime {
+  return airing(p, now) && now >= visibleFrom ? {now: true, time: now} : {now: false, time: Math.max(p.start, visibleFrom)};
+}
+
+/** The programme on at [time], or the nearest one to it. */
+export function programmeAt(programmes: Programme[], time: number): Programme | null {
+  let best: Programme | null = null;
+  let gap = Infinity;
+  for (const p of programmes) {
+    const d = p.start > time ? p.start - time : p.stop <= time ? time - p.stop + 1 : 0;
+    if (d < gap) [best, gap] = [p, d];
+  }
+  return best;
+}
+
+/** The programmes between [a] and [b], and the one on either side of them (there for Left and Right to go to). */
+export function near(programmes: Programme[], a: number, b: number): Programme[] {
+  const first = programmes.findIndex(p => p.stop > a);
+  let last = programmes.length - 1;
+  while (last >= 0 && programmes[last].start >= b) last--;
+  if (first < 0) return programmes.slice(-1);
+  if (last < 0) return programmes.slice(0, 1);
+  return programmes.slice(Math.max(0, Math.min(first, last) - 1), Math.max(first, last) + 2);
+}
+
+/**
+ * The grid's scroll (px along the hours) that brings a programme into sight: its start at the left if it's off to the
+ * left or longer than the view; just its end in sight if it's off to the right. Going up and down the hours on screen
+ * stay as they are, as long as [room] of it shows.
+ */
+export function scrollToShow(
+  scroll: number,
+  startPx: number,
+  endPx: number,
+  viewport: number,
+  maxScroll: number,
+  upDown = false,
+  room = 0,
+): number {
+  const shows = Math.min(endPx, scroll + viewport) - Math.max(startPx, scroll);
+  if (upDown && shows >= Math.min(endPx - startPx, room)) return scroll;
   if (startPx < scroll) return Math.max(0, startPx);
   if (endPx > scroll + viewport) return Math.min(Math.max(0, Math.min(startPx, endPx - viewport)), maxScroll);
   return scroll;

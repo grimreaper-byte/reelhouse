@@ -12,6 +12,8 @@ import { usableChapters, chapterIndex, nextChapter, previousChapter, chapterTitl
 import { usableMarkers, markerModes, segmentAt, undismiss } from '../markers.js';
 import { adopt, released, dockedPlayer, miniChanged, onLeave } from '../player-dock.js';
 import { miniBar } from '../mini-bar.js';
+import { SHAPES_SOUND, VolumeShaper, volumeRequest } from '../volume-shaper.js';
+import { volumeRows } from './volume-panel.js';
 
 const REPORT_EVERY_MS = 10000;
 const HIDE_CONTROLS_MS = 3000;
@@ -172,6 +174,7 @@ class Player {
     this.video = h('video', { playsinline: true, preload: 'auto', 'webkit-playsinline': true });
     this.video.volume = prefs.volume ?? 1;
     this.video.muted = !!prefs.muted;
+    this.shaper = new VolumeShaper(this.video); // volume normalisation and amplification
 
     this.subsEl = h('div.subs', { 'aria-live': 'off' });
     this.centerEl = h('div.player-center');
@@ -451,6 +454,7 @@ class Player {
         audioOffsetMs: this.prefs.audioOffsetMs,
         subtitleOffsetMs: this.prefs.subtitleOffsetMs,
         forceTranscode: this.forceTranscode,
+        volume: volumeRequest(),
         previousSession,
       });
     } catch (err) {
@@ -1357,6 +1361,10 @@ class Player {
         head('Playback'),
         item('Quality', { value: q?.label || 'Original', chevron: true, onClick: () => this.openPanel('settings', 'quality') }),
         item('Audio & subtitles', { value: audio ? languageName(audio.language) || 'Track' : null, chevron: true, onClick: () => this.openPanel('av') }),
+        volumeRows((v) => {
+          this.shaper.set(v);
+          if (!SHAPES_SOUND) this.scheduleRestart(); // the server's work there
+        }),
         h('div.pp-note', this.info?.mode === 'direct'
           ? 'Direct Play — streaming the original file.'
           : `Converting (${reasons.join(', ') || 'requested'})${this.info?.videoCopy ? ' — the picture is copied as it is' : ''}.`),
@@ -1550,6 +1558,7 @@ class Player {
     for (const fn of this.unbinders || []) fn();
     if (this.info?.sessionId) api.del(`/api/hls/${this.info.sessionId}`, { keepalive: true }).catch(() => {});
     this.teardownMedia();
+    this.shaper.close();
     released(this); // off the page (or out of the bar)
     playerLeft(); // full screen ends, unless the next episode is taking this player's place
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;

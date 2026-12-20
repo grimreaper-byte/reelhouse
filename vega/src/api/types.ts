@@ -1,6 +1,8 @@
 // What Reelhouse's API answers (server/routes/*.js), as the Android app reads it (data/model/Models.kt). Fields a
 // newer or older server adds or leaves out are fine: everything not always sent is optional.
 
+import type {VolumeSettings} from '../player/volume';
+
 export interface NetworkInfo {
   ip?: string | null;
   local?: boolean;
@@ -87,6 +89,8 @@ export interface Defaults {
   audio?: AudioDefaults;
   subtitles?: SubtitleDefaults;
   markers?: {intro?: string; credits?: string};
+  /** This Reelhouse says what's been added (from 0.33.0), for the notes in the corner. */
+  tellsAdded?: boolean;
 }
 
 /** GET /api/me */
@@ -201,6 +205,8 @@ export interface LivePlayInfo {
   qualities?: string[];
   now?: Programme | null;
   next?: Programme | null;
+  /** As for films (PlaybackInfo). */
+  volumeLimits?: {boostDb?: number};
 }
 
 /** The live player's heartbeat: stopped frees Tvheadend's tuner at once. */
@@ -500,6 +506,8 @@ export interface PlaybackRequest {
   audioOffsetMs?: number;
   /** How much later burned-in subtitles come (ms); the app draws the others itself. */
   subtitleOffsetMs?: number;
+  /** Volume normalisation and amplification (player/volume.ts); null: the sound as it is. */
+  volume?: VolumeSettings | null;
   forceTranscode?: boolean;
   /** The conversion this one replaces; the server stops it. */
   previousSession?: string | null;
@@ -572,6 +580,8 @@ export interface PlaybackInfo {
   audioOffsetMs?: number;
   subtitleOffsetMs?: number;
   offsetLimits?: {audioMs?: number; subtitleMs?: number};
+  /** There when this server can change the volume (0.33.0 on), and how far. */
+  volumeLimits?: {boostDb?: number};
 }
 
 export interface Quality {

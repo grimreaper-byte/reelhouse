@@ -1,6 +1,6 @@
 // Settings (the Android app's ui/settings/SettingsScreen.kt, laid out for a TV): the account and this TV, how it
-// reaches Reelhouse, the quality at home and away, the phone remote's switches, About with the open-source licences,
-// and Sign out.
+// reaches Reelhouse, the quality at home and away, the notes about new films and episodes, the phone remote's switches,
+// About with the open-source licences, and Sign out.
 
 import React, {useCallback, useEffect, useState, useSyncExternalStore} from 'react';
 import {ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
@@ -41,6 +41,7 @@ export function SettingsScreen() {
     useCallback(l => services.remotePrefs.subscribe(l), [services]),
     () => services.remotePrefs.current,
   );
+  const newTitles = useSyncExternalStore(services.newTitles.on.subscribe, services.newTitles.on.get);
 
   useEffect(() => {
     if (conn.phase !== 'connected' || !screen?.active) return;
@@ -160,6 +161,22 @@ export function SettingsScreen() {
           <Text style={styles.hint}>
             The sound and subtitles a film starts with follow Reelhouse's Settings → Languages, in the web app.
           </Text>
+        </Section>
+
+        <Section title="NOTIFICATIONS">
+          <FocusGroup style={styles.group}>
+            <SwitchRow
+              label="Show new films and episodes"
+              text={
+                'A note in the top right corner when a film or episode is added to a library you can open, while Reelhouse is open here and also while something is playing.' +
+                // An older Reelhouse says nothing, however the switch is.
+                (me && !me.defaults?.tellsAdded ? ' Your Reelhouse needs version 0.33.0 or later for this.' : '')
+              }
+              on={newTitles}
+              focusKey="new-titles"
+              onPress={() => services.newTitles.set(!newTitles)}
+            />
+          </FocusGroup>
         </Section>
 
         <Section title="PHONE REMOTE">

@@ -10,6 +10,7 @@ import {errorText} from '../api/http';
 import {Channel, LivePlayInfo, LiveState, MeResponse, NowNext, Programme, Quality} from '../api/types';
 import {chooseQuality, DEFAULT_QUALITIES, offeredQualities, StallWatch} from '../player/logic';
 import {MediaElement, MenuChoice} from '../player/PlayerController';
+import {clampBoost, sameVolume, VOLUME_OFF, volumeRequest, VolumeSettings} from '../player/volume';
 import {RemoteCommand, RemoteControls, RemoteVolume} from '../remote/remote';
 import {
   AT_LIVE_MS,
@@ -28,7 +29,12 @@ export interface LiveApi {
   me(): Promise<MeResponse>;
   channels(): Promise<Channel[]>;
   qualities(): Promise<Quality[]>;
-  playLive(channel: string, quality: string, previousSession: string | null): Promise<LivePlayInfo>;
+  playLive(
+    channel: string,
+    quality: string,
+    previousSession: string | null,
+    volume: VolumeSettings | null,
+  ): Promise<LivePlayInfo>;
   livePlaylistReady(path: string): Promise<boolean>;
   liveProgress(playId: string, state: LiveState): Promise<void>;
   nowAndNext(channel: string): Promise<NowNext>;
@@ -37,7 +43,12 @@ export interface LiveApi {
 
 export interface LiveDeps {
   api: LiveApi;
-  prefs: {quality(atHome: boolean): Promise<string | null>; setQuality(atHome: boolean, id: string): Promise<void>};
+  prefs: {
+    quality(atHome: boolean): Promise<string | null>;
+    setQuality(atHome: boolean, id: string): Promise<void>;
+    volume(): Promise<VolumeSettings>;
+    setVolume(v: VolumeSettings): Promise<void>;
+  };
   atHome(): boolean;
   /** Looks for a route again; true once there's one (waiting up to timeoutMs). */
   awaitRoute(timeoutMs: number): Promise<boolean>;
@@ -65,6 +76,9 @@ export interface LivePlayerState {
   /** What it's converted at, and the qualities worth offering for this channel. */
   quality: string | null;
   qualities: Quality[];
+  /** Volume normalisation and amplification, for everything on this device; offered when the server can do them. */
+  volume: VolumeSettings;
+  volumeOffered: boolean;
   /** The channel isn't there any more: back to the guide. */
   missing: boolean;
 }
@@ -78,6 +92,8 @@ export const ROUTE_WAIT_MS = 20_000;
  * only the first and the last are started (each start takes a tuner). A press on its own starts at once.
  */
 export const ZAP_SETTLE_MS = 600;
+/** The channel starts again this long after the last press of the volume settings' buttons, as a film does. */
+export const VOLUME_SETTLE_MS = 900;
 /** Tvheadend lets a tuner go this soon after its stream stops (the server's own wait is the same). */
 export const TUNER_FREE_MS = 1000;
 export const NO_START = "The channel didn't start in time: Tvheadend may have no free tuner, or no signal on it.";
@@ -95,6 +111,8 @@ const INITIAL: LivePlayerState = {
   error: null,
   quality: null,
   qualities: [],
+  volume: VOLUME_OFF,
+  volumeOffered: false,
   missing: false,
 };
 
@@ -132,6 +150,9 @@ export class LivePlayerController {
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private reportTimer: ReturnType<typeof setInterval> | null = null;
   private nowTimer: ReturnType<typeof setTimeout> | null = null;
+  private volumeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What the stream playing was asked for with. */
+  private madeVolume = VOLUME_OFF;
   private readonly handlers: [string, () => void][];
 
   constructor(private readonly deps: LiveDeps, channelUuid: string, radio: boolean) {
@@ -182,6 +203,8 @@ export class LivePlayerController {
     this.tickTimer = setInterval(() => this.tick(), TICK_MS);
     // The heartbeat that keeps the stream going on the server and the activity list current.
     this.reportTimer = setInterval(() => this.report(this.userPaused ? 'paused' : 'playing'), LIVE_REPORT_MS);
+    const volume = await this.deps.prefs.volume().catch(() => VOLUME_OFF);
+    this.set({volume});
     if (!(await this.makeMedia())) return;
     await this.begin();
   }
@@ -275,7 +298,9 @@ export class LivePlayerController {
   }
 
   private ask(uuid: string, quality: string, previous: string | null, gen: number): Promise<LivePlayInfo> {
-    const asked = this.deps.api.playLive(uuid, quality, previous);
+    this.clearVolumeTimer();
+    this.madeVolume = this.state.volume;
+    const asked = this.deps.api.playLive(uuid, quality, previous, volumeRequest(this.madeVolume));
     const done: Promise<void> = asked
       .then(async started => {
         // Another channel, or leaving, while this one started: it's let go at once rather than holding a tuner.
@@ -346,6 +371,7 @@ export class LivePlayerController {
       next: started.next ?? null,
       quality: started.quality ?? null,
       qualities: offeredQualities(this.allQualities, started.qualities),
+      volumeOffered: started.volumeLimits != null,
     });
     this.scheduleNowRefresh();
     // The playlist answers "Not ready" until the first seconds are there.
@@ -398,6 +424,7 @@ export class LivePlayerController {
   private stopTimers(): void {
     for (const t of [this.tickTimer, this.reportTimer]) if (t) clearInterval(t);
     if (this.nowTimer) clearTimeout(this.nowTimer);
+    this.clearVolumeTimer();
     this.tickTimer = this.reportTimer = this.nowTimer = null;
   }
 
@@ -575,6 +602,26 @@ export class LivePlayerController {
         if (q.id !== this.state.quality) this.setQuality(q.id).catch(() => {});
       },
     }));
+  }
+
+  /** Kept for everything on this device, and heard once the channel starts again (after the pressing has stopped). */
+  setVolume(v: VolumeSettings): void {
+    const volume = {boostDb: clampBoost(v.boostDb, this.info?.volumeLimits?.boostDb), normalise: v.normalise};
+    if (sameVolume(volume, this.state.volume)) return;
+    this.deps.prefs.setVolume(volume).catch(() => {});
+    this.set({volume});
+    this.clearVolumeTimer();
+    if (sameVolume(volume, this.madeVolume)) return;
+    this.volumeTimer = setTimeout(() => {
+      this.volumeTimer = null;
+      this.restarts = 0;
+      this.startStream(0).catch(() => {});
+    }, VOLUME_SETTLE_MS);
+  }
+
+  private clearVolumeTimer(): void {
+    if (this.volumeTimer) clearTimeout(this.volumeTimer);
+    this.volumeTimer = null;
   }
 
   // ---------- the phone remote ----------

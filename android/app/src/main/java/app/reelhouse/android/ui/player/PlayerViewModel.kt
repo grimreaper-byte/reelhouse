@@ -46,6 +46,7 @@ import app.reelhouse.android.data.playback.PlaybackRequest
 import app.reelhouse.android.data.playback.Quality
 import app.reelhouse.android.data.playback.SubtitleTrack
 import app.reelhouse.android.data.playback.TimedRenderersFactory
+import app.reelhouse.android.data.playback.VolumeSettings
 import app.reelhouse.android.data.store.ItemChoices
 import app.reelhouse.android.data.store.withDelay
 import app.reelhouse.android.ui.common.errorText
@@ -91,6 +92,8 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         val subtitleDelayMs: Int? = null,
         /** The time counts down what's left. */
         val timeRemaining: Boolean = false,
+        /** Volume normalisation and amplification, for everything on this device. */
+        val shape: VolumeSettings = VolumeSettings(),
         /** Where a chapter button just went ("Chapter 3 of 5 · Part Two"), or "Skipped intro", for a moment. */
         val chapterNote: String? = null,
         /** The intro or end credits playing now that a button shows for (Skip intro, Skip credits, Up next). */
@@ -113,7 +116,10 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     // Starts from what was measured last time, so a new video doesn't begin out of step.
     private val timing = PictureTiming(c.prefs.pictureDelayUs)
 
-    val player: ExoPlayer = ExoPlayer.Builder(context, TimedRenderersFactory(context, timing, { clockMs * 1000L }, { textDelayMs * 1000L }))
+    /** Volume normalisation and amplification. */
+    private val shaping = VolumeControl(c.prefs)
+
+    val player: ExoPlayer = ExoPlayer.Builder(context, TimedRenderersFactory(context, timing, { clockMs * 1000L }, shaping.processor, { textDelayMs * 1000L }))
         // Everything goes through the app's HTTP client: the current route (maybe the tunnel) and the sign-in.
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(c.http))))
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -131,7 +137,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
 
     private val _ui = MutableStateFlow(freshUi())
 
-    private fun freshUi() = Ui(syncMs = syncMs, pictureDelayMs = pictureDelayMs(), timeRemaining = c.prefs.timeRemaining)
+    private fun freshUi() = Ui(syncMs = syncMs, pictureDelayMs = pictureDelayMs(), timeRemaining = c.prefs.timeRemaining, shape = shaping.settings)
 
     private fun pictureDelayMs() = (timing.compensationUs / 1000).toInt()
     val ui: StateFlow<Ui> = _ui.asStateFlow()
@@ -950,6 +956,12 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     fun setTimeRemaining(on: Boolean) {
         c.prefs.timeRemaining = on
         _ui.update { it.copy(timeRemaining = on) }
+    }
+
+    /** Heard at once, and kept for everything played on this device. */
+    fun setShape(settings: VolumeSettings) {
+        val kept = shaping.set(player, settings)
+        _ui.update { it.copy(shape = kept) }
     }
 
     // ---------- quality, names ----------

@@ -44,6 +44,8 @@ test('starting a channel names the one it leaves, and guide entries get a title'
   expect(info.now?.title).toBe('Untitled');
   await a.playLive('ch 1', 'original', null);
   expect(calls[1].body).toEqual({quality: 'original'});
+  await a.playLive('ch 1', 'original', null, {boostDb: 5, normalise: false});
+  expect(calls[2].body).toEqual({quality: 'original', volume: {boostDb: 5, normalise: false}});
   const g = await a.guide(100, 200);
   expect(g.events[0].title).toBe('Untitled');
   expect(g.canRecord).toBe(false);

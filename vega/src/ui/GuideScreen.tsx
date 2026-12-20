@@ -1,8 +1,9 @@
 // Live TV's guide (Tvheadend's EPG), as the Android TV app's (ui/livetv/GuideScreen.kt on a wide screen): the days
 // along the top, then a grid of channels against time with a line at "now", loading more hours as it's scrolled on,
-// and what the programme with the focus is underneath. OK on a programme opens its details, with Watch and, for
-// accounts allowed to, Record / Cancel recording / Stop recording and the series recording; OK on a channel plays it.
-// Radio is the same guide with its stations, and Listen instead of Watch.
+// and what the programme with the focus is underneath. Up and Down keep to one time (what's on now, or one further on),
+// so the highlight goes straight down the channels. OK on a programme opens its details, with Watch and, for accounts
+// allowed to, Record / Cancel recording / Stop recording and the series recording; OK on a channel plays it. Radio is
+// the same guide with its stations, and Listen instead of Watch.
 
 import React, {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {FlatList, LayoutChangeEvent, Pressable, StyleSheet, Text, View} from 'react-native';
@@ -25,11 +26,15 @@ import {
   GuideRow,
   guideRows,
   halfHours,
+  KeptTime,
+  keptTime,
   lengthText,
   markedRecording,
   minutes,
   mix,
+  near,
   past,
+  programmeAt,
   RECORD_ACTION_LABELS,
   recordAction,
   RecordAction,
@@ -43,6 +48,7 @@ import {
   timeSpan,
 } from '../livetv/guide';
 import {GuideModel} from '../livetv/GuideModel';
+import {Value} from '../livetv/value';
 import {useNav} from '../nav/Nav';
 import {useConnection, useServices} from '../services';
 import {Chip} from './components/Chip';
@@ -61,6 +67,12 @@ const EDGE = 24;
 const GAP = 3;
 const NEAR_END_PX = 600;
 const TITLE_ROOM = 56;
+const HOUR_PX = 60 * PX_PER_MIN;
+
+type Node = React.ElementRef<typeof Pressable> | null;
+
+/** What has the focus in the grid: a programme, or a channel without guide information (by its uuid). */
+type Highlight = number | string | null;
 
 export function GuideScreen({radio}: {radio: boolean}) {
   const {api} = useServices();
@@ -98,10 +110,9 @@ export function GuideScreen({radio}: {radio: boolean}) {
     },
     [screen],
   );
-  const [focused, setFocused] = useState<number | null>(null);
+  const highlight = useMemo(() => new Value<Highlight>(null), []);
   const rows = useMemo(() => guideRows(s.channels, s.events), [s.channels, s.events]);
   const first = useMemo(() => firstHighlight(rows, s.now, s.from), [rows, s.now, s.from]);
-  const shown = s.events.find(e => e.id === focused && e.stop > s.from) ?? first;
 
   const verb = radio ? 'Listen' : 'Watch';
   const play = useCallback(
@@ -138,10 +149,10 @@ export function GuideScreen({radio}: {radio: boolean}) {
           verb={verb}
           onPlay={play}
           onOpen={setOpen}
-          onFocusProgramme={setFocused}
+          highlight={highlight}
         />
         <View style={styles.divider} />
-        {shown ? <Summary p={shown} channel={s.channels.find(c => c.uuid === shown.channel) ?? null} now={s.now} /> : null}
+        <Highlighted highlight={highlight} channels={s.channels} events={s.events} first={first} from={s.from} now={s.now} verb={verb} />
       </>
     );
   }
@@ -254,10 +265,12 @@ interface GridProps {
   verb: string;
   onPlay: (c: Channel) => void;
   onOpen: (p: Programme) => void;
-  onFocusProgramme: (id: number) => void;
+  highlight: Value<Highlight>;
 }
 
-function Grid({model, rows, from, to, now, generation, firstId, verb, onPlay, onOpen, onFocusProgramme}: GridProps) {
+const rowLayout = (_: unknown, index: number) => ({length: ROW_H, offset: ROW_H * index, index});
+
+function Grid({model, rows, from, to, now, generation, firstId, verb, onPlay, onOpen, highlight}: GridProps) {
   // How far along the hours the grid is scrolled (px); a new day starts from its beginning.
   const [scroll, setScroll] = useState(0);
   const [viewport, setViewport] = useState(0);
@@ -282,17 +295,29 @@ function Grid({model, rows, from, to, now, generation, firstId, verb, onPlay, on
 
   const onLayout = (e: LayoutChangeEvent) => setViewport(e.nativeEvent.layout.width - CHANNEL_W - EDGE);
 
-  // The programme with the focus is brought into sight.
+  // The time Up and Down keep to: from the programme Left or Right, or the start, put the focus on.
+  const kept = useMemo(() => new Value<KeptTime>({now: true, time: 0}), []);
+  useEffect(() => kept.set({now: true, time: 0}), [kept, generation]); // another day: not the last one's hours
+  // The programme with the focus is brought into sight; going up and down, the hours on screen stay as they are.
   const show = useCallback(
-    (p: Programme) => {
+    (p: Programme, upDown: boolean) => {
       const sp = span(p, from, to);
       const start = sp.startMin * PX_PER_MIN;
       const end = sp.endMin * PX_PER_MIN;
-      setScroll(x => scrollToShow(x, start, end, viewport, Math.max(0, total - viewport)));
-      onFocusProgramme(p.id);
+      const x = scrollToShow(scrollRef.current, start, end, viewport, Math.max(0, total - viewport), upDown, TITLE_ROOM);
+      if (x !== scrollRef.current) setScroll(x);
+      if (!upDown) kept.set(keptTime(p, now, from + (x / PX_PER_MIN) * 60));
+      highlight.set(p.id);
     },
-    [from, to, viewport, total, onFocusProgramme],
+    [from, to, now, viewport, total, kept, highlight],
   );
+  // Down from the days goes to the first channel's programme at that time, not to the channel's name.
+  const [top, setTop] = useState<Node>(null);
+  const showSilent = useCallback((c: Channel) => highlight.set(c.uuid), [highlight]);
+  // Only the hours near those on screen are drawn, an hour at a time: each row that comes into sight is quicker to make.
+  const firstHour = Math.floor(scroll / HOUR_PX);
+  const a = from + (firstHour - 1) * 3600;
+  const b = from + (firstHour + 2 + Math.ceil(viewport / HOUR_PX)) * 3600;
 
   const times = halfHours(from, to);
   const shownDay = dayLabel(from + Math.floor((scroll / PX_PER_MIN) * 60), now);
@@ -316,29 +341,37 @@ function Grid({model, rows, from, to, now, generation, firstId, verb, onPlay, on
         </View>
       </View>
       <FocusGroup style={styles.rows}>
-        <FlatList
-          data={rows}
-          keyExtractor={r => r.channel.uuid}
-          extraData={scroll}
-          showsVerticalScrollIndicator={false}
-          initialNumToRender={10}
-          windowSize={5}
-          renderItem={({item, index}) => (
-            <Row
-              row={item}
-              index={index}
-              from={from}
-              to={to}
-              now={now}
-              scroll={scroll}
-              firstId={firstId}
-              verb={verb}
-              onPlay={onPlay}
-              onOpen={onOpen}
-              onFocus={show}
-            />
-          )}
-        />
+        <FocusGroup style={styles.rows} entry={top} remember={false}>
+          <FlatList
+            data={rows}
+            keyExtractor={r => r.channel.uuid}
+            getItemLayout={rowLayout}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={8}
+            maxToRenderPerBatch={4}
+            updateCellsBatchingPeriod={16}
+            windowSize={5}
+            renderItem={({item, index}) => (
+              <Row
+                row={item}
+                onEntry={index === 0 ? setTop : undefined}
+                from={from}
+                to={to}
+                now={now}
+                scroll={scroll}
+                a={a}
+                b={b}
+                kept={kept}
+                firstId={firstId}
+                verb={verb}
+                onPlay={onPlay}
+                onOpen={onOpen}
+                onFocus={show}
+                onFocusSilent={showSilent}
+              />
+            )}
+          />
+        </FocusGroup>
         {nowPx >= 0 && nowPx <= viewport ? (
           <View pointerEvents="none" style={[styles.nowLine, {left: CHANNEL_W + nowPx}]} />
         ) : null}
@@ -349,47 +382,96 @@ function Grid({model, rows, from, to, now, generation, firstId, verb, onPlay, on
 
 interface RowProps {
   row: GuideRow;
-  index: number;
   from: number;
   to: number;
   now: number;
   scroll: number;
+  /** The hours drawn. */
+  a: number;
+  b: number;
+  kept: Value<KeptTime>;
   firstId: number | null;
   verb: string;
   onPlay: (c: Channel) => void;
   onOpen: (p: Programme) => void;
-  onFocus: (p: Programme) => void;
+  /** A programme has the focus; whether it's where Up and Down lead to on this channel. */
+  onFocus: (p: Programme, upDown: boolean) => void;
+  onFocusSilent: (c: Channel) => void;
+  /** Hears which view the focus goes to on this channel. */
+  onEntry?: (node: Node) => void;
 }
 
-const Row = React.memo(function Row({row, from, to, now, scroll, firstId, verb, onPlay, onOpen, onFocus}: RowProps) {
+const Row = React.memo(function Row(props: RowProps) {
+  const {row, from, to, now, scroll, a, b, kept, firstId, verb, onPlay, onOpen, onFocus, onFocusSilent, onEntry} = props;
+  const programmes = useMemo(() => near(row.programmes, a, b), [row, a, b]);
+  // Where the focus goes when it comes to this channel from the one above or below (or from the channel's name): the
+  // programme at the time kept to. Vega's own choice, whatever is nearest, drifted along the hours.
+  const entryId = useSyncExternalStore(kept.subscribe, () => {
+    const k = kept.get();
+    return programmeAt(programmes, k.now ? now : k.time)?.id ?? null;
+  });
+  const [entry, setEntry] = useState<Node>(null);
+  useEffect(() => onEntry?.(entry), [onEntry, entry]);
+  const entryRef = useRef(entryId);
+  entryRef.current = entryId;
+  const focused = useCallback((p: Programme) => onFocus(p, p.id === entryRef.current), [onFocus]);
   return (
     <View style={styles.row}>
       <ChannelCell channel={row.channel} verb={verb} onPress={() => onPlay(row.channel)} />
-      <View style={styles.timeline}>
-        {row.programmes.length === 0 ? (
-          <Text style={styles.noGuide}>No guide information</Text>
-        ) : (
-          row.programmes.map(p => {
-            const sp = span(p, from, to);
-            if (sp.endMin <= sp.startMin) return null;
-            return (
-              <Block
-                key={p.id}
-                p={p}
-                left={sp.startMin * PX_PER_MIN - scroll}
-                width={Math.max(4, (sp.endMin - sp.startMin) * PX_PER_MIN - GAP)}
-                now={now}
-                first={p.id === firstId}
-                onPress={() => onOpen(p)}
-                onFocus={() => onFocus(p)}
-              />
-            );
-          })
-        )}
-      </View>
+      {row.programmes.length === 0 ? (
+        <Silent channel={row.channel} verb={verb} onPress={onPlay} onFocus={onFocusSilent} />
+      ) : (
+        <FocusGroup style={styles.timeline} entry={entry} remember={false}>
+          <View style={[styles.hours, {left: -scroll, width: ((to - from) / 60) * PX_PER_MIN}]}>
+            {programmes.map(p => {
+              const sp = span(p, from, to);
+              if (sp.endMin <= sp.startMin) return null;
+              const left = sp.startMin * PX_PER_MIN;
+              const width = Math.max(4, (sp.endMin - sp.startMin) * PX_PER_MIN - GAP);
+              return (
+                <Block
+                  key={p.id}
+                  p={p}
+                  left={left}
+                  width={width}
+                  // Partly scrolled off to the left: its title moves along to stay in sight.
+                  shift={Math.min(Math.max(0, scroll - left), Math.max(0, width - TITLE_ROOM))}
+                  now={now}
+                  first={p.id === firstId}
+                  nodeRef={p.id === entryId ? setEntry : undefined}
+                  onPress={onOpen}
+                  onFocus={focused}
+                />
+              );
+            })}
+          </View>
+        </FocusGroup>
+      )}
     </View>
   );
 });
+
+/** The row of a channel without guide information: the focus passes over it as over a programme; OK plays the channel. */
+function Silent({channel, verb, onPress, onFocus}: {channel: Channel; verb: string; onPress: (c: Channel) => void; onFocus: (c: Channel) => void}) {
+  const [focused, setFocused] = useState(false);
+  const key = useFocusKey(`none-${channel.uuid}`);
+  return (
+    <Pressable
+      ref={key.ref}
+      accessibilityRole="button"
+      accessibilityLabel={`${verb} ${channel.name}, no guide information`}
+      onFocus={() => {
+        setFocused(true);
+        key.onFocus();
+        onFocus(channel);
+      }}
+      onBlur={() => setFocused(false)}
+      onPress={() => onPress(channel)}
+      style={[styles.timeline, styles.silent, focused && styles.focused]}>
+      <Text style={[styles.noGuide, focused && styles.onAccent]}>No guide information</Text>
+    </Pressable>
+  );
+}
 
 function ChannelCell({channel, verb, onPress}: {channel: Channel; verb: string; onPress: () => void}) {
   const [focused, setFocused] = useState(false);
@@ -441,44 +523,46 @@ export function ChannelLogo({channel, size}: {channel: Channel; size: number}) {
   );
 }
 
-function Block({
-  p,
-  left,
-  width,
-  now,
-  first,
-  onPress,
-  onFocus,
-}: {
+interface BlockProps {
   p: Programme;
   left: number;
   width: number;
+  shift: number;
   now: number;
   first: boolean;
-  onPress: () => void;
-  onFocus: () => void;
-}) {
+  nodeRef?: (node: Node) => void;
+  onPress: (p: Programme) => void;
+  onFocus: (p: Programme) => void;
+}
+
+const Block = React.memo(function Block({p, left, width, shift, now, first, nodeRef, onPress, onFocus}: BlockProps) {
   const [focused, setFocused] = useState(false);
   const key = useFocusKey(`p-${p.id}`, first);
+  const keyRef = key.ref;
+  const ref = useCallback(
+    (node: Node) => {
+      keyRef(node);
+      nodeRef?.(node);
+    },
+    [keyRef, nodeRef],
+  );
   const base = airing(p, now) ? Palette.elevated3 : Palette.elevated2;
   const colour = genreColour(genreGroup(p));
   const fill = focused ? Palette.accent : colour ? mix(base, colour, 0.3) : base;
   const marked = markedRecording(p);
-  // Partly scrolled off to the left: its title moves along to stay in sight.
-  const shift = Math.min(Math.max(0, -left), Math.max(0, width - TITLE_ROOM));
   return (
     <Pressable
-      ref={key.ref}
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={`${p.title}, ${timeSpan(p)}`}
       hasTVPreferredFocus={key.preferred}
       onFocus={() => {
         setFocused(true);
         key.onFocus();
-        onFocus();
+        onFocus(p);
       }}
       onBlur={() => setFocused(false)}
-      onPress={onPress}
+      onPress={() => onPress(p)}
       style={[
         styles.block,
         {left, width, backgroundColor: fill},
@@ -499,6 +583,38 @@ function Block({
       </View>
     </Pressable>
   );
+});
+
+/** What has the focus, under the grid: a programme, or a channel without guide information. */
+function Highlighted({
+  highlight,
+  channels,
+  events,
+  first,
+  from,
+  now,
+  verb,
+}: {
+  highlight: Value<Highlight>;
+  channels: Channel[];
+  events: Programme[];
+  first: Programme | null;
+  from: number;
+  now: number;
+  verb: string;
+}) {
+  const on = useSyncExternalStore(highlight.subscribe, highlight.get);
+  const silent = typeof on === 'string' ? channels.find(c => c.uuid === on) : undefined;
+  if (silent) {
+    return (
+      <View style={styles.summary}>
+        <Text style={[styles.summaryTitle, styles.silentTitle]}>{channelTitle(silent)}</Text>
+        <Text style={styles.summaryText}>{`No guide information. Press OK to ${verb.toLowerCase()}.`}</Text>
+      </View>
+    );
+  }
+  const p = events.find(e => e.id === on && e.stop > from) ?? first;
+  return p ? <Summary p={p} channel={channels.find(c => c.uuid === p.channel) ?? null} now={now} /> : null;
 }
 
 /** The programme with the focus, under the grid: when, what, and its description. */
@@ -658,7 +774,10 @@ const styles = StyleSheet.create({
   onAccentDim: {color: 'rgba(26,19,0,0.75)'},
   logo: {borderRadius: 6, backgroundColor: Palette.elevated2, alignItems: 'center', justifyContent: 'center'},
   logoLetters: {color: Palette.textDim, fontWeight: '700'},
-  timeline: {flex: 1, overflow: 'hidden', justifyContent: 'center'},
+  timeline: {flex: 1, overflow: 'hidden'},
+  hours: {position: 'absolute', top: 0, bottom: 0},
+  silent: {justifyContent: 'center', borderRadius: 6, marginRight: EDGE},
+  silentTitle: {marginLeft: 0},
   noGuide: {color: Palette.textFaint, fontSize: Type.small, marginLeft: 8},
   block: {position: 'absolute', top: 0, bottom: 0, borderRadius: 6, overflow: 'hidden', justifyContent: 'center'},
   blockMarked: {borderWidth: 1, borderColor: Palette.danger},

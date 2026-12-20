@@ -108,6 +108,8 @@ data class Defaults(
     val subtitles: SubtitleDefaults = SubtitleDefaults(),
     /** Settings → Intros & credits (servers from 0.27.0): what to do at an episode's intro and end credits. */
     val markers: MarkerDefaults = MarkerDefaults(),
+    /** This Reelhouse says what's been added (from 0.33.0), for the notes in the corner. */
+    val tellsAdded: Boolean = false,
 )
 
 /** At an intro: button (Skip intro) | auto (skipped by itself) | off; when the credits start: upnext | off. */

@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.reelhouse.android.data.playback.AvSync
+import app.reelhouse.android.ui.common.LocalRemoteDevice
 import app.reelhouse.android.ui.common.holdFocus
 import app.reelhouse.android.ui.common.startFocus
 import app.reelhouse.android.ui.components.OutlinedButton
@@ -60,9 +61,9 @@ fun SyncAdjuster(value: String, onStep: (Int) -> Unit, modifier: Modifier = Modi
     }
 }
 
-/** A small panel over the video, so it can be watched while one of its delays is changed ([about]: more to say first). */
+/** A small panel over the video, so it can be watched while a delay (or the volume) is changed ([about]: more to say first). */
 @Composable
-private fun DelayPanel(
+fun DelayPanel(
     title: String,
     value: String,
     steps: List<Int>,
@@ -81,7 +82,8 @@ private fun DelayPanel(
             Row(verticalAlignment = Alignment.Bottom) {
                 SyncAdjuster(value, onStep, Modifier.weight(1f), steps, startFocus = true)
                 Column {
-                    TextButton(onClick = onReset, enabled = set) { Text("Reset") }
+                    // Not greyed out on a remote: pressed, it would lose the focus to the player behind the panel.
+                    TextButton(onClick = onReset, enabled = set || LocalRemoteDevice.current) { Text("Reset") }
                     TextButton(onClick = onDone) { Text("Done") }
                 }
             }

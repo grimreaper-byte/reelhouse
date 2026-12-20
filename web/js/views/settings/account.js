@@ -7,6 +7,7 @@ import { AVATAR_TYPES, prepareAvatar, avatarContent } from '../../avatar.js';
 import { panel, textField, actionButton, checkField } from './form.js';
 import { pairingDialog } from './pairing.js';
 import { tvSignInDialog } from './tvsignin.js';
+import { newTitlesOn, setNewTitlesOn } from '../../new-titles.js';
 import { remoteTargetOn, setRemoteTargetOn, remoteSharedOn, setRemoteSharedOn } from '../../remote-target.js';
 
 export async function accountTab(ctx) {
@@ -23,6 +24,7 @@ export async function accountTab(ctx) {
     picturePanel(user),
     devicesPanel(devices),
     sharingPanel(user),
+    newTitlesPanel(),
     remotePanel(),
     panel('Change password', 'Changing your password signs you out on all other devices, apps included.',
       current.el, next.el, confirm.el,
@@ -122,6 +124,17 @@ function sharingPanel(user) {
     },
   });
   return panel('Watched by Others', 'Home has a row of what other people on this Reelhouse have been watching lately.', share.el);
+}
+
+// The notes about new films and episodes (new-titles.js): kept in this browser, as the apps keep their own.
+function newTitlesPanel() {
+  const show = checkField('Show new films and episodes', newTitlesOn(), {
+    hint: 'A note in the top right corner when a film or episode is added to a library you can open, while this page is '
+      + 'open and also while something is playing. Only for this browser: the Reelhouse apps have a switch of their own '
+      + 'in their Settings.',
+    onChange: setNewTitlesOn,
+  });
+  return panel('Notifications', null, show.el);
 }
 
 // The phone remote (remote-target.js): kept in this browser, as each browser is a device of its own.

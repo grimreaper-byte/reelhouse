@@ -43,6 +43,21 @@ class ServerEventTest {
     }
 
     @Test
+    fun `what was added comes ready worded`() {
+        val one = NewTitle("New film", "Agent 327", "2017", "/api/images/61/poster?v=7")
+        val rest = NewTitle("Also new", "3 more films")
+        assertEquals(
+            ServerEvent.TitlesAdded(listOf(one, rest)),
+            parseServerEvent(
+                "added",
+                """{"libraryId":1,"notes":[{"heading":"New film","title":"Agent 327","text":"2017","image":"/api/images/61/poster?v=7"},""" +
+                    """{"heading":"Also new","title":"3 more films","text":"","image":null}]}""",
+            ),
+        )
+        assertNull(parseServerEvent("added", """{"libraryId":1}"""))
+    }
+
+    @Test
     fun `other events and broken data are ignored`() {
         assertNull(parseServerEvent("hello", """{"version":1}"""))
         assertNull(parseServerEvent("something-new", """{}"""))

@@ -1,7 +1,8 @@
 // The player's choices that last (the Android app's Prefs and ItemPrefs): the quality picked at home and away, each kept
-// apart, as a quality that suits the home network is too much over the internet; whether the time counts down; and for
-// each film or episode the sound track picked and its delays.
+// apart, as a quality that suits the home network is too much over the internet; whether the time counts down; the
+// volume settings; and for each film or episode the sound track picked and its delays.
 
+import {clampBoost, VOLUME_OFF, VolumeSettings, volumeRequest} from '../player/volume';
 import {KeyValueStore} from './profileStore';
 
 /**
@@ -41,6 +42,7 @@ export function withChoices(all: Kept, id: number, choices: ItemChoices, now: nu
 
 const ITEMS = 'reelhouse.items';
 const REMAINING = 'reelhouse.timeRemaining';
+const VOLUME = 'reelhouse.volume';
 
 const key = (atHome: boolean) => `reelhouse.quality.${atHome ? 'home' : 'away'}`;
 
@@ -67,6 +69,20 @@ export class PlayerPrefs {
 
   async setTimeRemaining(on: boolean): Promise<void> {
     await this.write(REMAINING, on ? '1' : null);
+  }
+
+  /** Volume normalisation and amplification, for everything played on this device (⚙ in the players). */
+  async volume(): Promise<VolumeSettings> {
+    try {
+      const v = JSON.parse((await this.read(VOLUME)) ?? '{}') as Partial<VolumeSettings>;
+      return {boostDb: clampBoost(Number(v.boostDb)), normalise: v.normalise === true};
+    } catch {
+      return VOLUME_OFF;
+    }
+  }
+
+  async setVolume(v: VolumeSettings): Promise<void> {
+    await this.write(VOLUME, volumeRequest(v) ? JSON.stringify(v) : null);
   }
 
   async itemChoices(id: number): Promise<ItemChoices> {

@@ -10,6 +10,7 @@ import {
 } from '../transcode/profile.js';
 import { copyFailedFor, copySegmentStarts, createSession, getSession, listSessions } from '../transcode/hls.js';
 import { subtitleVtt } from '../transcode/subtitles.js';
+import { MAX_BOOST_DB } from '../transcode/volume.js';
 import { believedForced } from '../media/forced.js';
 import { codesFor, inLanguage } from '../media/languages.js';
 import { mkvEncodedFor } from '../media/ffmpeg.js';
@@ -148,6 +149,7 @@ router.post('/playback/:id', requireUser, async (req, res) => {
     burnSubtitle: body.burnSubtitle,
     audioOffsetMs: body.audioOffsetMs,
     subtitleOffsetMs: body.subtitleOffsetMs,
+    volume: body.volume,
     forceTranscode: !!body.forceTranscode,
     direct: body.direct === true,
   });
@@ -215,6 +217,10 @@ router.post('/playback/:id', requireUser, async (req, res) => {
     audioOffsetMs: decision.audioOffsetMs,
     subtitleOffsetMs: decision.subtitleOffsetMs,
     offsetLimits: { audioMs: MAX_AUDIO_OFFSET_MS, subtitleMs: MAX_SUBTITLE_OFFSET_MS },
+    // Volume normalisation and amplification done here for a player that asked, { boostDb, normalise } or null; the
+    // limits also tell it that this server can.
+    volume: decision.volume,
+    volumeLimits: { boostDb: MAX_BOOST_DB },
     audioTracks: (media.audio || []).map((a) => ({
       index: a.index,
       codec: a.codec,

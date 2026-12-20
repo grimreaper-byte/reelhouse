@@ -233,6 +233,8 @@ export function appDefaults() {
     audio: { language: audio, codes: audio ? codesFor(audio) : [] },
     subtitles: { mode: getSetting('subtitleMode'), language: subtitles, codes: codesFor(subtitles) },
     markers: { intro: getSetting('introMode'), credits: getSetting('creditsMode') },
+    // Not a choice: this Reelhouse tells apps what's been added (server/added.js); older ones don't (before 0.33.0).
+    tellsAdded: true,
   };
 }
 

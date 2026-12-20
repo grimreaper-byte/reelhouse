@@ -9,6 +9,7 @@ import { logger } from '../lib/log.js';
 import { isPathInside } from '../lib/platform.js';
 import { EventEmitter } from 'node:events';
 import { libraryChanged, metadataProgress, scanProgress } from '../events.js';
+import { announceAdded, identitiesOf } from '../added.js';
 import { getSetting } from '../settings.js';
 import { regroupVersions, keepStateOfRemoved } from '../versions.js';
 import {
@@ -111,7 +112,7 @@ async function drain() {
     Object.assign(status, { running: true, libraryId: lib.id, libraryName: lib.name, phase: 'Finding files', done: 0, total: 0 });
     const started = Date.now();
     try {
-      const { stats, newEpisodes } = await scanLibrary(lib, job.force);
+      const { stats, newItems, gone } = await scanLibrary(lib, job.force);
       run('UPDATE libraries SET scanned_at = ? WHERE id = ?', Date.now(), lib.id);
       log.info(`Scanned "${lib.name}" in ${((Date.now() - started) / 1000).toFixed(1)}s:`, stats);
       if (stats.added || stats.updated || stats.removed || stats.nfo || stats.art || stats.subs || stats.versions) {
@@ -121,15 +122,19 @@ async function drain() {
           removed: stats.removed,
         });
       }
-      if (metadataHook) {
-        status.phase = 'Fetching metadata';
-        await metadataHook(lib.id, metadataProgress(lib.id, (done, total) => {
-          status.done = done;
-          status.total = total;
-        }), newEpisodes);
-        // Films matched just now can turn out to be copies of each other (an SD and an HD file).
-        const versions = lib.type === 'movie' ? regroupVersions(lib.id) : 0;
-        if (versions) libraryChanged(lib.id, { updated: versions });
+      try {
+        if (metadataHook) {
+          status.phase = 'Fetching metadata';
+          await metadataHook(lib.id, metadataProgress(lib.id, (done, total) => {
+            status.done = done;
+            status.total = total;
+          }), lib.type === 'show' ? newItems : []);
+          // Films matched just now can turn out to be copies of each other (an SD and an HD file).
+          const versions = lib.type === 'movie' ? regroupVersions(lib.id) : 0;
+          if (versions) libraryChanged(lib.id, { updated: versions });
+        }
+      } finally {
+        announceAdded(lib.id, newItems, gone); // with or without its metadata
       }
     } catch (err) {
       log.error(`Scan of "${lib.name}" failed:`, err);
@@ -396,18 +401,19 @@ async function scanLibrary(lib, force) {
       offline.push(root);
       continue;
     }
-    // A folder that had media before this scan: what's new in it is new episodes (Skip intro listens to them at once
-    // when that's on). A new library's or a newly added folder's (or a new server's first scan) aren't.
+    // A folder that had media before this scan: what's new in it is new to watch (apps are told, and Skip intro
+    // listens to new episodes at once when that's on). A new library's or a newly added folder's (or a new server's
+    // first scan) isn't.
     for (const f of files) found.push({ ...f, root, knownRoot: known });
   }
   status.phase = 'Reading media info';
   setProgress(0, found.length);
 
   startAdding(lib, found.filter((f) => isNewFile(f, existing)).length);
-  const newEpisodes = [];
+  const newItems = [];
   const stats = lib.type === 'movie'
-    ? await scanMovies(lib, found, existing, force, nfoIndex)
-    : await scanShows(lib, found, existing, force, nfoIndex, newEpisodes);
+    ? await scanMovies(lib, found, existing, force, nfoIndex, newItems)
+    : await scanShows(lib, found, existing, force, nfoIndex, newItems);
   finishAdding();
 
   const seen = new Set(found.map((f) => f.path));
@@ -419,6 +425,8 @@ async function scanLibrary(lib, force) {
     // Gone from a readable folder, or its folder was removed from the library.
     if (!underRoot || !untrusted) toRemove.set(r.id, r);
   }
+  // What's being removed, when something new came too: a better copy, or a file renamed, isn't a new title.
+  const gone = newItems.length ? identitiesOf(toRemove.keys()) : new Set();
   if (toRemove.size) {
     tx(() => {
       if (lib.type === 'movie') keepStateOfRemoved([...toRemove.keys()]); // a film's other copy keeps where you were
@@ -428,7 +436,7 @@ async function scanLibrary(lib, force) {
   }
   stats.removed = toRemove.size;
   if (lib.type === 'movie') stats.versions = regroupVersions(lib.id);
-  return { stats, newEpisodes };
+  return { stats, newItems, gone };
 }
 
 export function pruneEmptyContainers(libraryId) {
@@ -452,7 +460,8 @@ async function folderMovieArt(cache, file, dir, dedicatedFolder) {
   return movieArtwork(cache, file, dedicatedFolder && siblings.length <= 2);
 }
 
-async function scanMovies(lib, found, existing, force, nfoIndex) {
+/** [newItems]: filled with the ids of films added to folders that had media before this scan. */
+async function scanMovies(lib, found, existing, force, nfoIndex, newItems = []) {
   const cache = new DirCache();
   const limit = createLimiter(3);
   let done = 0;
@@ -513,7 +522,7 @@ async function scanMovies(lib, found, existing, force, nfoIndex) {
         stats.updated++;
       } else {
         const nfo = await currentNfo(nfoIndex, dir, nfoNames);
-        insertItem({
+        const id = insertItem({
           library_id: lib.id,
           type: 'movie',
           title: parsed.title || base,
@@ -528,6 +537,7 @@ async function scanMovies(lib, found, existing, force, nfoIndex) {
           ...fields,
           ...nfoColumns(nfo),
         });
+        if (f.knownRoot) newItems.push(id);
         stats.added++;
       }
     } catch (err) {
@@ -560,8 +570,8 @@ function showKeyFor(f) {
   return { key: `${f.root}${path.sep}::${sortTitle(name)}`, showDir: null, folderName: name, depthParts: [] };
 }
 
-/** [newEpisodes]: filled with the ids of episodes added to folders that had media before this scan. */
-async function scanShows(lib, found, existing, force, nfoIndex, newEpisodes = []) {
+/** [newItems]: filled with the ids of episodes added to folders that had media before this scan. */
+async function scanShows(lib, found, existing, force, nfoIndex, newItems = []) {
   const cache = new DirCache();
   const stats = { added: 0, updated: 0, unchanged: 0, failed: 0, shows: 0, nfo: 0, art: 0, subs: 0 };
   stats.renamed = tx(() => renameShows(lib.id));
@@ -723,7 +733,7 @@ async function scanShows(lib, found, existing, force, nfoIndex, newEpisodes = []
             ...fields,
             ...nfoColumns(nfo),
           });
-          if (f.knownRoot) newEpisodes.push(id);
+          if (f.knownRoot) newItems.push(id);
           stats.added++;
         }
       });

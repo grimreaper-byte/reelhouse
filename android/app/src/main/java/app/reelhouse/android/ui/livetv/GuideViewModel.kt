@@ -42,9 +42,7 @@ class GuideViewModel(private val c: AppContainer, val radio: Boolean) : ViewMode
         val generation: Int = 0,
         /** Something to say briefly ("“News” will be recorded"), or a failure. */
         val message: String? = null,
-    ) {
-        val rows: List<GuideRow> get() = guideRows(channels, events)
-    }
+    )
 
     private val _ui = MutableStateFlow(Ui())
     val ui: StateFlow<Ui> = _ui.asStateFlow()

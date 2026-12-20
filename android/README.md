@@ -5,82 +5,82 @@ at home directly and, away from home, through the **app tunnel**: WireGuard buil
 WireGuard app, no VPN slot, and nothing else on the device goes through it. The app talks only to your Reelhouse
 server: see its [privacy policy](../PRIVACY.md).
 
-Status: milestones 1–5 are done. You can:
-- pair the app (QR code, link, typed code or password); sign a TV in at home with a code approved on a phone (since
-  0.20.0), and pair one away from home by QR code from a phone (since 0.14.0);
+You can:
+- pair the app (QR code, link, typed code or password); sign a TV in at home with a code approved on a phone, and pair
+  one away from home by QR code from a phone;
 - browse Home, libraries (sort, filter, genre), movie, show, season and episode pages, and search;
-- get around with a sidebar, as in the web app (since 0.1.11): a strip of icons on a tablet or a phone held sideways
-  (☰ or a mouse slides it out, the pin keeps it open), a drawer from Home's ☰ on a phone held upright; each library
-  shows the icon picked for it in the web app's Settings → Libraries (since 0.4.0); Search is the button in Home's top
-  bar (since 0.5.2 not in the sidebar too); Downloads is in the sidebar when Reelhouse allows downloads or something's
-  already downloaded (since 0.11.0; a button in Home's top bar before);
+- get around with a sidebar, as in the web app: a strip of icons on a tablet or a phone held sideways (☰ or a mouse
+  slides it out, the pin keeps it open), a drawer from Home's ☰ on a phone held upright; each library shows the icon
+  picked for it in the web app's Settings → Libraries; Search is the button in Home's top bar; Downloads is in the
+  sidebar when Reelhouse allows downloads or something's already downloaded;
 - on a phone held sideways, each page's top bar (Home, libraries, film pages, Search, the Live TV guide, Settings…)
-  sits up in the status bar's row, between the clock and the status icons, so the page below gets the room (since
-  0.5.4; the guide no longer shows its own clock, as the status bar has it);
-- see a film's or show's artwork fill its page and stay still while the page scrolls over it (since 0.1.11), with
-  the poster and title right under the top bar (since 0.1.12);
-- open Settings from your picture at the top of Home (since 0.1.12), next to Search;
-- skip between a film's chapters with the player's « and » (since 0.5.0; shown for films whose file has chapters), see
-  them as marks on the seek bar and read the name of the one playing beside the times (since 0.23.0);
-- go to the previous or next episode with the player's ⏮ and ⏭, at the ends of the same row (since 0.23.0; offline,
-  the nearest one that's downloaded);
-- set a **Sound delay** and a **Subtitle delay** for a film under the player's ⚙, in a panel over the film (since
-  0.23.0); they're kept for that film and track, and so is the sound track picked, for the last 300 films. **Show time
-  remaining** there counts down what's left; on a phone, a tap on the time does the same;
-- see the poster of what's playing in the left corner of the player's controls, as in the web app (since 0.23.0; a
-  download's own when offline; left out where the screen is too narrow for it);
+  sits up in the status bar's row, between the clock and the status icons, so the page below gets the room;
+- see a film's or show's artwork fill its page and stay still while the page scrolls over it, with the poster and
+  title right under the top bar;
+- open Settings from your picture at the top of Home, next to Search;
+- skip between a film's chapters with the player's « and » (shown for films whose file has chapters), see them as
+  marks on the seek bar and read the name of the one playing beside the times;
+- go to the previous or next episode with the player's ⏮ and ⏭, at the ends of the same row (offline, the nearest one
+  that's downloaded);
+- set a **Sound delay** and a **Subtitle delay** for a film under the player's ⚙, in a panel over the film; they're
+  kept for that film and track, and so is the sound track picked, for the last 300 films. **Show time remaining**
+  there counts down what's left; on a phone, a tap on the time does the same;
+- even out the sound with **Volume normalisation** (quiet speech louder, loud scenes quieter) and make it all louder
+  with **Volume amplification** (up to 30 dB), under ⚙ in the player, Live TV's and radio's too; both are kept for
+  everything played on this device;
+- see the poster of what's playing in the left corner of the player's controls, as in the web app (a download's own
+  when offline; left out where the screen is too narrow for it);
 - play, pause and skip with a headset's buttons, and on a TV box with a remote's media keys or the assistant, while
-  the player is on screen (since 0.23.0): next and previous go to the episode beside this one, or between chapters
-  when there's none, and between channels in Live TV;
-- play any copy of a film that has more than one (SD and HD, say) from **⋮ → Play version…** on its page, which
-  shows a quality badge per copy (since 0.1.13; Play plays the best copy);
+  the player is on screen: next and previous go to the episode beside this one, or between chapters when there's none,
+  and between channels in Live TV;
+- play any copy of a film that has more than one (SD and HD, say) from **⋮ → Play version…** on its page, which shows
+  a quality badge per copy (Play plays the best copy);
 - tap anyone in a cast for their page: who they are, their titles on the server and their other movies;
-- choose a picture for your account in Settings (since 0.1.7): checked on the phone, shown as it
-  will look, then sent; HEIC photos are converted on the phone;
+- choose a picture for your account in Settings: checked on the phone, shown as it will look, then sent; HEIC photos
+  are converted on the phone;
 - mark things watched;
-- play, with resume, audio, subtitle and quality choices, and the next episode; the sound track and subtitles start
-  as the server's **Settings → Languages** says (since 0.16.0, with server 0.26.0: a preferred audio language,
-  played from the file as it is, and subtitles off, forced only, in a preferred language when the sound is in another,
-  or always; forced ones only where their flag can be believed, as the main README says; with Off, Android's caption
-  setting doesn't turn them on either), and the next episode keeps the ones you chose, Off included (since 0.13.2);
+- play, with resume, audio, subtitle and quality choices, and the next episode; the sound track and subtitles start as
+  the server's **Settings → Languages** says (a preferred audio language, played from the file as it is, and subtitles
+  off, forced only, in a preferred language when the sound is in another, or always; forced ones only where their flag
+  can be believed, as the main README says; with Off, Android's caption setting doesn't turn them on either), and the
+  next episode keeps the ones you chose, Off included;
 - Skip intro while an episode's intro plays, and Up next (with **Watch credits**) as soon as its end credits start, or
-  **Skip credits** after a show's last episode, as the server's **Settings → Intros & credits** says (since 0.17.0,
-  with Reelhouse 0.27.0; on a TV box, OK presses the button while it shows, the arrows still wind on and back, and
-  Back puts it away); the seek bar shows the intro and end credits as lighter bands, and the times say **Intro** or
-  **Credits** while the position is in one, as in the web app (since 0.23.0);
-- keep a film, an episode or a TV channel playing in a small window over other apps with the picture-in-picture
-  button at the top right of the player's controls (since 0.19.0, on phones and tablets; the window's buttons go back
-  10 seconds, pause and forward 30 seconds, and the next episode plays on in it). Leaving the app any other way still
-  pauses the film or stops the channel, as before;
-- see each page drawn behind the status and navigation bars, with light icons on them (since 0.19.0), and turn a
-  tablet either way round: only phones keep the player sideways;
+  **Skip credits** after a show's last episode, as the server's **Settings → Intros & credits** says (on a TV box, OK
+  presses the button while it shows, the arrows still wind on and back, and Back puts it away); the seek bar shows the
+  intro and end credits as lighter bands, and the times say **Intro** or **Credits** while the position is in one, as
+  in the web app;
+- keep a film, an episode or a TV channel playing in a small window over other apps with the picture-in-picture button
+  at the top right of the player's controls (on phones and tablets; the window's buttons go back 10 seconds, pause and
+  forward 30 seconds, and the next episode plays on in it). Leaving the app any other way still pauses the film or
+  stops the channel;
+- see each page drawn behind the status and navigation bars, with light icons on them, and turn a tablet either way
+  round: only phones keep the player sideways;
 - download movies, episodes and whole seasons to watch offline, when Reelhouse allows downloads;
 - install it from your Reelhouse, and update it from there too;
-- watch Live TV and listen to Radio from Tvheadend, when Reelhouse has it and your account may (since 0.2.0): the
-  guide as a now/next list upright and a grid on its side or on a tablet, programme details with Record / Cancel /
-  Stop recording for accounts allowed to, and Record series / Cancel series recording for those allowed that (since
-  0.11.0, with Reelhouse 0.20.0; every episode of the show on that channel, an episode then offering Skip rather than
-  Cancel), and a player with channel up/down, pause and Live;
-- see the channels you've watched in Continue Watching, when Settings → Live TV on the server shows them (since
-  0.12.0, with Reelhouse 0.21.0);
-- see the recordings you set in **Manage Recordings** (since 0.6.0, called Recordings before 0.9.0, with Reelhouse
-  0.14.0 or later): since 0.8.0 (Reelhouse 0.17.0) like a TV library, shows with their cover art, a show's series as
-  covers, a series' episodes as pictures; since 0.9.0 (Reelhouse 0.18.0) the shows under the headings Recording now,
-  Recorded (newest first) and Scheduled (soonest first, with when the next episode records), since 0.10.0 each a grid
-  like a library's; the button in a cover's corner deletes the show (under Recorded), the series or the recording
-  (Delete deletes the file on Tvheadend, after asking), cancels (×) a scheduled episode or stops (■) one recording
-  now; an episode opens its details, with who set it and their picture; admins can switch to everyone's, with who set
-  each under its cover, their picture and name as in Requests (since 0.10.0); since 0.11.0 (Reelhouse 0.20.0) your
-  series recordings in a section of their own, × cancelling one, and how full Tvheadend's recordings drive is on the
-  line under the title;
-- ask for movies (and TV shows, since 0.22.0) that aren't on the server in **Requests** (since 0.3.0), see everyone's
-  requests with who asked and when, and remove your own (an admin can remove any, or all); since 0.22.0 (Reelhouse
-  0.32.0) also from the page of a film that isn't on the server, opened from an actor's page or from **Coming soon**
-  at the end of Home (movies and new TV shows out in the next three months, when the server's **Settings → General**
-  has it on);
+- watch Live TV and listen to Radio from Tvheadend, when Reelhouse has it and your account may: the guide as a
+  now/next list upright and a grid on its side or on a tablet, programme details with Record / Cancel / Stop recording
+  for accounts allowed to, and Record series / Cancel series recording for those allowed that (every episode of the
+  show on that channel, an episode then offering Skip rather than Cancel), and a player with channel up/down, pause
+  and Live, the quality, and the volume settings under ⚙;
+- see the channels you've watched in Continue Watching, when Settings → Live TV on the server shows them;
+- see the recordings you set in **Manage Recordings**: like a TV library, shows with their cover art, a show's series
+  as covers, a series' episodes as pictures; the shows are under the headings Recording now, Recorded (newest first)
+  and Scheduled (soonest first, with when the next episode records), each a grid like a library's; the button in a
+  cover's corner deletes the show (under Recorded), the series or the recording (Delete deletes the file on Tvheadend,
+  after asking), cancels (×) a scheduled episode or stops (■) one recording now; an episode opens its details, with
+  who set it and their picture; admins can switch to everyone's, with who set each under its cover, their picture and
+  name as in Requests; your series recordings have a section of their own, × cancelling one, and how full Tvheadend's
+  recordings drive is stands on the line under the title;
+- ask for movies and TV shows that aren't on the server in **Requests**, see everyone's requests with who asked and
+  when, and remove your own (an admin can remove any, or all); also from the page of a film that isn't on the server,
+  opened from an actor's page or from **Coming soon** at the end of Home (movies and new TV shows out in the next
+  three months, when the server's **Settings → General** has it on);
 - read Reelhouse's licence and those of the open-source projects it's built with in **Settings → About →
   Open-source licences**;
-- use all of it with a remote on a TV box, since 0.13.0 ([below](#on-a-fire-tv-or-android-tv-box)).
+- see a note in the top right corner for 3 seconds when a film or episode is added to Reelhouse, over a playing film
+  too, if you switch on **Settings → Show new films and episodes** (off as it comes). It's only there to be read, and
+  doesn't show in the small picture-in-picture window;
+- use all of it with a remote on a TV box ([below](#on-a-fire-tv-or-android-tv-box)).
 
 The app picks a route (at home, tunnel or web), and pages update live when something changes on the server.
 
@@ -121,6 +121,11 @@ time, Android asks to allow Reelhouse to install apps.
   while you change it). That one is for every film on this device; a film whose own sound is out has its Sound delay:
   up to a second either way the app does it itself, beyond that Reelhouse converts the film (so a download played
   offline stops at a second).
+- **Volume normalisation and amplification:** the app changes the sound itself as it plays (`VolumeShaper`), so a
+  change is heard at once, the file still plays as it is, and it works offline. Sound is made louder on this device
+  after it's decoded, so with a setting on, Dolby and DTS are decoded here rather than passed to a TV or receiver,
+  wherever this device has a decoder for them. The server does the same to the sound for Vega and iPhone browsers,
+  and the web player does it in the browser: all three to the same curve.
 - **Subtitle delay:** it takes effect at once, without converting anything (burned-in subtitles are the server's, as
   on the web). After a jump, subtitles made *later* start that much after the new place, as the player reads the file
   from there.
@@ -130,10 +135,9 @@ time, Android asks to allow Reelhouse to install apps.
   - episodes that play on automatically after one ends always start from the beginning.
 
 **Downloads:**
-- **Only if Reelhouse allows them:** **Allow downloads** in Reelhouse's Settings → General (off on a new server since
-  Reelhouse 0.19.0). While it's on, movie and episode pages have **Download** and seasons have **Download season**.
-  Turned off, those disappear at once, downloads in progress stop, and nothing new can download; what's already
-  downloaded still plays.
+- **Only if Reelhouse allows them:** **Allow downloads** in Reelhouse's Settings → General (off until it's turned on).
+  While it's on, movie and episode pages have **Download** and seasons have **Download season**. Turned off, those
+  disappear at once, downloads in progress stop, and nothing new can download; what's already downloaded still plays.
 - **Downloading:** the original file, in the background with a progress notification. Wi-Fi only unless you change
   it in Settings. An interrupted download carries on where it stopped.
 - **Watching:** the **Downloads** screen (in the sidebar, or **Watch downloads** when Reelhouse can't be reached).
@@ -145,32 +149,32 @@ time, Android asks to allow Reelhouse to install apps.
 
 ## The phone as a remote
 
-Since 0.15.0 (with Reelhouse 0.25.0) the app can play on, and control, your other devices on the same network:
-Reelhouse open in a browser, Kodi with the Reelhouse add-on, and the app on a TV box. The **Cast** button at the top
-of Home (and on film and episode pages) appears when one is about; pick a device in **Play on**, and Play goes there.
-A bar along the bottom shows what's playing; touch it for the remote (pause, back 10 s, forward 30 s, a seek bar,
-previous and next episode, Stop, Disconnect), with the film's cover (an episode's show's) behind it. In the app's own
-player the Cast button hands what's playing over at the current position. Downloads always play on the phone.
+The app can play on, and control, your other devices on the same network: Reelhouse open in a browser, Kodi with the
+Reelhouse add-on, and the app on a TV box. The **Cast** button at the top of Home (and on film and episode pages)
+appears when one is about; pick a device in **Play on**, and Play goes there. A bar along the bottom shows what's
+playing; touch it for the remote (pause, back 10 s, forward 30 s, a seek bar, previous and next episode, Stop,
+Disconnect), with the film's cover (an episode's show's) behind it. In the app's own player the Cast button hands
+what's playing over at the current position. Downloads always play on the phone.
 
-Since 0.16.0 (with Reelhouse 0.26.0): a channel tapped in the guide plays on the device picked (the guide says "Plays
-on …"), and the remote then has channel up and down; **Audio & subtitles** picks the device's sound track and
-subtitles; a volume slider and mute set its volume, and the phone's volume buttons do too while the remote is open.
-Other people's devices they share with anyone at home are listed too ("Living room TV · dave's"): they play as that
-person's account, and only what both of you may watch.
+A channel tapped in the guide plays on the device picked (the guide says "Plays on …"), and the remote then has
+channel up and down; **Audio & subtitles** picks the device's sound track and subtitles; a volume slider and mute set
+its volume, and the phone's volume buttons do too while the remote is open. Other people's devices they share with
+anyone at home are listed too ("Living room TV · dave's"): they play as that person's account, and only what both of
+you may watch.
 
-Since 0.16.2 (with Reelhouse 0.26.2): each device in **Play on** has an icon for what it is. A Fire TV (a stick, a
-Cube or a TV with Fire TV built in) shows a stick beside its remote, and a tablet shows a tablet; other TV boxes and
-Kodi show a TV, and browsers a computer. On a tablet the list starts with **This tablet**.
+Each device in **Play on** has an icon for what it is. A Fire TV (a stick, a Cube or a TV with Fire TV built in) shows
+a stick beside its remote, and a tablet shows a tablet; other TV boxes and Kodi show a TV, and browsers a computer. On
+a tablet the list starts with **This tablet**.
 
-Since 0.17.0 (with Reelhouse 0.27.0): while the device shows a Skip intro or Skip credits button, or Up next at the
-credits, the remote screen shows it too (**Skip intro**, **Play next episode**, **Skip credits**).
+While the device shows a Skip intro or Skip credits button, or Up next at the credits, the remote screen shows it too
+(**Skip intro**, **Play next episode**, **Skip credits**).
 
 On a TV box the app takes a phone's commands while it's open (**Settings → Phone remote**, on by default there). On a
 tablet that switch is off until you turn it on. **Let others at home use it**, under it, lets other accounts' phones
-on the same network use the device too (off until you turn it on). A phone is the remote, so it has neither switch
-(since 0.16.1: a screen whose smallest side is under 600 dp; a phone switched on before then stops taking commands).
-The top bar's connection status is a coloured dot after the name (green at home, amber through the tunnel or the web
-address, red offline); touch it, or see Settings, for the words.
+on the same network use the device too (off until you turn it on). A phone is the remote, so it has neither switch (a
+phone is a screen whose smallest side is under 600 dp). The top bar's connection status is a coloured dot after the
+name (green at home, amber through the tunnel or the web address, red offline); touch it, or see Settings, for the
+words.
 
 ## On a Fire TV or Android TV box
 
@@ -180,14 +184,15 @@ generation, both on Fire OS 6). It knows it's on one by the device being a TV or
 - **Getting around:** the arrows move an accent ring, OK presses, Back goes back. Left from a page opens the sidebar,
   Right or Back returns to the page. Each screen starts on its main thing (a film's Play, a guide's programme on now),
   and coming back to a screen returns to what you left.
+- **In the Live TV guide** Up and Down go straight to the next channel at the same time: from what's on now to what's
+  on now there, or at the hour you've gone on to with Right. Up from the first channel goes to the day showing.
 - **Text boxes** don't bring up the keyboard as you pass over them: press OK on one to type, and Back to finish. In a
-  search box, Right goes to its ✕, which empties it (since 0.13.1).
+  search box, Right goes to its ✕, which empties it.
 - **The player:** Left and Right skip 10 seconds and put the focus on the seek bar, so pressing on keeps winding 10
-  seconds a press (since 0.23.0); OK pauses, Up or Down brings up the controls, Back hides them first. They go by
-  themselves after 5 seconds. The subtitles move up above the seek bar while they show (since 0.23.0).
-  The controls' back and forward buttons go 10 and 30 seconds, as on the web and the Vega app (since 0.21.0; 5 and 15
-  before, on phones and tablets too).
-  Unplugging the TV (its HDMI cable) pauses what's playing, and it stays paused when the TV is back.
+  seconds a press; OK pauses, Up or Down brings up the controls, Back hides them first. They go by themselves after 5
+  seconds. The subtitles move up above the seek bar while they show. The controls' back and forward buttons go 10 and
+  30 seconds, as on the web and the Vega app (on phones and tablets too). Unplugging the TV (its HDMI cable) pauses
+  what's playing, and it stays paused when the TV is back.
 - **Live TV:** Up and Down change channel, with a banner saying what's on; OK, Left or Right bring up the buttons; the
   Play/Pause key pauses.
 - **Not there, as there's no use for them:** Scan the QR code without a camera, pull to refresh.
@@ -278,7 +283,7 @@ have **Always use the tunnel**, for testing the tunnel at home.
 
 **This device** in Settings is the name Reelhouse lists the app under (`GET /api/me`'s `device`): a second device of
 the same model is numbered ("Pixel 8 (2)"), and tapping it (OK on a remote) renames it (`PATCH /api/me/devices/:id`,
-`ui/settings/RenameDevice.kt`; with Reelhouse 0.31.0 or later). The phone remote's answers use the same name.
+`ui/settings/RenameDevice.kt`). The phone remote's answers use the same name.
 
 **On the emulator:** Reelhouse on the same PC is at `http://10.0.2.2:<port>`. For the tunnel, set Reelhouse's app
 tunnel address to `10.0.2.2` before making the pairing code, since `127.0.0.1` inside the emulator is the emulator
@@ -299,12 +304,12 @@ adb shell "am start -a android.intent.action.VIEW -d 'reelhouse://pair?d=…'"
 | Pairing | `data/pairing`: reads `reelhouse://pair` links. At home it pairs with a key made on the phone, only where the code's server id answers; away, through the tunnel with the QR code's key |
 | Storage | `data/store`: the sign-in and tunnel key, encrypted with an Android Keystore key (never backed up) |
 | API | `data/api`: one OkHttp client for the API, images (Coil) and video (Media3). The token only goes to Reelhouse's current address |
-| Live updates | `data/events`: `GET /api/events` while the app is on screen. Screens refresh on `library` and `state` events, and everything refreshes after a reconnect |
+| Live updates | `data/events`: `GET /api/events` while the app is on screen. Screens refresh on `library` and `state` events, and everything refreshes after a reconnect. `NewTitles.kt` holds the notes about what was added (the `added` event, worded by the server) until `ui/NewTitleNote.kt` has shown them, one at a time, over everything |
 | Playback | `data/playback` (the phone's decoders in the server's terms, the playback API) and `ui/player` (Media3 ExoPlayer in a `PlayerView`, track and quality menus, progress reports, recovery from decoder errors and the 3-second picture check, and picture timing: `TimedVideoRenderer` + `SyncedAudioSink` + `PictureTiming`). What's added to Media3's controls: `SeekBarMarks`, `EpisodeButtons`, `CoverArt`, `RaisedSubtitles`; `DelayedTextRenderer` moves the subtitles, `MediaKeys` is the headset's and the assistant's way in, and `data/store/ItemPrefs` keeps what was chosen for each film |
 | Downloads | `data/downloads`: the list and offline reports (JSON files next to the videos), a WorkManager worker that fetches with resumable range requests (`If-Range`, so a replaced file comes whole), and the rule that signing out or pairing with another Reelhouse removes them |
 | Updates | `data/update`: downloads a newer APK from Reelhouse's `/android/` and hands it to Android's installer |
 | UI | `ui/`: Jetpack Compose, Material 3, Navigation 3, in the web app's colours. `ui/Sidebar.kt` is the sidebar (strip, pop-out, pin, drawer) around the screens; `ui/BootScreen.kt` the boot screen over the app as it starts |
-| Live TV | `ui/livetv`: the guide (`GuideScreen`: list, or a grid placed by `Timeline` with one shared horizontal scroll; `GuideLogic` holds the web app's rules), the live player (`LivePlayerViewModel`: `POST /api/livetv/play` with the channel left as `previousSession`, waits for the playlist's first seconds, 10-second heartbeats, `stopped` on leaving; `LiveLogic`). Shown when `GET /api/me` says `liveTv.available`, asked again on the `livetv` live event |
+| Live TV | `ui/livetv`: the guide (`GuideScreen`: list, or a grid placed by `Timeline` with one shared horizontal scroll; `GuideLogic` holds the web app's rules; `GuideKeys` takes Up and Down on a remote, as Compose's own focus search drifts along the hours and measures the whole grid for each press), the live player (`LivePlayerViewModel`: `POST /api/livetv/play` with the channel left as `previousSession`, waits for the playlist's first seconds, 10-second heartbeats, `stopped` on leaving; `LiveLogic`). Shown when `GET /api/me` says `liveTv.available`, asked again on the `livetv` live event |
 | Requests | `ui/requests`: the search (`GET /api/requests/search`), the list and asking/removing (`RequestsViewModel`), `RequestsLogic` for what a found film offers and when removing asks first. The sidebar's row and count come from `GET /api/me` (`requests`), kept up by the `requests` live event. The page of a film or show that isn't on the server (`GET /api/films/:tmdbId`, `/api/shows/:tmdbId`) is `ui/item/FilmScreen`, on the same layout as a film's (`DetailPage`, `Header`); a person's page links it when the server says it has such pages (`filmPages`), and so do Home's Coming soon cards (`soon=1` on `GET /api/hubs/home`; they have a `tmdbId` and no `id`) |
 | Licences | `ui/settings/OpenSourceLibraries.kt`: every project built into the APK (AndroidX and the other Maven libraries, direct and indirect, and the tunnel's Go modules), with the licence texts in `assets/licences`. `OpenSourceLibrariesTest` fails when a library in `build.gradle.kts` or a module in `tunnel/mobile/go.mod` has no entry, and when `assets/licences/reelhouse.txt` differs from the repository's `LICENSE`. After changing dependencies, check the indirect ones with `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` |
 

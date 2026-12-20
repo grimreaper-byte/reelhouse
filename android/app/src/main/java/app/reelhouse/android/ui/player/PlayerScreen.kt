@@ -107,7 +107,7 @@ import app.reelhouse.android.ui.theme.Palette
 private enum class Menu(val title: String) { Subtitles("Subtitles"), Audio("Audio"), Quality("Quality"), Settings("Playback settings") }
 
 /** The small panels over the picture: what's being adjusted. */
-private enum class Panel { Device, Sound, Subtitles }
+private enum class Panel { Volume, Device, Sound, Subtitles }
 
 @OptIn(UnstableApi::class)
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
@@ -398,6 +398,7 @@ fun PlayerScreen(
             val done = { panel = null }
             when (p) {
                 Panel.Device -> SyncPanel(ui.syncMs, ui.pictureDelayMs, vm::setSync, done, at)
+                Panel.Volume -> BoostPanel(ui.shape, vm::setShape, done, at)
                 Panel.Sound -> SoundDelayPanel(ui.soundDelayMs, vm::setSoundDelay, done, at)
                 // At the top, clear of the subtitles it's moving.
                 Panel.Subtitles -> SubtitleDelayPanel(
@@ -428,7 +429,7 @@ fun PlayerScreen(
                 Menu.Subtitles -> vm.subtitleChoices()
                 Menu.Audio -> vm.audioChoices()
                 Menu.Quality -> vm.qualityChoices()
-                Menu.Settings -> listOfNotNull(
+                Menu.Settings -> volumeChoices(ui.shape, vm::setShape) { open(Panel.Volume) } + listOfNotNull(
                     Choice("Sound delay", selected = false, note = delayText(ui.soundDelayMs, "sound")) { open(Panel.Sound) },
                     ui.subtitleDelayMs?.let { Choice("Subtitle delay", selected = false, note = delayText(it, "subtitles")) { open(Panel.Subtitles) } },
                     Choice("Show time remaining", selected = ui.timeRemaining) { vm.setTimeRemaining(!ui.timeRemaining) },
@@ -441,28 +442,35 @@ fun PlayerScreen(
                 )
             }
         }
-        // Fully open: half a landscape screen hides most of the list.
-        ModalBottomSheet(onDismissRequest = { menu = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Elevated) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                Text(m.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-                if (choices.isEmpty()) {
-                    Text("Nothing to choose from.", color = Palette.TextDim, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
-                }
-                choices.forEachIndexed { n, choice ->
-                    Row(
-                        (if (n == 0) Modifier.startFocus() else Modifier).fillMaxWidth().clickable {
-                            menu = null
-                            choice.onPick()
-                        }.padding(horizontal = 24.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.width(32.dp)) {
-                            if (choice.selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Palette.Accent, modifier = Modifier.size(20.dp))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(choice.label)
-                            choice.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextDim) }
-                        }
+        ChoiceSheet(m.title, choices, onDismiss = { menu = null })
+    }
+}
+
+/** One of the player's menus, from the bottom of the screen. */
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChoiceSheet(title: String, choices: List<Choice>, onDismiss: () -> Unit) {
+    // Fully open: half a landscape screen hides most of the list.
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Elevated) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            if (choices.isEmpty()) {
+                Text("Nothing to choose from.", color = Palette.TextDim, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+            }
+            choices.forEachIndexed { n, choice ->
+                Row(
+                    (if (n == 0) Modifier.startFocus() else Modifier).fillMaxWidth().clickable {
+                        onDismiss()
+                        choice.onPick()
+                    }.padding(horizontal = 24.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(32.dp)) {
+                        if (choice.selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Palette.Accent, modifier = Modifier.size(20.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(choice.label)
+                        choice.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextDim) }
                     }
                 }
             }

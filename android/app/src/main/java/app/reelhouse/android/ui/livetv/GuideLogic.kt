@@ -205,5 +205,50 @@ data class Span(val startMin: Float, val endMin: Float) {
 fun Programme.span(from: Long, to: Long): Span =
     Span((max(start, from) - from) / 60f, (minOf(stop, to).coerceAtLeast(from) - from) / 60f)
 
+/**
+ * The time Up and Down keep to in the grid, so that the highlight goes straight up and down instead of drifting to
+ * whatever is nearest: what's on now ([now]), or a [time].
+ */
+data class KeptTime(val now: Boolean, val time: Long) {
+    fun at(now: Long): Long = if (this.now) now else time
+}
+
+/** The time to keep to from [p], with the hours on screen starting at [visibleFrom]. */
+fun keptTime(p: Programme, now: Long, visibleFrom: Long): KeptTime =
+    if (p.airing(now) && now >= visibleFrom) KeptTime(true, now) else KeptTime(false, max(p.start, visibleFrom))
+
+/** The programme on at [time], or the nearest one to it. */
+fun GuideRow.at(time: Long): Programme? = programmes.minByOrNull { p ->
+    when {
+        p.start > time -> p.start - time
+        p.stop <= time -> time - p.stop + 1
+        else -> 0
+    }
+}
+
+/** The programmes between [a] and [b], and the one on either side of them (there for Left and Right to go to). */
+fun GuideRow.near(a: Long, b: Long): List<Programme> {
+    val first = programmes.indexOfFirst { it.stop > a }
+    val last = programmes.indexOfLast { it.start < b }
+    return when {
+        programmes.isEmpty() -> programmes
+        first < 0 -> programmes.takeLast(1)
+        last < 0 -> programmes.take(1)
+        else -> programmes.subList(max(0, minOf(first, last) - 1), minOf(programmes.size, max(first, last) + 2))
+    }
+}
+
+/**
+ * The grid's scroll (px along the hours) that brings a programme into sight: its start at the left if it's off to the
+ * left or longer than the view; just its end in sight if it's off to the right. Going up and down ([upDown]) the hours
+ * on screen stay as they are, as long as [room] of it shows.
+ */
+fun scrollToShow(scroll: Float, start: Float, end: Float, viewport: Float, maxScroll: Float, upDown: Boolean, room: Float): Float = when {
+    upDown && minOf(end, scroll + viewport) - max(start, scroll) >= minOf(end - start, room) -> scroll
+    start < scroll -> start
+    end > scroll + viewport -> minOf(start, end - viewport).coerceIn(0f, maxScroll)
+    else -> scroll
+}
+
 /** The half hours along the top of the grid. */
 fun halfHours(from: Long, to: Long): List<Long> = generateSequence(from) { it + HALF_HOUR }.takeWhile { it < to }.toList()

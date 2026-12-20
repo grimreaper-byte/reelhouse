@@ -7,6 +7,7 @@ import { getSetting } from '../settings.js';
 import { qualityById } from '../transcode/profile.js';
 import { activeTranscodeCount } from '../transcode/hls.js';
 import { getLiveSession, liveLimits, startLiveSession } from '../transcode/live.js';
+import { MAX_BOOST_DB, volumeSettings } from '../transcode/volume.js';
 import {
   account, channelByUuid, channels, forgetGuide, genreNames, guideWindow, learnRadio, liveTvOn, publicChannel, tvheadend, upcomingRecordings,
 } from '../livetv/guide.js';
@@ -189,6 +190,7 @@ router.post('/livetv/play/:uuid', requireUser, requireLiveTv, async (req, res) =
     return res.status(503).json({ error: `The server is already converting ${max} video(s). Try again later.` });
   }
   const quality = qualityById(body.quality);
+  const volume = volumeSettings(body.volume);
   // The player may stop waiting (a quick channel change, or leaving): what was started for it is then let go as soon
   // as it's ready, rather than holding a tuner and a place in the device limit until it goes quiet.
   let gone = false;
@@ -196,7 +198,7 @@ router.post('/livetv/play/:uuid', requireUser, requireLiveTv, async (req, res) =
     if (!res.writableFinished) gone = true;
   });
   const start = () => startLiveSession({
-    channel, quality, userId: req.user.id, streamUrl: () => tvheadend().streamUrl(channel.uuid),
+    channel, quality, volume, userId: req.user.id, streamUrl: () => tvheadend().streamUrl(channel.uuid),
     onRadio: () => learnRadio(channel.uuid),
   });
   const tunerFreed = () => new Promise((r) => setTimeout(r, liveLimits.tunerFreeMs)); // Tvheadend lets a tuner go
@@ -239,6 +241,9 @@ router.post('/livetv/play/:uuid', requireUser, requireLiveTv, async (req, res) =
     // What it's converted at (a preset above the channel is the original), and what's worth offering for it.
     quality: session.quality.id,
     qualities: session.qualities().map((q) => q.id),
+    // As for films (routes/playback.js).
+    volume: session.volume,
+    volumeLimits: { boostDb: MAX_BOOST_DB },
     now,
     next,
   });

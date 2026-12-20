@@ -261,6 +261,9 @@ private fun SignedIn() {
         }
     }
 
+    // A film or episode was added: a note in the corner, over everything.
+    NewTitleNote(overPlayer = backStack.lastOrNull().let { it is PlayerKey || it is LiveKey })
+
     // A TV's code scanned with the camera app: Sign in a TV takes it from there.
     val pendingTv by c.pendingPairTv.collectAsState()
     LaunchedEffect(pendingTv) {
