@@ -1135,6 +1135,23 @@ describe('resting, so the screensaver can come', () => {
     expect(t.media().currentTime).toBe(130);
   });
 
+  test('resting, the subtitle on screen is the one of the place wound to', async () => {
+    const t = setup({defaults: {subtitles: {mode: 'always', codes: ['en', 'eng']}}});
+    await t.c.start();
+    await flush();
+    t.media().started();
+    await playTo(t.media(), 6);
+    expect(t.c.getState().cues).toHaveLength(1);
+    t.c.togglePlay();
+    await advance(REST_AFTER_MS);
+    expect(t.c.getState()).toMatchObject({resting: true, position: 6});
+    expect(t.c.getState().cues).toHaveLength(1);
+    t.c.seekBy(30);
+    expect(t.c.getState().cues).toEqual([]);
+    t.c.seekTo(5);
+    expect(t.c.getState().cues).toHaveLength(1);
+  });
+
   test('paused when the screensaver (or Home) took it to the background: back still paused, no player until Play', async () => {
     const t = setup();
     const first = await pausedAt(t, 79);

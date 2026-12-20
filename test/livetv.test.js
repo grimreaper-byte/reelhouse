@@ -56,8 +56,11 @@ let tvhUrl;
 let tsFile;
 let radioFile;
 
-function events(now) {
-  const start = Math.floor(now / 1800) * 1800 - 1800;
+// From the half hour before the tests began, whatever the clock does: worked out each time, a test running as the half
+// hour turned had every programme's number move to the one after.
+const GUIDE_START = Math.floor(Date.now() / 1000 / 1800) * 1800 - 1800;
+function events() {
+  const start = GUIDE_START;
   const list = [];
   for (const [i, channel] of [[0, ONE], [1, TWO]]) {
     for (let k = 0; k < 8; k++) {
@@ -164,7 +167,7 @@ function fakeTvheadend(req, res) {
         tvh.lastFilter = JSON.parse(form.filter || 'null');
         const to = Number(tvh.lastFilter?.find((f) => f.field === 'start')?.value) || Infinity;
         const from = Number(tvh.lastFilter?.find((f) => f.field === 'stop')?.value) || 0;
-        return json({ entries: events(Date.now() / 1000).filter((e) => e.start <= to && e.stop >= from) });
+        return json({ entries: events().filter((e) => e.start <= to && e.stop >= from) });
       }
       case '/comet/poll': // what Tvheadend's web interface is sent first: the recordings drive for accounts that may record
         if (tvh.noDriveReport) return json({ boxid: 'box1', messages: [] });
@@ -179,12 +182,12 @@ function fakeTvheadend(req, res) {
         // As Tvheadend: config_uuid must be there (empty means its default profile).
         if (form.config_uuid == null || !form.event_id) return res.writeHead(400).end();
         const uuid = crypto.randomBytes(16).toString('hex');
-        const event = events(Date.now() / 1000).find((e) => e.eventId === Number(form.event_id));
+        const event = events().find((e) => e.eventId === Number(form.event_id));
         tvh.dvr.set(Number(form.event_id), { uuid, state: 'scheduled', event });
         return json({ uuid: tvh.uuidAsText ? uuid : [uuid] });
       }
       case '/api/epg/events/load':
-        return json({ entries: events(Date.now() / 1000).filter((e) => e.eventId === Number(form.eventId)) });
+        return json({ entries: events().filter((e) => e.eventId === Number(form.eventId)) });
       case '/api/idnode/class':
         return json({ props: [{ id: 'record', enum: tvh.recordChoices.map((key) => ({ key, val: `Choice ${key}` })) }] });
       case '/api/dvr/autorec/grid':
@@ -196,7 +199,7 @@ function fakeTvheadend(req, res) {
         const uuid = crypto.randomBytes(16).toString('hex');
         tvh.autorecs.set(uuid, conf);
         const pattern = new RegExp(conf.title, 'i');
-        for (const event of events(Date.now() / 1000)) {
+        for (const event of events()) {
           if (event.channelUuid !== conf.channel || event.start < Date.now() / 1000 || tvh.dvr.has(event.eventId)) continue;
           if (conf.serieslink ? event.serieslinkUri !== conf.serieslink : !pattern.test(event.title)) continue;
           tvh.dvr.set(event.eventId, { uuid: crypto.randomBytes(16).toString('hex'), state: 'scheduled', event, autorec: uuid });
@@ -884,7 +887,7 @@ test('the Recordings page: people see and change their own recordings, admins ev
   assert.deepEqual(tvh.calls.at(-1)[1].comment, 'Reelhouse: kid'); // shown in Tvheadend's own list
   // One Reelhouse didn't schedule (from before this, or set in Tvheadend), and one of the kid's that's recorded.
   const elsewhere = 'e1'.repeat(16);
-  tvh.dvr.set(first.id, { uuid: elsewhere, state: 'scheduled', event: events(Date.now() / 1000).find((e) => e.eventId === first.id) });
+  tvh.dvr.set(first.id, { uuid: elsewhere, state: 'scheduled', event: events().find((e) => e.eventId === first.id) });
   const recorded = (await call('kid', 'POST', '/api/livetv/record', { eventId: guide.events.find((e) => e.start > now && e.channel === TWO).id })).data.dvrUuid;
   [...tvh.dvr.values()].find((d) => d.uuid === recorded).state = 'recorded';
 

@@ -323,6 +323,11 @@ const MIGRATIONS = [
   ALTER TABLE requests_v24 RENAME TO requests;
   CREATE INDEX requests_user ON requests(user_id);
   `,
+  // v25: finding a title by its TMDB id. Home's Coming soon looks up each of its titles, and each look read the whole
+  // table: seconds in all with tens of thousands of episodes, the server answering nothing else meanwhile.
+  `
+  CREATE INDEX IF NOT EXISTS items_tmdb ON items(tmdb_id) WHERE tmdb_id IS NOT NULL;
+  `,
 ];
 
 export function openDb(file = path.join(DATA_DIR, 'reelhouse.db')) {

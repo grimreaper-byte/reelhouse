@@ -1,6 +1,6 @@
 # Privacy policy: the Reelhouse apps for Android and Fire TV
 
-Last updated: 16 December 2026
+Last updated: 20 December 2026
 
 Reelhouse is software you run yourself. The Reelhouse app for Android connects only to the Reelhouse server you pair
 it with or sign in to: your own, or one whose owner gave you an account. The people who make Reelhouse run no servers
@@ -49,8 +49,9 @@ switch that off (Your account → Show what I watch to others).
 
 ## What stays on your device
 
-The server's address, your sign-in token, your settings, the tunnel's keys and the videos you download, on the phone,
-tablet or TV the app is on. They stay until you sign out, delete them, or uninstall the app.
+The server's address, your sign-in token, your settings, what you chose for a film (its sound track, and any sound or
+subtitle delay), the tunnel's keys and the videos you download, on the phone, tablet or TV the app is on. They stay
+until you sign out, delete them, or uninstall the app.
 
 ## Camera
 

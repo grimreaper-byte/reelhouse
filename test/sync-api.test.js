@@ -1,7 +1,9 @@
 // Device sign-in and the sync API (used by the Kodi add-on), exercised over HTTP against the real app.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb, closeDb, run } from '../server/db.js';
+import os from 'node:os';
+import path from 'node:path';
+import { openDb, closeDb, get, run } from '../server/db.js';
 import { hashPassword } from '../server/auth.js';
 import { createApp } from '../server/app.js';
 
@@ -101,6 +103,18 @@ test('sync: libraries, item list with checksums and states, and details', async 
 
   const states = await call('POST', '/api/sync/states', { token, body: { ids: [1, 12] } });
   assert.deepEqual(states.data.states.map((s) => [s.id, s.state.watched]), [[1, false], [12, true]]);
+});
+
+test('a subtitle file gone since the scan: not found, without naming the folder it was in', async () => {
+  const gone = path.join(os.tmpdir(), 'rh-no-such-folder', 'heat.vtt');
+  const { subs_json: before } = get('SELECT subs_json FROM items WHERE id = 1');
+  run('UPDATE items SET subs_json = ? WHERE id = 1', JSON.stringify([{ path: gone, language: 'eng', format: 'vtt' }]));
+  try {
+    const { status, data } = await call('GET', '/api/subtitles/1/x0.vtt', { token });
+    assert.deepEqual([status, data], [404, { error: 'Not found' }]);
+  } finally {
+    run('UPDATE items SET subs_json = ? WHERE id = 1', before);
+  }
 });
 
 test('sync respects library access', async () => {

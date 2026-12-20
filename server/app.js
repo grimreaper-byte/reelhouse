@@ -82,7 +82,9 @@ export function createApp() {
     // Media URLs from apps carry their sign-in token; it stays out of the log.
     if (status >= 500) log.error(`${req.method} ${req.originalUrl.replace(/([?&]X-Reelhouse-Token=)[^&]*/gi, '$1…')}:`, err);
     if (res.headersSent) return;
-    res.status(status).json({ error: err.message || 'Server error' });
+    // A file that isn't there any more (sendFile): its error names the folder it was in, which is no one's business.
+    const message = err.syscall ? (status === 404 ? 'Not found' : 'Server error') : err.message;
+    res.status(status).json({ error: message || 'Server error' });
   });
 
   return app;

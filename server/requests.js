@@ -1,8 +1,9 @@
-// Requests: films and TV shows people would like on the server, picked from TMDB. One request per title (whoever asked first); everyone sees the list, people remove their own and admins any or all. A
-// request goes by itself once its film or show is in a library the person who asked can open (fulfilRequests: after
-// each scan's metadata, and whenever the list is read).
-// It's off until a TMDB API key is set up (a fresh install), which finding films needs, and an admin can turn it off
-// (Settings → General): either way it's hidden everywhere and the list is kept for later.
+// Requests: films and TV shows people would like on the server, picked from TMDB. One request per title (whoever
+// asked first); everyone sees the list, people remove their own and admins any or all. A request goes by itself once
+// its film or show is in a library the person who asked can open (fulfilRequests: after each scan's metadata, and
+// whenever the list is read). It's off until a TMDB API key is set up (a fresh install), which finding films needs,
+// and an admin can turn it off (Settings → General): either way it's hidden everywhere and the list is kept for
+// later.
 import { all, get, run } from './db.js';
 import { canAccessLibrary, loadUser } from './auth.js';
 import { requestsChanged } from './events.js';

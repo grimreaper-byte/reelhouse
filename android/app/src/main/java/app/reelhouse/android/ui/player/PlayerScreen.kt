@@ -200,11 +200,11 @@ fun PlayerScreen(
 
     ImmersiveLandscape()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
+    // Up next is here: a delay being set is done with.
+    LaunchedEffect(ui.upNext != null) { if (ui.upNext != null) panel = null }
     // At the end, back to the page it came from; in the small window, only once it's full size again (expanded, or the
     // app opened after the window was closed): the window kept its last picture rather than showing that page tiny,
     // whose buttons don't work there.
-    // Up next is here: a delay being set is done with.
-    LaunchedEffect(ui.upNext != null) { if (ui.upNext != null) panel = null }
     LaunchedEffect(ui.finished, inPip) { if (ui.finished && !inPip) onBack() }
     BackHandler {
         when {

@@ -30,8 +30,8 @@ export function clearComingSoon() {
   loading = null;
 }
 
-/** What the list depends on, as text: one fetched for another choice is no use. */
-const choiceNow = () => `${getSetting('metadataLanguage') || 'en-US'}${getSetting('comingSoonAllLanguages') ? ' and all others' : ''}`;
+/** What the list depends on, as text: one fetched for another choice is no use, nor is what a wrong TMDB key got. */
+const choiceNow = () => `${getSetting('metadataLanguage') || 'en-US'}${getSetting('comingSoonAllLanguages') ? ' and all others' : ''} ${getSetting('tmdbApiKey')}`;
 
 async function fetchTitles() {
   const from = dayOf(Date.now() + DAY);

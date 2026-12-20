@@ -293,13 +293,14 @@ WireGuard, or a web address (one, or more than one).
    them. The web port is only needed for a web address (Option 3), so UPnP leaves it closed unless you tick
    **Also open the web port**. With only the app tunnel or WireGuard, Reelhouse stays hidden from the internet.
 
-### Option 1: The Reelhouse app tunnel (if you only use Android devices away from home)
+### Option 1: The Reelhouse app tunnel (if you only use the Reelhouse apps away from home)
 
-The simplest way in when the only devices you use away from home are Android phones and tablets with the Reelhouse
-app. **You don't need to install WireGuard**, on the server or on the phone: the tunnel is built into Reelhouse and
-into the app. It uses the same encryption as WireGuard, but there's no WireGuard program to install or set up.
-Nothing else on the phone goes through it, other VPNs keep working, devices are added without restarting anything,
-and only Reelhouse can be reached through it (not the rest of the machine).
+The simplest way in when the only devices you use away from home have a Reelhouse app: Android phones and tablets,
+and Fire TVs and other TV boxes, the newer Fire TV sticks with Vega OS included. **You don't need to install
+WireGuard**, on the server or on the device: the tunnel is built into Reelhouse and into the apps. It uses the same
+encryption as WireGuard, but there's no WireGuard program to install or set up. Nothing else on the device goes
+through it, other VPNs keep working, devices are added without restarting anything, and only Reelhouse can be reached
+through it (not the rest of the machine).
 
 1. In **Settings → Remote access → Reelhouse app tunnel**, tick **Use the app tunnel** and save.
 2. Forward **UDP 51821** to this computer on your router, or turn on UPnP. With Docker, also publish the port
@@ -667,17 +668,17 @@ Reelhouse only needs to reach Tvheadend's web port (9981).
 
 ## Requests
 
-**Requests** in the sidebar (web app and Android app) is where anyone can ask for a movie or TV show that isn't on the
-server (shows since 0.32.0, and in the Android app from 0.22.0). Search for it (a year after the title narrows it
-down, e.g. "Heat 1995"): each one found on TMDB either opens (it's already on the server), says who has already asked
-for it, or has a **Request** button. Below the search is every request, newest first, with its poster, who asked and
-when; the sidebar shows how many there are. Accounts with a [content rating](#content-ratings) limit don't have
-Requests.
+**Requests** in the sidebar (web app, Android app and Vega OS app) is where anyone can ask for a movie or TV show
+that isn't on the server (shows since 0.32.0, in the Android app from 0.22.0 and the Vega OS app from 0.2.0). Search
+for it (a year after the title narrows it down, e.g. "Heat 1995"): each one found on TMDB either opens (it's already
+on the server), says who has already asked for it, or has a **Request** button. Below the search is every request,
+newest first, with its poster, who asked and when; the sidebar shows how many there are. Accounts with a [content
+rating](#content-ratings) limit don't have Requests.
 
 You can also ask from an actor's page (since 0.32.0). Press someone in a film's cast, and under **Not on this server**
 are the other movies they've been in; each opens a page like any film's, with its poster, description, rating and
 cast, and a **Request** button where Play would be, or who has already asked for it. Once the film is on the server,
-its own page opens instead. In the Android app this needs app 0.22.0 or later.
+its own page opens instead. This needs app 0.22.0 or later on Android, and 0.2.0 on Vega OS.
 [Coming soon](#coming-soon) on Home opens the same pages, for movies and new TV shows.
 
 You can remove your own requests; admins can remove anyone's, or all of them at once. A request also goes by itself
@@ -699,8 +700,8 @@ says why if they try.
 
 A row at the end of Home with what's out in the next three months: the 12 most popular movies and the 12 most popular
 new TV shows on TMDB, the next one out first, each with its date. Turn it on in **Settings → General → Coming soon**
-(since 0.32.0). It's off until you do, needs a TMDB key, and is for everyone's Home in the web app and in the
-Android app from 0.22.0.
+(since 0.32.0). It's off until you do, needs a TMDB key, and is for everyone's Home in the web app, in the Android app
+from 0.22.0 and in the Vega OS app from 0.2.0.
 
 Pressing one opens its page, with its poster, description and cast, the day it's out, and a **Request** button (while
 Requests is on). What's already on the server isn't in the row. Movies have the day they reach cinemas in your
@@ -760,7 +761,7 @@ network, with its name, its id and its port. That works for a Windows or Linux i
 through the firewall when Reelhouse first starts covers it) and for Docker with host networking. In Docker's own
 network the question doesn't reach the container, so type the address on the TV. Away from home, the Reelhouse app
 on a TV pairs through the app tunnel instead
-([Option 1](#option-1-the-reelhouse-app-tunnel-if-you-only-use-android-devices-away-from-home)).
+([Option 1](#option-1-the-reelhouse-app-tunnel-if-you-only-use-the-reelhouse-apps-away-from-home)).
 
 ## Phone remote
 

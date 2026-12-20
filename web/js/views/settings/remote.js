@@ -298,7 +298,7 @@ function appTunnelPanel(s, st) {
   const state = !t.enabled ? null : t.running ? true : 'warn';
   return h('section.panel',
     h('h3', icon('link', 20), 'Option 1: Reelhouse app tunnel ', statusPill(state, !t.enabled ? 'Off' : t.running ? 'Running' : 'Not running')),
-    h('p.desc', 'The simplest way in if you only use Android phones and tablets away from home. It’s built into Reelhouse and the Reelhouse app, so there’s no WireGuard to install, on this machine or on the phone. Only the app’s traffic goes through it, so other VPNs keep working. Devices join by pairing (Your account → Apps and devices), nothing is restarted for that, and nothing but Reelhouse can be reached through it. For web browsers, iPhones or Kodi, use Option 2 as well.'),
+    h('p.desc', 'The simplest way in if you only use the Reelhouse apps away from home (Android phones and tablets, and Fire TVs). It’s built into Reelhouse and the apps, so there’s no WireGuard to install, on this machine or on the device. Only the app’s traffic goes through it, so other VPNs keep working. Devices join by pairing (Your account → Apps and devices), nothing is restarted for that, and nothing but Reelhouse can be reached through it. For web browsers, iPhones or Kodi, use Option 2 as well.'),
     !t.helperInstalled && h('div.callout.bad', 'The tunnel helper isn’t installed on this machine. It comes with the Docker image; for a Windows or Linux install, build it from ', h('code', 'tunnel/'), ' (see ', h('code', 'tunnel/README.md'), ').'),
     t.enabled && t.error && t.helperInstalled && h('div.callout.bad', t.error),
     h('div.form-grid', port.el, endpoint.el, subnet.el),

@@ -1,8 +1,9 @@
-// Requests: films and TV shows people would like on the server (server/requests.js). A search box finds them on TMDB to ask for
-// (one already on the server opens instead; one someone asked for says who); under it every request, newest first,
-// with its poster, who asked and when. You can remove your own; an admin any, or all of them. The list follows other
-// people's changes live (the "requests" event, see live.js), and a request goes by itself once its film is in. It's
-// off until a TMDB API key is set up, and an admin can turn it off (Settings → General): the page then says which.
+// Requests: films and TV shows people would like on the server (server/requests.js). A search box finds them on TMDB
+// to ask for (one already on the server opens instead; one someone asked for says who); under it every request,
+// newest first, with its poster, who asked and when. You can remove your own; an admin any, or all of them. The list
+// follows other people's changes live (the "requests" event, see live.js), and a request goes by itself once its film
+// is in. It's off until a TMDB API key is set up, and an admin can turn it off (Settings → General): the page then
+// says which.
 import { h, icon, debounce, setChildren } from '../dom.js';
 import { api } from '../api.js';
 import { lazyImg, emptyState, confirmDialog, toast, toastError } from '../components.js';

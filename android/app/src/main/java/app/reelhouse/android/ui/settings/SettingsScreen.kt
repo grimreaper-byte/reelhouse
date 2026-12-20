@@ -55,6 +55,7 @@ import app.reelhouse.android.data.connection.RouteMode
 import app.reelhouse.android.data.tunnel.TunnelStatus
 import app.reelhouse.android.ui.common.LocalRemoteDevice
 import app.reelhouse.android.ui.common.formatSize
+import app.reelhouse.android.ui.common.remoteFocus
 import app.reelhouse.android.ui.components.ConnectionChip
 import app.reelhouse.android.ui.components.OutlinedButton
 import app.reelhouse.android.ui.components.statusRowBar
@@ -207,7 +208,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPairTv: () -> U
             Row2("App version", BuildConfig.VERSION_NAME)
             UpdateRow()
             Row(
-                Modifier.fillMaxWidth().clickable(null, TextRing, onClick = onLicences).padding(vertical = 8.dp),
+                Modifier.remoteFocus("licences").fillMaxWidth().clickable(null, TextRing, onClick = onLicences).padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {

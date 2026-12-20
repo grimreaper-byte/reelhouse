@@ -406,7 +406,12 @@ private fun FilmCard(film: FilmResult, asking: Boolean, onAsk: (FilmResult) -> U
         Spacer(Modifier.height(6.dp))
         val small = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
         when (val action = filmAction(film)) {
-            is FilmAction.Open -> OutlinedButton(onClick = { onOpen(action.itemId) }, contentPadding = small, height = 32.dp) {
+            is FilmAction.Open -> OutlinedButton(
+                onClick = { onOpen(action.itemId) },
+                contentPadding = small,
+                height = 32.dp,
+                modifier = Modifier.remoteFocus("open-${film.key}"),
+            ) {
                 Text("On the server", style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
             is FilmAction.AskedFor -> Text(action.label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Palette.Accent)

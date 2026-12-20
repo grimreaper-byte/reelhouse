@@ -108,9 +108,10 @@ fun HomeScreen(nav: HomeNav) {
                 navigationIcon = { nav.menu?.let { IconButton(onClick = it) { Icon(Icons.Filled.Menu, contentDescription = "Menu") } } },
                 actions = {
                     CastButton(onRemote = nav.remote)
-                    IconButton(onClick = nav.search) { Icon(Icons.Filled.Search, contentDescription = "Search") }
+                    // Both open a page, and Back from it returns to them, as to a card (a remote's focus).
+                    IconButton(onClick = nav.search, modifier = Modifier.remoteFocus("top/search")) { Icon(Icons.Filled.Search, contentDescription = "Search") }
                     profile?.let { p ->
-                        IconButton(onClick = nav.settings) {
+                        IconButton(onClick = nav.settings, modifier = Modifier.remoteFocus("top/settings")) {
                             // A dot while a newer version of the app is waiting on Reelhouse (Settings → About), ringed
                             // in the background's colour so it shows on a picture or a letter alike.
                             BadgedBox(

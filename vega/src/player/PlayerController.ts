@@ -504,7 +504,7 @@ export class PlayerController {
     this.idleTicks = 0;
     this.generation++; // nothing in progress carries on
     this.dropMedia().catch(() => {});
-    this.set({playing: false, buffering: false, loading: false, resting: true, position: Math.floor(at)});
+    this.set({playing: false, buffering: false, loading: false, resting: true, position: Math.floor(at), cues: this.cuesNow(at)});
   }
 
   /** A player again after resting; false if it couldn't be made (the error shows). */
@@ -835,6 +835,11 @@ export class PlayerController {
 
   // ---------- every quarter second ----------
 
+  /** The subtitles for a point of the film (seconds), the delay counted. */
+  private cuesNow(t: number): Cue[] {
+    return cuesAt(this.allCues, t - (this.state.subtitleDelayMs ?? 0) / 1000);
+  }
+
   private tick(): void {
     const media = this.media;
     if (!media || !this.info || this.closed) return;
@@ -842,7 +847,7 @@ export class PlayerController {
     if (this.restWhenIdle(media)) return;
     this.jump.look(media.currentTime);
     const t = this.filmPosition();
-    const cues = cuesAt(this.allCues, t - (this.state.subtitleDelayMs ?? 0) / 1000);
+    const cues = this.cuesNow(t);
     const same = cues.length === this.state.cues.length && cues.every((c, i) => c === this.state.cues[i]);
     this.set({position: Math.floor(t), playing: !media.paused, ...(same ? {} : {cues})});
     const shouldPlay =
@@ -1029,6 +1034,7 @@ export class PlayerController {
     if (this.restingAt != null) {
       // Resting: only the place moves; Play carries on from there.
       this.restingAt = this.heldAt = t;
+      this.set({cues: this.cuesNow(t)});
     } else {
       this.seekFilm(t);
     }

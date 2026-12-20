@@ -1,7 +1,8 @@
 // The sidebar, as in the Android TV app (ui/Sidebar.kt) and the web app: Home, the libraries (in their order from
-// Settings → Libraries) and Requests, then Settings at the bottom. A strip of icons beside every screen, opened out over the page
-// while the focus is in it. Left from a page's first column comes in at the page's own entry; Right or Back goes back
-// to where the page had the focus. Live TV and Radio (when this account may watch) sit at the bottom, above Settings.
+// Settings → Libraries) and Requests, then Settings at the bottom. A strip of icons beside every screen, opened out
+// over the page while the focus is in it. Left from a page's first column comes in at the page's own entry; Right or
+// Back goes back to where the page had the focus. Live TV and Radio (when this account may watch) sit at the bottom,
+// above Settings.
 
 import {TVFocusGuideView} from '@amazon-devices/react-native-kepler';
 import React, {useEffect, useRef, useState} from 'react';

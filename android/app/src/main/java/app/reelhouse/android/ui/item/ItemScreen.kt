@@ -158,7 +158,7 @@ fun ItemScreen(id: Long, nav: ItemNav) {
             // A film with more than one copy (SD and HD, say): pick which one to play.
             if ((details.data?.item?.versions?.size ?: 0) > 1) {
                 Box {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.remoteFocus("more")) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text("Play version…") },
@@ -375,7 +375,7 @@ internal fun Header(d: ItemDetails, nav: ItemNav, toTop: () -> Unit, badges: Lis
                             show.title,
                             style = MaterialTheme.typography.titleSmall,
                             color = Palette.Accent,
-                            modifier = Modifier.clickable(null, TextRing) { nav.open(show.id) },
+                            modifier = Modifier.remoteFocus("show-link").clickable(null, TextRing) { nav.open(show.id) },
                         )
                     }
                 }
@@ -425,7 +425,7 @@ private fun PlayButtons(d: ItemDetails, nav: ItemNav) {
                 Spacer(Modifier.width(6.dp))
                 Text("Resume from ${formatPosition(resume)}")
             }
-            OutlinedButton(onClick = { nav.play(item.id, 0.0) }) { Text("From the start") }
+            OutlinedButton(onClick = { nav.play(item.id, 0.0) }, modifier = Modifier.remoteFocus("from-start")) { Text("From the start") }
         } else {
             Button(onClick = { nav.play(item.id, 0.0) }, modifier = Modifier.remoteFocus("play", first = true)) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -514,7 +514,7 @@ private fun LazyListScope.showSections(d: ItemDetails, related: Related?, nav: I
     d.onDeck?.let { next ->
         item(key = "ondeck") {
             SectionTitle("Up next")
-            LandscapeCard(next, onClick = { nav.open(next.id) }, modifier = Modifier.padding(horizontal = 16.dp))
+            LandscapeCard(next, onClick = { nav.open(next.id) }, modifier = Modifier.padding(horizontal = 16.dp).remoteFocus("ondeck"))
         }
     }
     if (d.children.isNotEmpty()) item(key = "seasons") { PosterRow("Seasons", d.children, nav) }
@@ -527,7 +527,12 @@ private fun LazyListScope.seasonSections(d: ItemDetails, busy: Set<Long>, downlo
         item(key = "season-picker") {
             LazyRow(Modifier.focusRow(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(d.seasons, key = { it.id }) { s ->
-                    FilterChip(selected = s.id == d.item.id, onClick = { if (s.id != d.item.id) nav.open(s.id) }, label = { Text(s.title) })
+                    FilterChip(
+                        selected = s.id == d.item.id,
+                        onClick = { if (s.id != d.item.id) nav.open(s.id) },
+                        label = { Text(s.title) },
+                        modifier = Modifier.remoteFocus("season-${s.id}"),
+                    )
                 }
             }
         }
@@ -543,13 +548,13 @@ private fun LazyListScope.episodeSections(d: ItemDetails, nav: ItemNav) {
         item(key = "prevnext") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 d.prev?.let { p ->
-                    OutlinedButton(onClick = { nav.open(p.id) }) {
+                    OutlinedButton(onClick = { nav.open(p.id) }, modifier = Modifier.remoteFocus("prev")) {
                         Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = null)
                         Text(p.episodeLabel ?: "Previous")
                     }
                 } ?: Spacer(Modifier.width(1.dp))
                 d.next?.let { n ->
-                    OutlinedButton(onClick = { nav.open(n.id) }) {
+                    OutlinedButton(onClick = { nav.open(n.id) }, modifier = Modifier.remoteFocus("next")) {
                         Text(n.episodeLabel ?: "Next")
                         Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = null)
                     }
@@ -563,7 +568,7 @@ private fun LazyListScope.episodeSections(d: ItemDetails, nav: ItemNav) {
                 "All episodes of ${season.title}",
                 color = Palette.Accent,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 16.dp).clickable(null, TextRing) { nav.open(season.id) },
+                modifier = Modifier.padding(horizontal = 16.dp).remoteFocus("season-link").clickable(null, TextRing) { nav.open(season.id) },
             )
         }
     }

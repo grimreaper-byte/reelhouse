@@ -154,6 +154,11 @@ test('at most twelve of each, the most popular ones', async () => {
   assert.ok(titles(row).includes('Film 0') && !titles(row).includes('Film 12'));
 });
 
+test('a title is found by its TMDB id without reading the whole library', () => {
+  const plan = all('EXPLAIN QUERY PLAN SELECT id, library_id, version_of FROM items WHERE type = ? AND tmdb_id = ?', 'movie', 6);
+  assert.deepEqual(plan.map((r) => r.detail), ['SEARCH items USING INDEX items_tmdb (tmdb_id=?)']);
+});
+
 test('who doesn’t get it: a content rating limit, no TMDB key, nothing on Home', async () => {
   assert.equal(await rowOf('kid'), undefined);
   assert.deepEqual((await call('new', 'GET', '/api/hubs/home?soon=1')).data.hubs, [], 'an empty Home says what to do about it');
@@ -170,6 +175,14 @@ test('TMDB away: Home does without the row, and isn’t held up by asking again 
   const before = asked.length;
   await rowOf('sam');
   assert.equal(asked.length, before);
+});
+
+test('a TMDB key put right: the row is there straight away, not once the failed try is due again', async () => {
+  failing = true; // TMDB refuses the key
+  assert.equal(await rowOf('sam'), undefined);
+  failing = false;
+  assert.equal((await call('owner', 'PUT', '/api/settings', { tmdbApiKey: 'fedcba9876543210fedcba9876543210' })).status, 200);
+  assert.deepEqual(titles(await rowOf('sam')), ['Sooner Film', 'New Show', 'Big Film']);
 });
 
 test('TMDB slow: Home goes ahead without the row, and looks again once it’s there', { timeout: 15000 }, async () => {
