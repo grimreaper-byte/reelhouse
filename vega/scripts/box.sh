@@ -127,14 +127,22 @@ case "${1:-}" in
   shot)
     name=${2:-shot}
     mkdir -p "$here/.tmp"
+    # An old picture of the same name must never pass for a new one: a failed shot on the stick (its TV off) once
+    # copied the box's old file.
+    rm -f "$here/.tmp/$name.png"
+    on_box "rm -f ~/vega-shots/$name.png"
     if [ "$ARCH" = armv7 ]; then
       # On the stick its own tool (screenshooter hangs there; gwsi-tool-screenshooter2 doesn't), 1920x1080.
       on_box "V=\$(vega which vda); mkdir -p ~/vega-shots && timeout 20 \$V shell 'timeout 15 gwsi-tool-screenshooter2 /tmp/rh-shot.png' >/dev/null && \
-        \$V pull /tmp/rh-shot.png ~/vega-shots/$name.png >/dev/null 2>&1 && \$V shell 'rm -f /tmp/rh-shot.png'"
+        \$V pull /tmp/rh-shot.png ~/vega-shots/$name.png >/dev/null 2>&1 && \$V shell 'rm -f /tmp/rh-shot.png'" ||
+        { echo "no picture taken: the stick's screenshot failed (is its TV on and on the stick's input?)" >&2; exit 1; }
     else
       on_box "~/vega-setup/vvd.sh shot $name" >/dev/null
     fi
-    scp -q "$host:vega-shots/$name.png" "$here/.tmp/$name.png"
+    if ! scp -q "$host:vega-shots/$name.png" "$here/.tmp/$name.png" 2>/dev/null || [ ! -s "$here/.tmp/$name.png" ]; then
+      rm -f "$here/.tmp/$name.png"
+      echo "no picture taken (on the stick: is its TV on and on the stick's input?)" >&2; exit 1
+    fi
     echo "$here/.tmp/$name.png" ;;
   log)
     secs=${2:-15}

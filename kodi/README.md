@@ -68,7 +68,7 @@ Apps and devices**, where you can sign one out (for example a lost device). Chan
 Kodi too. A signed-out Kodi shows a message and stops syncing until you sign in again from the add-on's settings.
 
 When Kodi starts, a notification says which server it connected to and who it's signed in as, e.g. "Connected to
-my-server as Dave". If Reelhouse can't be reached yet (the network is still coming up, or the server is off), it shows
+my-server as Sam". If Reelhouse can't be reached yet (the network is still coming up, or the server is off), it shows
 once Reelhouse answers. A name changed in Reelhouse since signing in shows, and is kept, as the new one.
 
 ## Reelhouse screens
