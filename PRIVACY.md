@@ -1,6 +1,6 @@
 # Privacy policy: the Reelhouse apps for Android and Fire TV
 
-Last updated: 20 December 2026
+Last updated: 23 December 2026
 
 Reelhouse is software you run yourself. The Reelhouse app for Android connects only to the Reelhouse server you pair
 it with or sign in to: your own, or one whose owner gave you an account. The people who make Reelhouse run no servers
@@ -31,12 +31,14 @@ Only to the Reelhouse server you connect it to:
 - for the app tunnel, when you pair at home, the public half of a key made on the phone (the private half never leaves
   it). Paired away from home, the tunnel uses a key your server put in the pairing code.
 
+And only when you sign in with a pairing code typed in, with your username and password, or with your phone on a TV:
+the app first asks the network it's on where Reelhouse is, so that you needn't type its address. That's a short
+message any device on that network can see, carrying nothing about you.
+
 And only when a TV signs in with your phone (**Sign in with your phone** on the TV, **Settings → Sign in a TV** on
-the phone): the TV first asks your home network where Reelhouse is (a short message any device on that network can
-see, carrying nothing about you), then sends the server that answered its name, with the public half of a key for the
-app tunnel made on the TV. The server shows that name with a short code to the people signed in to it from the same
-network, until one of them approves it or the code runs out after 10 minutes. Approving it on the phone signs that
-TV in to your account.
+the phone): the TV sends the server that answered its name, with the public half of a key for the app tunnel made on
+the TV. The server shows that name with a short code to the people signed in to it from the same network, until one of
+them approves it or the code runs out after 10 minutes. Approving it on the phone signs that TV in to your account.
 
 And only when you pair a TV from the phone away from home (**Settings → Sign in a TV → Away from home? Scan the TV's
 QR code**): a pairing code for your account, sent straight to that TV over the Wi-Fi you share, encrypted with a key

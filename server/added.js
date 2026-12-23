@@ -5,7 +5,7 @@
 //
 // Only what's new to watch counts. Not a library's first scan or a folder just added to it (the scanner leaves those
 // out), a better copy taking a file's place, a file renamed or moved, or another copy of a film that's here already.
-import { get } from './db.js';
+import { all, get } from './db.js';
 import { titlesAdded } from './events.js';
 import { ratingAllowsRow } from './items.js';
 
@@ -13,7 +13,6 @@ import { ratingAllowsRow } from './items.js';
 export const MOST_NOTES = 4;
 
 const image = (row) => `/api/images/${row.id}/poster?v=${row.updated_at}`;
-const list = (ids) => [...ids].map(Number).join(',');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
@@ -46,27 +45,29 @@ export function identitiesOf(ids) {
 
 /** Whether the library had this film or episode already, in a file that isn't one of the new ones. */
 function hadAlready(row, added) {
-  const others = row.type === 'movie'
+  const files = row.type === 'movie'
     // The film's main copy and its other copies (server/versions.js).
-    ? get(
-      `SELECT 1 AS yes FROM items WHERE (id = ?1 OR version_of = ?1) AND id NOT IN (${list(added)})`,
-      row.version_of ?? row.id,
-    )
-    : row.episode_number != null && get(
-      `SELECT 1 AS yes FROM items WHERE type = 'episode' AND show_id = ? AND season_number = ? AND episode_number = ?
-         AND id NOT IN (${list(added)})`,
+    ? all('SELECT id FROM items WHERE id = ?1 OR version_of = ?1', row.version_of ?? row.id)
+    : row.episode_number == null ? [] : all(
+      "SELECT id FROM items WHERE type = 'episode' AND show_id = ? AND season_number = ? AND episode_number = ?",
       row.show_id, row.season_number, row.episode_number,
     );
-  return !!others;
+  return files.some(({ id }) => !added.has(id));
 }
 
 /** The films and episodes of [ids] (new rows) that are new to watch; [gone]: identitiesOf what the scan removed. */
 export function newToWatch(ids, gone = new Set()) {
   const added = new Set(ids);
-  return ids.map(withShow).filter((row) => row
-    && !(row.type === 'movie' && row.version_of) // another copy: the film's main one speaks for it
-    && !identities(row).some((key) => gone.has(key))
-    && !hadAlready(row, added));
+  const episodes = new Set(); // one that came in two files at once counts once
+  return ids.map(withShow).filter((row) => {
+    if (!row || (row.type === 'movie' && row.version_of)) return false; // another copy: the film's main one speaks for it
+    if (identities(row).some((key) => gone.has(key)) || hadAlready(row, added)) return false;
+    if (row.type === 'movie' || row.episode_number == null) return true;
+    const which = `${row.show_id}|${row.season_number}|${row.episode_number}`;
+    if (episodes.has(which)) return false;
+    episodes.add(which);
+    return true;
+  });
 }
 
 // "S1 · E3", as everywhere.
@@ -77,14 +78,18 @@ function episodeLabel(row) {
 }
 
 /** A film's note, or a show's for all its new episodes together. */
-function noteFor(rows, added) {
+function noteFor(rows) {
   const [row] = rows;
   if (row.type === 'movie') {
     return { heading: 'New film', title: row.title, text: row.year ? String(row.year) : '', image: image(row) };
   }
   const seasons = [...new Set(rows.map((r) => r.season_number))];
   const show = { title: row.show_title, image: `/api/images/${row.show_id}/poster?v=${row.show_updated}` };
-  const before = get(`SELECT 1 AS yes FROM items WHERE type = 'episode' AND show_id = ? AND id NOT IN (${list(added)})`, row.show_id);
+  // Any of its episodes here before these (a second file of one of these isn't).
+  const isNew = new Set(rows.map((r) => `${r.season_number}|${r.episode_number}`));
+  const ids = new Set(rows.map((r) => r.id));
+  const before = all("SELECT id, season_number, episode_number FROM items WHERE type = 'episode' AND show_id = ?", row.show_id)
+    .some((e) => !ids.has(e.id) && (e.episode_number == null || !isNew.has(`${e.season_number}|${e.episode_number}`)));
   if (!before) {
     const size = [seasons.length > 1 && plural(seasons.length, 'season'), plural(rows.length, 'episode')];
     return { heading: 'New show', ...show, text: size.filter(Boolean).join(' · ') };
@@ -109,10 +114,10 @@ export function notesAbout(rows) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
-  const all = [...groups.values()];
-  const shown = all.length > MOST_NOTES ? all.slice(0, MOST_NOTES - 1) : all;
-  const notes = shown.map((group) => noteFor(group, rows.map((r) => r.id)));
-  const rest = all.slice(shown.length);
+  const titles = [...groups.values()];
+  const shown = titles.length > MOST_NOTES ? titles.slice(0, MOST_NOTES - 1) : titles;
+  const notes = shown.map((group) => noteFor(group));
+  const rest = titles.slice(shown.length);
   if (rest.length) {
     const films = rest.filter(([r]) => r.type === 'movie').length;
     const shows = rest.length - films;

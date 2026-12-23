@@ -19,6 +19,7 @@ import {
   Programme,
   PlaybackRequest,
   PlayState,
+  ProgressAnswer,
   Quality,
   HomeResponse,
   ItemDetails,
@@ -230,8 +231,8 @@ export class ReelhouseApi {
   }
 
   /** Reports where it's got to (the resume point; "ended" marks it watched). */
-  async progress(itemId: number, position: number, duration: number | null, state: PlayState, info: PlaybackInfo): Promise<void> {
-    await this.call('/api/progress', {
+  progress(itemId: number, position: number, duration: number | null, state: PlayState, info: PlaybackInfo): Promise<ProgressAnswer> {
+    return this.call('/api/progress', {
       method: 'POST',
       body: {
         itemId,

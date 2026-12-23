@@ -299,6 +299,32 @@ export function firstHighlight(rows: GuideRow[], now: number, from: number): Pro
   return null;
 }
 
+/** What has the focus in the grid: a programme, or a channel (by its uuid): its name, or its row without programmes. */
+export type Highlight = number | string | null;
+
+/**
+ * What's described under the grid: the programme with the focus; for a channel's name, what's on now there (OK plays it;
+ * on another day, the first there), or the channel itself without guide information ([silent]).
+ */
+export function described(
+  on: Highlight,
+  rows: GuideRow[],
+  now: number,
+  from: number,
+): {programme: Programme | null; silent: Channel | null} {
+  if (typeof on === 'string') {
+    const row = rows.find(r => r.channel.uuid === on);
+    if (row && row.programmes.length === 0) return {programme: null, silent: row.channel};
+    if (row) return {programme: firstHighlight([row], now, from), silent: null};
+  } else if (on != null) {
+    for (const row of rows) {
+      const p = row.programmes.find(e => e.id === on && e.stop > from);
+      if (p) return {programme: p, silent: null};
+    }
+  }
+  return {programme: firstHighlight(rows, now, from), silent: null};
+}
+
 /** New programmes from a later window added to [events] (the same programme isn't listed twice). */
 export function mergeEvents(events: Programme[], more: Programme[]): Programme[] {
   const seen = new Set(events.map(e => e.id));

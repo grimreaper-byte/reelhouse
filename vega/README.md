@@ -54,8 +54,9 @@ What it does:
 - **Play version…** on the page of a film with more than one copy (SD and HD, say): plays or resumes any of them (Play
   plays the best).
 - Live TV and Radio (when the server's Live TV is on), from the sidebar: a guide grid by channel and time, with a day
-  picker and the focused programme's details underneath. Up and Down go straight down the channels, at now or at the
-  hour gone on to with Right. OK on a programme opens it, to watch or listen, record it, record or cancel the series.
+  picker and the focused programme's details underneath (on a channel's name, what's on there now). Up and Down go
+  straight down the channels, at now or at the hour gone on to with Right. OK on a programme opens it, to watch or
+  listen, record it, record or cancel the series.
   In the player, Up and Down (or the remote's channel buttons) change channel, OK or Left and Right bring up the
   buttons (previous and next channel, pause, Live, quality, ⚙); after pausing, Live shows how far behind it is and
   goes back to now. Radio shows the station, what's on and what's next. Leaving the app stops the channel (freeing the

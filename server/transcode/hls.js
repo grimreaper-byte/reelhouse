@@ -133,6 +133,7 @@ class HlsSession {
     // Copied pictures: segments start at the file's keyframes (decision.segmentStarts), else every SEGMENT_SECONDS.
     this.copy = !!decision.videoCopy && Array.isArray(decision.segmentStarts) && decision.segmentStarts.length > 0;
     this.copySound = this.copy && !!decision.audioCopy;
+    this.soundFailed = false; // copying the sound failed once this stream had begun: only a new one plays on
     this.served = false; // whether a player has had a segment
     this.starts = this.copy ? decision.segmentStarts : null;
     this.window = this.copy ? COPY_WINDOW : { aheadMax: AHEAD_MAX, aheadMin: AHEAD_MIN, keepBehind: KEEP_BEHIND };
@@ -325,6 +326,7 @@ class HlsSession {
       this.procError ||= "Couldn't copy the picture; starting playback again converts it";
       return;
     }
+    if (this.soundFailed) return; // procError says so
     this.run++;
     this.passed.clear();
     const run = this.run;
@@ -349,12 +351,19 @@ class HlsSession {
       this.proc = null;
       if (proc.stoppedByUs || code === 0) return;
       const msg = stderr.trim().split('\n').slice(-3).join(' | ') || `ffmpeg exited with code ${code}`;
+      if (this.copy && !fs.existsSync(this.item.file_path)) {
+        // Its drive or share has gone away: that says nothing about copying it.
+        this.procError = 'The file is not available right now (is the drive connected?)';
+        log.warn(`"${this.item.title}" is not available right now: ${this.item.file_path}`);
+        return;
+      }
       if (this.copySound) {
         // Perhaps only the sound: converted from now on. A stream that has begun can't change its sound halfway, so
         // that one ends here, and starting again has it converted.
         soundCopyFailed.add(this.item.id);
         log.warn(`Copying the sound of "${this.item.title}" failed at segment ${n} (${msg}); it will be converted from now on`);
         if (this.served) {
+          this.soundFailed = true;
           this.procError = `Couldn't copy the sound: ${msg}`;
           return;
         }

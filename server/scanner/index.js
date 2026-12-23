@@ -120,6 +120,7 @@ async function drain() {
           added: stats.added,
           updated: stats.updated + stats.nfo + (stats.art || 0) + (stats.subs || 0) + (stats.versions || 0),
           removed: stats.removed,
+          notes: newItems.length > 0, // about what's new to watch, below; not for a first scan
         });
       }
       try {

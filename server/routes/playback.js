@@ -188,6 +188,7 @@ router.post('/playback/:id', requireUser, async (req, res) => {
     reasons: decision.reasons,
     videoCopy: decision.videoCopy,
     audioCopy: decision.audioCopy,
+    audioIndex: decision.audio?.index ?? null,
   });
 
   let next = null;
@@ -364,7 +365,11 @@ router.post('/progress', requireUser, (req, res) => {
       qualityLabel: session?.decision.quality.label,
       videoCopy: !!session?.copy,
       audioCopy: !!session?.copySound,
+      ...(session && { audioIndex: session.decision.audio?.index ?? null }),
     });
+    // Sound that was to be copied into the stream and couldn't be is converted (transcode/hls.js): the player learns of
+    // it here, for what it says about the stream.
+    if (session?.copy) result.audioCopy = session.copySound;
   }
   res.json(result);
 });

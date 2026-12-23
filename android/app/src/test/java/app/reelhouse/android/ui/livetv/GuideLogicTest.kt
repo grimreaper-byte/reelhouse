@@ -103,6 +103,31 @@ class GuideLogicTest {
     }
 
     @Test
+    fun `a channel's name is described by what's on now there, not by the programme before it`() {
+        val channels = listOf(Channel("a", "One"), Channel("b", "Two"), Channel("c", "Quiet"))
+        val events = listOf(
+            p(1, "a", at(20, 0), at(21, 0)),
+            p(2, "b", at(19, 0), at(20, 0)),
+            p(3, "b", at(20, 0), at(22, 0)),
+        )
+        val rows = guideRows(channels, events)
+        fun of(channel: String?, programme: Long?, time: Long = now, from: Long = at(19, 30)) =
+            described(channel, programme, rows, time, from).let { it.programme?.id to it.silent?.uuid }
+        assertEquals(1L to null, of(null, null)) // nothing yet: where the focus starts
+        assertEquals(2L to null, of(null, 2))
+        assertEquals(3L to null, of("b", 1))
+        assertEquals(1L to null, of("a", 2))
+        assertEquals(null to "c", of("c", 1)) // no guide information
+        // It follows the time, while the name has the focus.
+        assertEquals(2L to null, of("b", 1, time = at(19, 50)))
+        // Another day: the first there.
+        assertEquals(2L to null, of("b", 1, time = at(12, 0, day = 28), from = at(0, 0)))
+        // Gone from the hours on screen, or from the guide: as at the start.
+        assertEquals(1L to null, of(null, 2, from = at(20, 0)))
+        assertEquals(1L to null, of("gone", null))
+    }
+
+    @Test
     fun `programmes are placed by the minute and clipped to the hours loaded`() {
         val from = at(19, 30)
         val to = at(21, 30)

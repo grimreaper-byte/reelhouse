@@ -15,6 +15,7 @@ import {
   PlaybackInfo,
   PlaybackRequest,
   PlayState,
+  ProgressAnswer,
   Quality,
   SubtitleTrack,
 } from '../api/types';
@@ -78,7 +79,7 @@ export interface PlayerApi {
     duration: number | null,
     state: PlayState,
     info: PlaybackInfo,
-  ): Promise<void>;
+  ): Promise<ProgressAnswer | null | void>;
   endSession(sessionId: string): Promise<void>;
   qualities(): Promise<Quality[]>;
   text(path: string): Promise<string>;
@@ -119,6 +120,8 @@ export interface MenuChoice {
   label: string;
   checked?: boolean;
   detail?: string;
+  /** What it does, under the label. */
+  note?: string;
   pick: () => void;
 }
 
@@ -1576,6 +1579,14 @@ export class PlayerController {
   private report(state: PlayState): void {
     const info = this.info;
     if (!info) return;
-    this.deps.api.progress(this.itemId, this.filmPosition(), this.duration(), state, info).catch(() => {});
+    this.deps.api
+      .progress(this.itemId, this.filmPosition(), this.duration(), state, info)
+      .then(answer => {
+        if (this.info !== info || !info.audioCopy || !answer || answer.audioCopy !== false) return;
+        // It couldn't be copied into the stream after all, so it's stereo.
+        this.info = {...info, audioCopy: false};
+        this.set({info: this.info});
+      })
+      .catch(() => {});
   }
 }

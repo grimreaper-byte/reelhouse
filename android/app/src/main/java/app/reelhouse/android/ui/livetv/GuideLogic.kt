@@ -191,6 +191,22 @@ fun firstHighlight(rows: List<GuideRow>, now: Long, from: Long): Programme? {
     return null
 }
 
+/** What's described under the grid: a programme, or a channel without guide information ([silent]). */
+data class Described(val programme: Programme?, val silent: Channel? = null)
+
+/**
+ * What to describe with the highlight on [programme], or on [channel] itself (its name, or its row without programmes):
+ * then what's on now there, as OK plays it (on another day, the first there).
+ */
+fun described(channel: String?, programme: Long?, rows: List<GuideRow>, now: Long, from: Long): Described {
+    val row = channel?.let { uuid -> rows.firstOrNull { it.channel.uuid == uuid } }
+    if (row != null) return if (row.programmes.isEmpty()) Described(null, row.channel) else Described(firstHighlight(listOf(row), now, from))
+    if (channel == null && programme != null) {
+        rows.forEach { r -> r.programmes.firstOrNull { it.id == programme && it.stop > from }?.let { return Described(it) } }
+    }
+    return Described(firstHighlight(rows, now, from))
+}
+
 /** New programmes from a later window added to [events] (the same programme isn't listed twice). */
 fun mergeEvents(events: List<Programme>, more: List<Programme>): List<Programme> {
     val seen = events.mapTo(HashSet()) { it.id }

@@ -412,12 +412,12 @@ HDR video is tone-mapped to SDR and interlaced video is deinterlaced when conver
 When only the sound (or the file type) needs converting, the picture is copied as it is and just the sound is
 converted: for example a 4K MKV with Dolby Digital Plus (EAC3) sound in Firefox, which can show the picture but not
 play that sound. That costs next to nothing, where converting a 4K picture can be slower than real time. It works for
-MKV files. Sound the player can take in such a stream is copied too, so surround sound stays surround: AAC up to 5.1
-in browsers, and Dolby Digital, Dolby Digital Plus and AAC on Fire TV sticks with Vega OS, where the TV takes them.
-Other sound becomes stereo AAC. The player says which: "Original picture and sound", or "Original picture, stereo
-sound" with the reason; so do **Activity** and the log. If the copied sound doesn't play, it's converted; if the
-copied picture doesn't show, the player switches to converting it within a few seconds. Choosing a lower quality
-converts both.
+MKV files, in browsers and in the app for Vega OS. Sound the player can take in such a stream is copied too, so
+surround sound stays surround: AAC up to 5.1 in browsers, and Dolby Digital, Dolby Digital Plus and AAC on Fire TV
+sticks with Vega OS, where the TV takes them. Other sound becomes stereo AAC. The player says which: "Original picture
+and sound", or "Original picture, stereo sound" with the reason; so do **Activity** and the log. If the copied sound
+doesn't play, it's converted; if the copied picture doesn't show, the player switches to converting it within a few
+seconds. Choosing a lower quality converts both.
 
 MKV files keep their frame times to the millisecond (a 23.976 fps film's frames come 41 or 42 ms apart instead of
 41.7), which browsers would show as a slight judder; Reelhouse puts the copied frames back on their even times as it

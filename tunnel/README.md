@@ -71,11 +71,12 @@ looks the endpoint's name up before taking it. The package's own tests (`rhtunne
 a Linux machine with a C compiler (the Vega build machine: `go test .` in `tunnel/vega`, dependencies vendored).
 
 Two more parts are there because Vega's JavaScript has no sockets of its own: `discover/` (`RhDiscover(waitMs)`)
-broadcasts "reelhouse-discover v1" to UDP 8484 and answers the servers that replied, for **Sign in with your phone**;
-`handoff/` (`RhHandoffStart(name)`, `RhHandoffTake`, `RhHandoffStop`) is the TV's side of **Pair with your phone
-(away from home)**, as the Android app's `TvHandoff.kt`: it listens on the TV's home address for one `POST
-/pair-tv` sealed with AES-256-GCM under a key that only its QR code carries, for 10 minutes at most, and makes that
-QR code (the `reelhouse://pair-tv?a=…&k=…&n=…` text, as rows of modules, with `rsc.io/qr`).
+broadcasts "reelhouse-discover v1" to UDP 8484 and answers the servers that replied, for every way of signing in at
+home (with your phone, a typed pairing code, or a password); `handoff/` (`RhHandoffStart(name)`, `RhHandoffTake`,
+`RhHandoffStop`) is the TV's side of **Pair with your phone (away from home)**, as the Android app's `TvHandoff.kt`:
+it listens on the TV's home address for one `POST /pair-tv` sealed with AES-256-GCM under a key that only its QR code
+carries, for 10 minutes at most, and makes that QR code (the `reelhouse://pair-tv?a=…&k=…&n=…` text, as rows of
+modules, with `rsc.io/qr`).
 
 It's built with cgo as a C archive for each Vega architecture, with the clang and sysroots from Amazon's Vega SDK,
 on the Ubuntu machine that has the SDK. `vega/scripts/tunnel.sh` does all three (and `vega/scripts/box.sh` sends it

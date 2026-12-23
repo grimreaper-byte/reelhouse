@@ -828,15 +828,20 @@ class Player {
     if (state === 'stopped') this.stoppedReported = true;
     const t = this.currentTime();
     this.lastReport = Date.now();
+    const info = this.info;
     api.post('/api/progress', {
       itemId: this.item.id,
       position: t,
       duration: this.duration(),
       state,
-      playId: this.info.playId,
-      mode: this.info.mode,
-      quality: this.info.quality,
-    }, { keepalive }).catch(() => {});
+      playId: info.playId,
+      mode: info.mode,
+      quality: info.quality,
+    }, { keepalive }).then((r) => {
+      if (this.info !== info || !info.audioCopy || r?.audioCopy !== false) return;
+      info.audioCopy = false; // it couldn't be copied into the stream after all, so it's stereo
+      this.refreshPanel();
+    }).catch(() => {});
   }
 
   onTime() {

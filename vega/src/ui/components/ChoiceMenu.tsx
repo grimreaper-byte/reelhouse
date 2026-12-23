@@ -13,6 +13,8 @@ export interface Choice {
   label: string;
   /** Shown after the label, dimmer (a count). */
   detail?: string;
+  /** What it does, on a line of its own under the label. */
+  note?: string;
   checked?: boolean;
   /** A line above it (the sort direction after the sorts). */
   divider?: boolean;
@@ -66,11 +68,18 @@ function ChoiceRow({choice, first, onPress}: {choice: Choice; first: boolean; on
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onPress={onPress}
-        style={[styles.row, focused && styles.rowFocused]}>
-        <Text style={[styles.label, focused && styles.labelFocused]} numberOfLines={1}>
-          {choice.label}
-          {choice.detail ? <Text style={[styles.detail, focused && styles.labelFocused]}> {choice.detail}</Text> : null}
-        </Text>
+        style={[styles.row, !!choice.note && styles.rowWithNote, focused && styles.rowFocused]}>
+        <View style={styles.text}>
+          <Text style={[styles.label, focused && styles.labelFocused]} numberOfLines={1}>
+            {choice.label}
+            {choice.detail ? <Text style={[styles.detail, focused && styles.labelFocused]}> {choice.detail}</Text> : null}
+          </Text>
+          {choice.note ? (
+            <Text style={[styles.detail, focused && styles.labelFocused]} numberOfLines={1}>
+              {choice.note}
+            </Text>
+          ) : null}
+        </View>
         {choice.checked ? <Icon name="check" size={18} color={focused ? Palette.accentText : Palette.accent} /> : null}
       </Pressable>
     </>
@@ -109,7 +118,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   rowFocused: {backgroundColor: Palette.accent},
-  label: {color: Palette.text, fontSize: Type.body, flex: 1},
+  rowWithNote: {height: 56},
+  text: {flex: 1},
+  label: {color: Palette.text, fontSize: Type.body},
   labelFocused: {color: Palette.accentText},
   detail: {color: Palette.textFaint, fontSize: Type.small},
   divider: {height: 1, backgroundColor: Palette.border, marginVertical: 6, marginHorizontal: 12},

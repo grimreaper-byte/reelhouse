@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
-import { openDb, closeDb, get, run } from '../server/db.js';
+import { openDb, closeDb, get, run, tx } from '../server/db.js';
 import { loadUser } from '../server/auth.js';
 import { openEventStream } from '../server/events.js';
 import { announceAdded, identitiesOf, MOST_NOTES } from '../server/added.js';
@@ -101,6 +101,31 @@ test('many at once: a few notes, and the last counts the rest', () => {
   assert.equal(told(() => announceAdded(1, [...films.slice(0, 4), ep])).at(-1).title, '1 more film and 1 show');
 });
 
+test('an episode that came in two files at once is one episode', () => {
+  const s = show('Twice Told');
+  episode(s, 1, 1, 'A');
+  assert.equal(told(() => announceAdded(2, [episode(s, 1, 2, 'B'), episode(s, 1, 2, 'B in HD')]))[0].text, 'S1 · E2 · B');
+  const other = show('Twice New');
+  const ids = [1, 2].flatMap((n) => [episode(other, 1, n, `Part ${n}`), episode(other, 1, n, `Part ${n} in HD`)]);
+  assert.equal(told(() => announceAdded(2, ids))[0].text, '2 episodes');
+});
+
+test('thousands at once are told of without holding everything else up', () => {
+  const ids = [];
+  tx(() => {
+    for (let n = 0; n < 80; n++) {
+      const s = show(`Big ${n}`);
+      for (let e = 1; e <= 50; e++) ids.push(episode(s, 1, e, `E${e}`));
+    }
+  });
+  announceAdded(2, ids.slice(0, 10)); // its queries made ready
+  const started = performance.now();
+  const notes = told(() => announceAdded(2, ids));
+  const ms = performance.now() - started;
+  assert.equal(notes.at(-1).title, '77 more shows');
+  assert.ok(ms < 1000, `4,000 episodes took ${ms.toFixed(0)} ms`);
+});
+
 test('everyone hears only of what they may see', () => {
   const grown = add({ title: 'Grown-ups', year: 2020, content_rating: '18' });
   const family = add({ title: 'Family', year: 2020, content_rating: 'PG' });
@@ -153,9 +178,15 @@ test('scans: told once the metadata is in, not of a first scan, nor of a file th
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(tmp, name)]);
   const req = new EventEmitter();
   const heard = [];
-  openEventStream(req, { writeHead() {}, write: (s) => s.startsWith('event: added\n') && heard.push(JSON.parse(s.split('\ndata: ')[1])), end() {} }, () => loadUser(1));
+  let follow = null; // whether the scan's 'library' event says notes come after it
+  const write = (s) => {
+    if (s.startsWith('event: added\n')) heard.push(JSON.parse(s.split('\ndata: ')[1]));
+    if (s.startsWith('event: library\n')) follow ??= JSON.parse(s.split('\ndata: ')[1]).notes;
+  };
+  openEventStream(req, { writeHead() {}, write, end() {} }, () => loadUser(1));
   const scan = async () => {
     heard.length = 0;
+    follow = null;
     queueScan(9);
     for (let i = 0; i < 400; i++) {
       await new Promise((r) => setTimeout(r, 25));
@@ -173,8 +204,10 @@ test('scans: told once the metadata is in, not of a first scan, nor of a file th
     makeVideo('First (2001).mp4');
     run("INSERT INTO libraries (id, name, type, paths, created_at) VALUES (9, 'Scanned', 'movie', ?, ?)", JSON.stringify([tmp]), t);
     assert.deepEqual(await scan(), [], "a library's first scan");
+    assert.equal(follow, false, 'and pages are told that no notes come, so that they say it themselves');
     makeVideo('match (2021).mp4');
     assert.deepEqual(await scan(), [['New film', 'The Big Match', '2021']]);
+    assert.equal(follow, true);
     assert.deepEqual(await scan(), [], 'found again');
     fs.renameSync(path.join(tmp, 'First (2001).mp4'), path.join(tmp, 'First (2001) 1080p.mp4'));
     assert.deepEqual(await scan(), [], 'renamed');

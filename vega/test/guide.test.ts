@@ -9,6 +9,7 @@ import {
   dayFrom,
   dayLabel,
   dayNow,
+  described,
   episodeText,
   firstHighlight,
   followNow,
@@ -210,6 +211,31 @@ describe('the grid', () => {
     // Another day: its first programme after the start.
     expect(firstHighlight(rows, at(2026, 12, 11, 18), at(2026, 12, 11, 19, 30))?.id).toBe(1);
     expect(firstHighlight([], NOW, from)).toBeNull();
+  });
+
+  test("a channel's name is described by what's on now there, not by the programme before it", () => {
+    const events = [
+      prog({id: 1, channel: 'c1', start: at(2026, 12, 11, 20), stop: at(2026, 12, 11, 21)}),
+      prog({id: 2, channel: 'c2', start: at(2026, 12, 11, 19), stop: at(2026, 12, 11, 20)}),
+      prog({id: 3, channel: 'c2', start: at(2026, 12, 11, 20), stop: at(2026, 12, 11, 22)}),
+    ];
+    const rows = guideRows([ch('c1'), ch('c2'), ch('quiet')], events);
+    const of = (on: number | string | null, now = NOW, start = from) => {
+      const d = described(on, rows, now, start);
+      return [d.programme?.id ?? null, d.silent?.uuid ?? null];
+    };
+    expect(of(null)).toEqual([1, null]); // nothing yet: where the focus starts
+    expect(of(2)).toEqual([2, null]);
+    expect(of('c2')).toEqual([3, null]);
+    expect(of('c1')).toEqual([1, null]);
+    expect(of('quiet')).toEqual([null, 'quiet']); // no guide information
+    // It follows the time, while the name has the focus.
+    expect(of('c2', at(2026, 12, 11, 19, 50))).toEqual([2, null]);
+    // Another day: the first there.
+    expect(of('c2', at(2026, 12, 10, 12), at(2026, 12, 11))).toEqual([2, null]);
+    // Gone from the hours on screen, or from the guide: as at the start.
+    expect(of(2, NOW, at(2026, 12, 11, 20))).toEqual([1, null]);
+    expect(of('gone')).toEqual([1, null]);
   });
 
   test('later hours add only new programmes', () => {

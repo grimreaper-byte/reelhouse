@@ -106,12 +106,11 @@ time, Android asks to allow Reelhouse to install apps.
 
 **Playing:**
 - **Direct or converted:** the phone plays the file itself when its decoders can, and the server converts it when
-  they can't. The player's top line says which, and why; when only the sound had to change it says "Original picture,
-  stereo sound". XviD and DivX videos are always converted: phones' MPEG-4
-  decoders only handle the simpler Simple Profile. AVI files are always converted too: the phone's player times
-  their sound wrongly (about half a second ahead of the picture). A downloaded AVI plays converted while Reelhouse
-  can be reached; offline it plays as it is, and may be out of step. If a file plays without a picture for 3 seconds, the app
-  switches to converting it (a download played offline says so instead).
+  they can't. The player's top line says which, and why. XviD and DivX videos are always converted: phones' MPEG-4
+  decoders only handle the simpler Simple Profile. AVI files are always converted too: the phone's player times their
+  sound wrongly (about half a second ahead of the picture). A downloaded AVI plays converted while Reelhouse can be
+  reached; offline it plays as it is, and may be out of step. If a file plays without a picture for 3 seconds, the
+  app switches to converting it (a download played offline says so instead).
 - **Quality:** at home the default is the original; away, the server's remote quality. A quality picked in the
   player is remembered for home and away separately. The menu lists only the original and the qualities below
   it, and a remembered quality higher than the file plays it as the original.
@@ -185,7 +184,8 @@ generation, both on Fire OS 6). It knows it's on one by the device being a TV or
   Right or Back returns to the page. Each screen starts on its main thing (a film's Play, a guide's programme on now),
   and coming back to a screen returns to what you left.
 - **In the Live TV guide** Up and Down go straight to the next channel at the same time: from what's on now to what's
-  on now there, or at the hour you've gone on to with Right. Up from the first channel goes to the day showing.
+  on now there, or at the hour you've gone on to with Right. Up from the first channel goes to the day showing. On a
+  channel's name, the details below are of what's on there now.
 - **Text boxes** don't bring up the keyboard as you pass over them: press OK on one to type, and Back to finish. In a
   search box, Right goes to its ✕, which empties it.
 - **The player:** Left and Right skip 10 seconds and put the focus on the seek bar, so pressing on keeps winding 10

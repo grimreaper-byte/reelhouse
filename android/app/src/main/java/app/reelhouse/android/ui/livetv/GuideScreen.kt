@@ -163,7 +163,7 @@ fun GuideScreen(radio: Boolean, onPlay: (Channel) -> Unit, onBack: () -> Unit) {
     var cancelling by remember { mutableStateOf<Programme?>(null) }
     // What's highlighted in the grid, read only by what shows it: the grid isn't drawn again for each step through it.
     val highlighted = remember { mutableStateOf<Long?>(null) }
-    val silent = remember { mutableStateOf<Channel?>(null) } // a channel without guide information, on a remote
+    val onChannel = remember { mutableStateOf<String?>(null) } // on a remote: a channel's name, or its row without programmes
     val config = LocalConfiguration.current
     val wide = config.screenWidthDp >= WIDE_DP
     val statusRow = statusRowBar()
@@ -215,23 +215,24 @@ fun GuideScreen(radio: Boolean, onPlay: (Channel) -> Unit, onBack: () -> Unit) {
                     else "No channels. Tvheadend has no channels this server’s account may watch.",
                 )
                 else -> {
-                    DayChips(ui.day, ui.now, vm::pickDay)
+                    val showing = remember { FocusRequester() } // the chip of the day showing
+                    DayChips(ui.day, ui.now, showing, vm::pickDay)
                     val verb = if (radio) "Listen" else "Watch"
                     val rows = remember(ui.channels, ui.events) { guideRows(ui.channels, ui.events) }
-                    val pick: (Programme) -> Unit = { highlighted.value = it.id; open = it }
+                    val pick: (Programme) -> Unit = { highlighted.value = it.id; onChannel.value = null; open = it }
                     if (wide) {
                         val first = remember(rows, ui.now, ui.from) { firstHighlight(rows, ui.now, ui.from) }
-                        val shown = remember(ui.events, ui.from, first) {
-                            derivedStateOf { ui.events.firstOrNull { it.id == highlighted.value && it.stop > ui.from } ?: first }
+                        val shown = remember(rows, ui.now, ui.from) {
+                            derivedStateOf { described(onChannel.value, highlighted.value, rows, ui.now, ui.from) }
                         }
                         GuideGrid(
                             ui, rows, first?.id, shown, verb, timeOf, onPlay, pick,
-                            onFocused = { channel, p -> if (p != null) highlighted.value = p.id; silent.value = channel.takeIf { p == null } },
-                            onNearEnd = vm::loadMore, modifier = Modifier.weight(1f),
+                            onFocused = { channel, p -> if (p != null) highlighted.value = p.id; onChannel.value = channel.uuid.takeIf { p == null } },
+                            onNearEnd = vm::loadMore, onUp = { showing.requestFocus() }, modifier = Modifier.weight(1f),
                         )
                         if (config.screenHeightDp >= SUMMARY_DP) {
                             HorizontalDivider(color = Palette.Border)
-                            Highlighted(shown, silent, ui.channels, ui.now, verb, timeOf)
+                            Highlighted(shown, ui.channels, ui.now, verb, timeOf)
                         }
                     } else {
                         GuideList(rows, ui.now, verb, timeOf, onPlay, pick)
@@ -270,9 +271,8 @@ fun GuideScreen(radio: Boolean, onPlay: (Channel) -> Unit, onBack: () -> Unit) {
 }
 
 @Composable
-private fun DayChips(day: Int, now: Long, onPick: (Int) -> Unit) {
+private fun DayChips(day: Int, now: Long, showing: FocusRequester, onPick: (Int) -> Unit) {
     // Coming up from the grid, the focus goes to the day showing, not to whichever is above.
-    val showing = remember { FocusRequester() }
     Row(Modifier.focusRow(showing).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (i in 0 until 7) {
             FilterChip(
@@ -368,7 +368,7 @@ private fun GuideGrid(
     ui: GuideViewModel.Ui,
     rows: List<GuideRow>,
     firstId: Long?,
-    shown: State<Programme?>,
+    shown: State<Described>,
     verb: String,
     timeOf: (Long) -> String,
     onPlay: (Channel) -> Unit,
@@ -376,6 +376,8 @@ private fun GuideGrid(
     /** A programme has the focus, or the row of a channel without any. */
     onFocused: (Channel, Programme?) -> Unit,
     onNearEnd: () -> Unit,
+    /** Up from the first channel, on a remote. */
+    onUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -453,13 +455,16 @@ private fun GuideGrid(
             }
             HorizontalDivider(color = Palette.Border)
             LazyColumn(
-                Modifier.fillMaxSize().guideKeys(keys, rowPx) { shown.value?.let { Spot(it.channel, it.id) } },
+                Modifier.fillMaxSize().guideKeys(keys, rowPx, onUp) {
+                    shown.value.silent?.let { Spot(it.uuid, NO_GUIDE) } ?: shown.value.programme?.let { Spot(it.channel, it.id) }
+                },
                 state = list,
             ) {
                 items(rows, key = { it.channel.uuid }) { row ->
                     Row(Modifier.fillMaxWidth().height(RowHeight).padding(vertical = 2.dp)) {
                         val uuid = row.channel.uuid
-                        ChannelCell(row.channel, verb, Modifier.backTo("channel-$uuid", notes).spot(keys, Spot(uuid)) {}) { onPlay(row.channel) }
+                        val cell = Modifier.backTo("channel-$uuid", notes).spot(keys, Spot(uuid)) { onFocused(row.channel, null) }
+                        ChannelCell(row.channel, verb, cell) { onPlay(row.channel) }
                         if (row.programmes.isEmpty()) {
                             // On a remote the highlight passes over it like over a programme, and OK plays the channel.
                             val spot = Modifier.backTo("channel-$uuid-none", notes).spot(keys, Spot(uuid, NO_GUIDE)) { onFocused(row.channel, null) }
@@ -513,8 +518,11 @@ private object StaysPut : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
-/** Up and Down for the rows ([GuideKeys]); coming down into them, the focus goes to what's highlighted ([current]). */
-private fun Modifier.guideKeys(keys: GuideKeys, rowPx: Int, current: () -> Spot?): Modifier =
+/**
+ * Up and Down for the rows ([GuideKeys]). Coming down into them, the focus goes to what's highlighted ([current]); going
+ * up out of them, from a programme or a channel's name, to the days ([onUp]): what's nearest to a name is the page's Back.
+ */
+private fun Modifier.guideKeys(keys: GuideKeys, rowPx: Int, onUp: () -> Unit, current: () -> Spot?): Modifier =
     onPreviewKeyEvent { event ->
         val step = when (event.key) {
             Key.DirectionDown -> 1
@@ -526,7 +534,10 @@ private fun Modifier.guideKeys(keys: GuideKeys, rowPx: Int, current: () -> Spot?
         }
         event.type == KeyEventType.KeyDown && keys.move(step, rowPx)
     }
-        .focusProperties { onEnter = { if (requestedFocusDirection == FocusDirection.Down) current()?.let(keys::enter) } }
+        .focusProperties {
+            onEnter = { if (requestedFocusDirection == FocusDirection.Down) current()?.let(keys::enter) }
+            onExit = { if (requestedFocusDirection == FocusDirection.Up) runCatching { onUp() } }
+        }
         .focusGroup()
 
 /** Something in the grid a remote can be on; [onFocus] hears whether Up or Down brought it here. */
@@ -586,8 +597,8 @@ private class BlockWords(val measurer: TextMeasurer, val title: TextStyle, val t
 
 /** A programme in the grid: drawn in one go, as there are dozens on screen and each row scrolled to makes more of them. */
 @Composable
-private fun ProgrammeBlock(p: Programme, now: Long, shown: State<Programme?>, words: BlockWords, focus: Modifier, shift: () -> Int, onClick: () -> Unit) {
-    val selected by remember(shown, p.id) { derivedStateOf { shown.value?.id == p.id } }
+private fun ProgrammeBlock(p: Programme, now: Long, shown: State<Described>, words: BlockWords, focus: Modifier, shift: () -> Int, onClick: () -> Unit) {
+    val selected by remember(shown, p.id) { derivedStateOf { shown.value.programme?.id == p.id } }
     val base = if (p.airing(now)) Palette.Elevated3 else Palette.Elevated2
     val fill = genreColour(p.genreGroup())?.let { lerp(base, it, 0.3f) } ?: base
     val marked = p.markedRecording()
@@ -616,11 +627,10 @@ private fun ProgrammeBlock(p: Programme, now: Long, shown: State<Programme?>, wo
     )
 }
 
-/** What's highlighted, under the grid: a programme ([shown]), or a channel without guide information ([silent]). */
+/** What's highlighted, under the grid ([described]). */
 @Composable
-private fun Highlighted(shown: State<Programme?>, silent: State<Channel?>, channels: List<Channel>, now: Long, verb: String, timeOf: (Long) -> String) {
-    val channel = silent.value
-    val p = shown.value
+private fun Highlighted(shown: State<Described>, channels: List<Channel>, now: Long, verb: String, timeOf: (Long) -> String) {
+    val (p, channel) = shown.value
     if (channel != null) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(channel.title(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

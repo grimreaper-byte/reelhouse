@@ -129,6 +129,7 @@ export function volumeChoices(volume: VolumeSettings, onChange: (v: VolumeSettin
     {
       key: 'normalise',
       label: 'Volume normalisation',
+      note: 'Quiet speech louder, loud scenes quieter',
       checked: volume.normalise,
       pick: () => onChange({...volume, normalise: !volume.normalise}),
     },

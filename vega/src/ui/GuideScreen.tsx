@@ -1,9 +1,9 @@
 // Live TV's guide (Tvheadend's EPG), as the Android TV app's (ui/livetv/GuideScreen.kt on a wide screen): the days
 // along the top, then a grid of channels against time with a line at "now", loading more hours as it's scrolled on,
-// and what the programme with the focus is underneath. Up and Down keep to one time (what's on now, or one further on),
-// so the highlight goes straight down the channels. OK on a programme opens its details, with Watch and, for accounts
-// allowed to, Record / Cancel recording / Stop recording and the series recording; OK on a channel plays it. Radio is
-// the same guide with its stations, and Listen instead of Watch.
+// and what the programme with the focus is underneath (on a channel's name: what's on there now). Up and Down keep to
+// one time (what's on now, or one further on), so the highlight goes straight down the channels. OK on a programme
+// opens its details, with Watch and, for accounts allowed to, Record / Cancel recording / Stop recording and the series
+// recording; OK on a channel plays it. Radio is the same guide with its stations, and Listen instead of Watch.
 
 import React, {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {FlatList, LayoutChangeEvent, Pressable, StyleSheet, Text, View} from 'react-native';
@@ -19,6 +19,7 @@ import {
   dayChip,
   dayLabel,
   DAYS,
+  described,
   episodeText,
   firstHighlight,
   genreColour,
@@ -26,6 +27,7 @@ import {
   GuideRow,
   guideRows,
   halfHours,
+  Highlight,
   KeptTime,
   keptTime,
   lengthText,
@@ -70,9 +72,6 @@ const TITLE_ROOM = 56;
 const HOUR_PX = 60 * PX_PER_MIN;
 
 type Node = React.ElementRef<typeof Pressable> | null;
-
-/** What has the focus in the grid: a programme, or a channel without guide information (by its uuid). */
-type Highlight = number | string | null;
 
 export function GuideScreen({radio}: {radio: boolean}) {
   const {api} = useServices();
@@ -152,7 +151,7 @@ export function GuideScreen({radio}: {radio: boolean}) {
           highlight={highlight}
         />
         <View style={styles.divider} />
-        <Highlighted highlight={highlight} channels={s.channels} events={s.events} first={first} from={s.from} now={s.now} verb={verb} />
+        <Highlighted highlight={highlight} rows={rows} from={s.from} now={s.now} verb={verb} />
       </>
     );
   }
@@ -313,7 +312,7 @@ function Grid({model, rows, from, to, now, generation, firstId, verb, onPlay, on
   );
   // Down from the days goes to the first channel's programme at that time, not to the channel's name.
   const [top, setTop] = useState<Node>(null);
-  const showSilent = useCallback((c: Channel) => highlight.set(c.uuid), [highlight]);
+  const showChannel = useCallback((c: Channel) => highlight.set(c.uuid), [highlight]);
   // Only the hours near those on screen are drawn, an hour at a time: each row that comes into sight is quicker to make.
   const firstHour = Math.floor(scroll / HOUR_PX);
   const a = from + (firstHour - 1) * 3600;
@@ -367,7 +366,7 @@ function Grid({model, rows, from, to, now, generation, firstId, verb, onPlay, on
                 onPlay={onPlay}
                 onOpen={onOpen}
                 onFocus={show}
-                onFocusSilent={showSilent}
+                onFocusChannel={showChannel}
               />
             )}
           />
@@ -396,13 +395,14 @@ interface RowProps {
   onOpen: (p: Programme) => void;
   /** A programme has the focus; whether it's where Up and Down lead to on this channel. */
   onFocus: (p: Programme, upDown: boolean) => void;
-  onFocusSilent: (c: Channel) => void;
+  /** The channel's name, or its row when it has no guide information. */
+  onFocusChannel: (c: Channel) => void;
   /** Hears which view the focus goes to on this channel. */
   onEntry?: (node: Node) => void;
 }
 
 const Row = React.memo(function Row(props: RowProps) {
-  const {row, from, to, now, scroll, a, b, kept, firstId, verb, onPlay, onOpen, onFocus, onFocusSilent, onEntry} = props;
+  const {row, from, to, now, scroll, a, b, kept, firstId, verb, onPlay, onOpen, onFocus, onFocusChannel, onEntry} = props;
   const programmes = useMemo(() => near(row.programmes, a, b), [row, a, b]);
   // Where the focus goes when it comes to this channel from the one above or below (or from the channel's name): the
   // programme at the time kept to. Vega's own choice, whatever is nearest, drifted along the hours.
@@ -417,9 +417,9 @@ const Row = React.memo(function Row(props: RowProps) {
   const focused = useCallback((p: Programme) => onFocus(p, p.id === entryRef.current), [onFocus]);
   return (
     <View style={styles.row}>
-      <ChannelCell channel={row.channel} verb={verb} onPress={() => onPlay(row.channel)} />
+      <ChannelCell channel={row.channel} verb={verb} onPress={onPlay} onFocus={onFocusChannel} />
       {row.programmes.length === 0 ? (
-        <Silent channel={row.channel} verb={verb} onPress={onPlay} onFocus={onFocusSilent} />
+        <Silent channel={row.channel} verb={verb} onPress={onPlay} onFocus={onFocusChannel} />
       ) : (
         <FocusGroup style={styles.timeline} entry={entry} remember={false}>
           <View style={[styles.hours, {left: -scroll, width: ((to - from) / 60) * PX_PER_MIN}]}>
@@ -473,7 +473,7 @@ function Silent({channel, verb, onPress, onFocus}: {channel: Channel; verb: stri
   );
 }
 
-function ChannelCell({channel, verb, onPress}: {channel: Channel; verb: string; onPress: () => void}) {
+function ChannelCell({channel, verb, onPress, onFocus}: {channel: Channel; verb: string; onPress: (c: Channel) => void; onFocus: (c: Channel) => void}) {
   const [focused, setFocused] = useState(false);
   const key = useFocusKey(`ch-${channel.uuid}`);
   return (
@@ -484,9 +484,10 @@ function ChannelCell({channel, verb, onPress}: {channel: Channel; verb: string; 
       onFocus={() => {
         setFocused(true);
         key.onFocus();
+        onFocus(channel);
       }}
       onBlur={() => setFocused(false)}
-      onPress={onPress}
+      onPress={() => onPress(channel)}
       style={[styles.channel, focused && styles.focused]}>
       <ChannelLogo channel={channel} size={36} />
       <View style={styles.channelText}>
@@ -585,26 +586,22 @@ const Block = React.memo(function Block({p, left, width, shift, now, first, node
   );
 });
 
-/** What has the focus, under the grid: a programme, or a channel without guide information. */
+/** What has the focus, under the grid (described). */
 function Highlighted({
   highlight,
-  channels,
-  events,
-  first,
+  rows,
   from,
   now,
   verb,
 }: {
   highlight: Value<Highlight>;
-  channels: Channel[];
-  events: Programme[];
-  first: Programme | null;
+  rows: GuideRow[];
   from: number;
   now: number;
   verb: string;
 }) {
   const on = useSyncExternalStore(highlight.subscribe, highlight.get);
-  const silent = typeof on === 'string' ? channels.find(c => c.uuid === on) : undefined;
+  const {programme: p, silent} = described(on, rows, now, from);
   if (silent) {
     return (
       <View style={styles.summary}>
@@ -613,8 +610,7 @@ function Highlighted({
       </View>
     );
   }
-  const p = events.find(e => e.id === on && e.stop > from) ?? first;
-  return p ? <Summary p={p} channel={channels.find(c => c.uuid === p.channel) ?? null} now={now} /> : null;
+  return p ? <Summary p={p} channel={rows.find(r => r.channel.uuid === p.channel)?.channel ?? null} now={now} /> : null;
 }
 
 /** The programme with the focus, under the grid: when, what, and its description. */

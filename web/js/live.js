@@ -55,11 +55,16 @@ function scheduleRefresh() {
   }, SETTLE_MS);
 }
 
-function announce(data) {
-  // With the notes about new titles on (new-titles.js), those say it, once the posters are there.
-  if (!(data.added > 0) || newTitlesOn() || location.pathname.startsWith('/play/')) return;
+function announce(data, again = true) {
+  // With the notes about new titles on (new-titles.js), those say it, once the posters are there. None come about a
+  // library's first scan, or a folder just added to it.
+  if (!(data.added > 0) || (newTitlesOn() && data.notes) || location.pathname.startsWith('/play/')) return;
   const lib = state.libraries.find((l) => l.id === data.libraryId);
-  if (!lib) return;
+  if (!lib) {
+    // A library just made, read before this page had it in its list (onLibraries is asking for that now).
+    if (again) setTimeout(() => announce(data, false), 2000);
+    return;
+  }
   const noun = lib.type === 'movie' ? 'movie' : 'episode';
   toast(`${data.added} new ${noun}${data.added === 1 ? '' : 's'} in ${lib.name}`);
 }

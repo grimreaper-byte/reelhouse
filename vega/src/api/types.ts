@@ -595,5 +595,11 @@ export interface Quality {
   bitrate?: number | null;
 }
 
+/** What POST /api/progress answers, as far as the player needs it. */
+export interface ProgressAnswer {
+  /** Whether the stream's sound is the file's own: false when it was to be copied and couldn't be after all. */
+  audioCopy?: boolean;
+}
+
 /** POST /api/progress states. */
 export type PlayState = 'playing' | 'paused' | 'stopped' | 'ended';

@@ -157,4 +157,7 @@ test('copying the picture is logged, and the sound with it, and so is falling ba
   // The browser couldn't show the copied picture: the player asks again, converting it.
   startStream('c2', film({ title: 'Thor', mode: 'hls', reasons: ['eac3 audio', 'transcode requested'], videoCopy: false }));
   assert.match(lastLog(), /^User "admin" switched "Thor" on Pixel 8 .* to converting: eac3 audio, transcode requested; Original$/);
+  // A film without sound (audioIndex null) has none to be stereo.
+  startStream('c3', film({ itemId: 9, title: 'Silent', mode: 'hls', reasons: ['mkv container'], videoCopy: true, audioCopy: false, audioIndex: null }));
+  assert.match(lastLog(), /^User "admin" started "Silent" on Pixel 8 .* \(original picture: mkv container; Original\)$/);
 });

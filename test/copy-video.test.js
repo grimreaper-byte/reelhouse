@@ -15,7 +15,8 @@ const { createApp } = await import('../server/app.js');
 const { probe } = await import('../server/media/ffmpeg.js');
 const { matroskaKeyframes } = await import('../server/media/matroska.js');
 const { decide } = await import('../server/transcode/profile.js');
-const { copyFailedFor, copyLimits, copySegmentStarts, createSession, soundCopyFailedFor } = await import('../server/transcode/hls.js');
+const { copyFailedFor, copyLimits, copySegmentStarts, createSession, getSession, soundCopyFailedFor } = await import('../server/transcode/hls.js');
+const { clearStreams } = await import('../server/activity.js');
 
 // Keyframes at uneven times, as films have them; B-frames, like most films. (Some ffmpeg versions' encoders delay the
 // whole film by a few ms, so the times are checked from its first keyframe.)
@@ -265,6 +266,59 @@ test('sound that can\'t be copied after all is converted, the picture still copi
   }
 });
 
+test('sound that stops copying part-way ends the stream, without trying again for every request', async () => {
+  const media = await probe(film);
+  const decision = { ...decide(media, { ...firefox, audio: ['ac3'], copyAudio: ['ac3'], containers: ['mp4'] }), segmentStarts: copySegmentStarts(await matroskaKeyframes(film), media.duration) };
+  const item = { id: 'odd-later', title: 'Odd later', file_path: film, duration: media.duration };
+  const perRun = copyLimits.segmentsPerRun;
+  copyLimits.segmentsPerRun = 2;
+  const session = createSession({ item, media, decision, userId: 1 });
+  const real = decision.audio;
+  let odd = false;
+  decision.audio = { ...real, get index() { return odd ? 9 : real.index; } };
+  try {
+    await session.getSegment(0);
+    odd = true;
+    await assert.rejects(session.getSegment(4), /Couldn't copy the sound/);
+    assert.deepEqual([copyFailedFor(item.id), soundCopyFailedFor(item.id)], [false, true]);
+    // A player asks a few times over before it starts again: ffmpeg isn't run for each.
+    const runs = session.run;
+    for (let i = 0; i < 3; i++) await assert.rejects(session.getSegment(4), /Couldn't copy the sound/);
+    assert.equal(session.run, runs);
+    // What was made already is still handed out.
+    await session.getSegment(0);
+  } finally {
+    copyLimits.segmentsPerRun = perRun;
+    session.destroy();
+  }
+});
+
+test("a film whose drive goes away part-way isn't one that can't be copied", async () => {
+  const away = path.join(dataDir, 'away.mkv');
+  fs.copyFileSync(film, away);
+  const media = await probe(away);
+  const decision = { ...decide(media, { ...firefox, audio: ['ac3'], copyAudio: ['ac3'], containers: ['mp4'] }), segmentStarts: copySegmentStarts(await matroskaKeyframes(away), media.duration) };
+  assert.equal(decision.audioCopy, true);
+  const item = { id: 'away', title: 'Away', file_path: away, duration: media.duration };
+  const perRun = copyLimits.segmentsPerRun;
+  copyLimits.segmentsPerRun = 2;
+  const session = createSession({ item, media, decision, userId: 1 });
+  try {
+    await session.getSegment(0);
+    session.stopProc();
+    session.item = { ...item, file_path: path.join(dataDir, 'unplugged', 'away.mkv') };
+    await assert.rejects(session.getSegment(4));
+    assert.deepEqual([copyFailedFor(item.id), soundCopyFailedFor(item.id)], [false, false]);
+    // Plugged in again: the same stream carries on, its sound still copied.
+    session.item = item;
+    await session.getSegment(4);
+    assert.equal(session.info().audioCopy, true);
+  } finally {
+    copyLimits.segmentsPerRun = perRun;
+    session.destroy();
+  }
+});
+
 test('sound that starts a little before 0 (AAC as ffmpeg writes it) doesn\'t move the picture a keyframe back', async (t) => {
   // The encoder's start-up puts the first sound at -21 ms, and ffmpeg counts -ss from a file's first time: runs that
   // started mid-film landed on the keyframe before, so the picture, 10 s behind in many films, didn't match its time.
@@ -400,7 +454,10 @@ test('Firefox gets an MKV it could play itself copied for even frame times, or a
   const t = Date.now();
   run("INSERT INTO libraries (id, name, type, paths, created_at) VALUES (1, 'Movies', 'movie', '[]', ?)", t);
   made['late-start'] = path.join(dataDir, 'late-start.mkv'); // from the test above
-  for (const [id, name] of [[1, 'indexed'], [2, 'no-index'], [3, 'late-start']]) {
+  made.silent = path.join(dataDir, 'silent.mkv');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', made.indexed, '-an', '-c', 'copy', made.silent]);
+  made.surround = film; // AC3
+  for (const [id, name] of [[1, 'indexed'], [2, 'no-index'], [3, 'late-start'], [4, 'silent'], [5, 'surround']]) {
     const media = await probe(made[name]);
     run("INSERT INTO items (id, library_id, type, title, sort_title, year, file_path, media_json, duration, added_at, updated_at) VALUES (?, 1, 'movie', ?, ?, 2026, ?, ?, 8, ?, ?)",
       id, name, name, made[name], JSON.stringify(media), t, t);
@@ -428,6 +485,29 @@ test('Firefox gets an MKV it could play itself copied for even frame times, or a
     const noIndex = await play(2, stampedFirefox);
     assert.deepEqual([noIndex.mode, noIndex.reasons], ['direct', []], 'nothing to cut by: played as it is, not converted');
     assert.equal((await play(1, firefox)).mode, 'direct', 'a player that doesn’t show frames at their stamped times plays it as it is');
+    // A film without sound: Activity knows there's none to have become stereo.
+    const silent = await play(4, stampedFirefox);
+    assert.deepEqual([silent.videoCopy, silent.audioCopy, silent.audioIndex], [true, false, null]);
+    const { sessions } = await (await fetch(`${base}/api/activity`, { headers: auth })).json();
+    assert.deepEqual(sessions.filter((s) => s.playId === silent.playId).map((s) => [s.videoCopy, s.audioIndex]), [[true, null]]);
+    const report = async (info) => (await fetch(`${base}/api/progress`, { method: 'POST', headers: auth, body: JSON.stringify({ itemId: 4, position: 1, duration: 8, state: 'playing', playId: info.playId, mode: info.mode }) })).json();
+    const listed = async (info) => (await (await fetch(`${base}/api/activity`, { headers: auth })).json()).sessions.find((s) => s.playId === info.playId);
+    clearStreams(); // paused for so long that it wasn't listed any more: it carries on
+    await report(silent);
+    assert.equal((await listed(silent)).audioIndex, null);
+    await fetch(`${base}/api/hls/${silent.sessionId}`, { method: 'DELETE', headers: auth });
+    // Sound that was to be copied, but can't be after all: the player hears of it with its next report, for what it says.
+    const surround = await play(5, { ...firefox, audio: ['ac3'], copyAudio: ['ac3'], containers: ['mp4'] });
+    assert.deepEqual([surround.videoCopy, surround.audioCopy], [true, true]);
+    assert.equal((await report(surround)).audioCopy, true);
+    const session = getSession(surround.sessionId);
+    const real = session.decision.audio;
+    session.decision.audio = { ...real, get index() { return session.copySound ? 9 : real.index; } };
+    assert.equal((await fetch(`${base}/api/hls/${surround.sessionId}/0.ts`, { headers: auth })).status, 200);
+    assert.equal((await report(surround)).audioCopy, false);
+    assert.equal((await listed(surround)).audioCopy, false);
+    await fetch(`${base}/api/hls/${surround.sessionId}`, { method: 'DELETE', headers: auth });
+    assert.ok(!('audioCopy' in await report({ playId: 'direct', mode: 'direct' })), 'nothing about it for anything else');
   } finally {
     server.close();
   }
@@ -436,7 +516,9 @@ test('Firefox gets an MKV it could play itself copied for even frame times, or a
 test('a file copying fails for is converted in full from then on', async () => {
   const media = await probe(film);
   const decision = { ...decide(media, firefox), segmentStarts: STARTS };
-  const item = { id: 'copy-missing', title: 'Missing film', file_path: path.join(dataDir, 'gone.mkv'), duration: media.duration };
+  const broken = path.join(dataDir, 'broken.mkv');
+  fs.writeFileSync(broken, 'not a film');
+  const item = { id: 'copy-broken', title: 'Broken film', file_path: broken, duration: media.duration };
   const session = createSession({ item, media, decision, userId: 1 });
   try {
     await assert.rejects(session.getSegment(0), /Couldn't copy the picture/);

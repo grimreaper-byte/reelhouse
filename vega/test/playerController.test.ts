@@ -1,5 +1,5 @@
 import {ApiError} from '../src/api/http';
-import {Item, ItemDetails, MeResponse, PlaybackInfo, PlaybackRequest, SubtitleTrack} from '../src/api/types';
+import {Item, ItemDetails, MeResponse, PlaybackInfo, PlaybackRequest, ProgressAnswer, SubtitleTrack} from '../src/api/types';
 import {DEFAULT_QUALITIES} from '../src/player/logic';
 import {ItemChoices} from '../src/store/playerPrefs';
 import {
@@ -157,7 +157,7 @@ function setup(o: Setup = {}) {
       }),
     ),
     playback: jest.fn(async (id: number, req: PlaybackRequest) => (o.answer ?? answer)(id, req)),
-    progress: jest.fn(async () => {}),
+    progress: jest.fn(async (): Promise<ProgressAnswer | void> => {}),
     endSession: jest.fn(async () => {}),
     qualities: jest.fn(async () => DEFAULT_QUALITIES),
     text: jest.fn(async () => VTT),
@@ -671,6 +671,24 @@ describe('MKVs: as they are from the beginning, a stream from anywhere else', ()
     await t.c.playNext();
     await flush();
     expect(t.lastRequest().caps.copyAudio).toEqual(['aac', 'ac3']);
+  });
+
+  test('sound the server could not copy after all: said as soon as it tells, without starting again', async () => {
+    const t = mkv({
+      startAt: 600,
+      answer: (id, req) => ({...server(id, req), audioCopy: true}),
+      caps: {copyAudio: ['ac3']},
+    });
+    t.api.progress.mockImplementation(async () => ({audioCopy: false}));
+    await t.c.start();
+    await flush();
+    expect(t.c.getState().info?.audioCopy).toBe(true);
+    t.media().started();
+    await playTo(t.media(), 612);
+    t.c.togglePlay(); // paused: reported at once
+    await flush();
+    expect(t.c.getState().info?.audioCopy).toBe(false);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
   });
 
   test('copied sound that holds the player up for good, without a word: converted too', async () => {

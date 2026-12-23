@@ -80,7 +80,7 @@ const title = (s) => (s.grandparentTitle
 const how = (s) => (s.mode === 'direct' ? 'direct play'
   : s.mode === 'download' ? 'from a download'
     : s.mode === 'live' ? (s.radio ? 'live radio' : `live TV${s.qualityLabel ? `; ${s.qualityLabel}` : ''}`)
-    : `${s.videoCopy ? `original picture ${s.audioCopy ? 'and sound' : 'with stereo sound'}` : 'converting'}${s.reasons?.length ? `: ${s.reasons.join(', ')}` : ''}`
+    : `${s.videoCopy ? `original picture${s.audioCopy ? ' and sound' : s.audioIndex === null ? '' : ' with stereo sound'}` : 'converting'}${s.reasons?.length ? `: ${s.reasons.join(', ')}` : ''}`
       + `${s.qualityLabel ? `; ${s.qualityLabel}` : ''}`);
 
 /** Who, unmistakably a user name in the log: User "admin". */
