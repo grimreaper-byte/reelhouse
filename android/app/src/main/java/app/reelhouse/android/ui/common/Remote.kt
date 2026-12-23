@@ -120,8 +120,39 @@ internal object RemoteScroll : BringIntoViewSpec {
     }
 }
 
-private class FocusMemory(val key: () -> String?, val remember: (String) -> Unit) {
+/**
+ * What has the focus on a [RemoteScreen], and what gets it. As a page opens, Android and the screen give it to the first
+ * thing there is, often a button of the top bar while the rest still loads. Nobody chose that, so until a key of the
+ * remote moves it, what it's meant for still gets it: what last had it here, or the page's first.
+ */
+internal class FocusMemory(val key: () -> String?, private val remember: (String) -> Unit) {
     var hadFocus = false
+
+    /** Whether a key of the remote has been pressed on the screen. */
+    var keyed = false
+
+    private val meant = key()
+    private var settled = false
+    private var has: String? = null
+
+    fun wants(name: String, first: Boolean): Boolean {
+        val chosen = if (settled) key() else meant
+        return chosen == name || (first && chosen == null)
+    }
+
+    fun focused(name: String, first: Boolean = false) {
+        if (keyed || first || name == meant) settled = true
+        hadFocus = true
+        has = name
+        remember(name)
+    }
+
+    /** [name] hasn't the focus (any more). Taken away with a key, it went where that was sent: to the sidebar, say. */
+    fun left(name: String) {
+        if (has != name) return
+        has = null
+        if (keyed) settled = true
+    }
 }
 
 private val LocalFocusMemory = compositionLocalOf<FocusMemory?> { null }
@@ -139,7 +170,11 @@ fun RemoteScreen(content: @Composable () -> Unit) {
     var remembered by rememberSaveable { mutableStateOf<String?>(null) }
     val memory = remember { FocusMemory({ remembered }, { remembered = it }) }
     val screen = remember { FocusRequester() }
-    Box(Modifier.fillMaxSize().focusRequester(screen).focusGroup()) {
+    val keys = Modifier.onPreviewKeyEvent {
+        if (it.type == KeyEventType.KeyDown) memory.keyed = true
+        false
+    }
+    Box(Modifier.fillMaxSize().then(keys).focusRequester(screen).focusGroup()) {
         CompositionLocalProvider(LocalFocusMemory provides memory, content)
     }
     LaunchedEffect(Unit) {
@@ -158,18 +193,14 @@ fun Modifier.remoteFocus(key: Any, first: Boolean = false): Modifier {
     val name = key.toString()
     val requester = remember { FocusRequester() }
     LaunchedEffect(name, first) {
-        val wanted = { memory.key() == name || (first && memory.key() == null) }
-        if (wanted()) {
+        if (memory.wants(name, first)) {
             withFrameNanos { }
             // Not if the remote has gone on to something else meanwhile.
-            if (wanted() && runCatching { requester.requestFocus() }.isSuccess) memory.hadFocus = true
+            if (memory.wants(name, first) && runCatching { requester.requestFocus() }.isSuccess) memory.hadFocus = true
         }
     }
     return focusRequester(requester).onFocusChanged {
-        if (it.isFocused) {
-            memory.hadFocus = true
-            memory.remember(name)
-        }
+        if (it.isFocused) memory.focused(name, first) else memory.left(name)
     }
 }
 
@@ -186,10 +217,7 @@ class FocusNotes internal constructor(val last: String?, private val tell: (Stri
 fun focusNotes(): FocusNotes? {
     val memory = LocalFocusMemory.current ?: return null
     return remember(memory) {
-        FocusNotes(memory.key()) {
-            memory.hadFocus = true
-            memory.remember(it)
-        }
+        FocusNotes(memory.key()) { memory.focused(it) }
     }
 }
 
