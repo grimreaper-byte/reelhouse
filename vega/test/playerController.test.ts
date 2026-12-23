@@ -11,6 +11,7 @@ import {
   REPORT_EVERY_MS,
   REST_AFTER_MS,
   STALL_MS,
+  DIRECT_START_MS,
   STREAM_LEAD_S,
 } from '../src/player/PlayerController';
 
@@ -135,6 +136,8 @@ interface Setup {
   answer?: (id: number, req: PlaybackRequest) => PlaybackInfo;
   canDecodePicture?: (codec: string | null | undefined, w: number | null | undefined) => boolean;
   startAt?: number;
+  /** Capabilities beside (or instead of) the usual ones. */
+  caps?: Partial<PlaybackRequest['caps']>;
   /** What was chosen for a film before, by its id. */
   choices?: Record<number, ItemChoices>;
 }
@@ -169,6 +172,7 @@ function setup(o: Setup = {}) {
       audioTracks: false,
       mse: false,
       nativeHls: true,
+      ...o.caps,
     }),
     canDecodePicture: async (codec, w) => (o.canDecodePicture ? o.canDecodePicture(codec, w) : true),
     prefs: {
@@ -644,6 +648,47 @@ describe('MKVs: as they are from the beginning, a stream from anywhere else', ()
     t.c.seekBy(30);
     expect(t.media().currentTime).toBe(632);
     expect(t.api.playback).toHaveBeenCalledTimes(1);
+  });
+
+  test("copied sound that doesn't play: only the sound is converted, and for this film alone", async () => {
+    const t = mkv({
+      startAt: 600,
+      answer: (id, req) => ({...server(id, req), audioCopy: (req.caps.copyAudio ?? []).includes('ac3')}),
+      caps: {copyAudio: ['aac', 'ac3']},
+    });
+    await t.c.start();
+    await flush();
+    expect(t.lastRequest().caps.copyAudio).toEqual(['aac', 'ac3']);
+    t.media().started();
+    t.media().error = {code: 3};
+    t.media().emit('error');
+    await flush();
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().caps.copyAudio).toEqual([]);
+    expect(t.lastRequest().forceTranscode).toBe(false); // the picture is still copied
+    expect(t.c.getState().error).toBeNull();
+    // The next episode is asked for with its sound copied again.
+    await t.c.playNext();
+    await flush();
+    expect(t.lastRequest().caps.copyAudio).toEqual(['aac', 'ac3']);
+  });
+
+  test('copied sound that holds the player up for good, without a word: converted too', async () => {
+    const t = mkv({
+      startAt: 600,
+      answer: (id, req) => ({...server(id, req), audioCopy: (req.caps.copyAudio ?? []).includes('ac3')}),
+      caps: {copyAudio: ['ac3']},
+    });
+    await t.c.start();
+    await flush();
+    await advance(DIRECT_START_MS - 1000);
+    expect(t.api.playback).toHaveBeenCalledTimes(1);
+    await advance(2000);
+    expect(t.api.playback).toHaveBeenCalledTimes(2);
+    expect(t.lastRequest().caps.copyAudio).toEqual([]);
+    expect(t.lastRequest().forceTranscode).toBe(false);
+    t.media().started();
+    expect(t.media().currentTime).toBeCloseTo(600 + STREAM_LEAD_S);
   });
 
   test('a copied picture that never shows, or is too big for this TV: converted', async () => {

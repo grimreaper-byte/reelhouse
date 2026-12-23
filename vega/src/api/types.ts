@@ -492,6 +492,8 @@ export interface Caps {
   audioTracks: boolean;
   /** Pictures the player can take copied into the server's HLS segments (the sound or file converted around them). */
   copyVideo?: string[];
+  /** Sound the player can take copied into them with the picture (else it's converted to stereo). */
+  copyAudio?: string[];
   mse: boolean;
   nativeHls: boolean;
 }
@@ -561,6 +563,8 @@ export interface PlaybackInfo {
   reasons?: string[];
   /** A stream whose picture is the file's own, copied (only the sound or the file around it is converted). */
   videoCopy?: boolean;
+  /** Its sound is the file's own too (else, and from older servers, it's converted to stereo). */
+  audioCopy?: boolean;
   quality?: string;
   /** The qualities worth offering for this file (empty from older servers). */
   qualities?: string[];

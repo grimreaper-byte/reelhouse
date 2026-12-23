@@ -15,7 +15,7 @@ const { createApp } = await import('../server/app.js');
 const { probe } = await import('../server/media/ffmpeg.js');
 const { matroskaKeyframes } = await import('../server/media/matroska.js');
 const { decide } = await import('../server/transcode/profile.js');
-const { copyFailedFor, copyLimits, copySegmentStarts, createSession } = await import('../server/transcode/hls.js');
+const { copyFailedFor, copyLimits, copySegmentStarts, createSession, soundCopyFailedFor } = await import('../server/transcode/hls.js');
 
 // Keyframes at uneven times, as films have them; B-frames, like most films. (Some ffmpeg versions' encoders delay the
 // whole film by a few ms, so the times are checked from its first keyframe.)
@@ -91,6 +91,26 @@ test('anything that changes the picture converts it', () => {
   assert.equal(decide(media4k({ container: 'mp4' }), { ...firefox, audio: [] }).videoCopy, false);
   // Nothing to convert at all: played directly.
   assert.equal(decide(media4k({ audio: [{ index: 1, codec: 'aac', isDefault: true }] }), firefox).mode, 'direct');
+});
+
+test('the sound is copied with the picture when the player takes it in a stream', () => {
+  const tv = { ...firefox, containers: ['mp4'], audio: ['aac', 'mp3', 'eac3'], copyAudio: ['aac', 'eac3'] };
+  const how = (caps, opts, over) => { const d = decide(media4k(over), caps, opts); return [d.videoCopy, d.audioCopy]; };
+  assert.deepEqual(how(tv), [true, true]);
+  assert.deepEqual(how(tv, { audioIndex: 2 }), [true, true], 'another track');
+  // Older players don't say so; a TV that can't play the sound; sound that MPEG-TS doesn't carry; changed volume.
+  assert.deepEqual(how({ ...tv, copyAudio: undefined }), [true, false]);
+  assert.deepEqual(how({ ...tv, audio: ['aac'] }), [true, false]);
+  assert.deepEqual(how({ ...tv, audio: ['flac'], copyAudio: ['flac'] }, {}, { audio: [{ index: 1, codec: 'flac', isDefault: true }] }), [true, false]);
+  assert.deepEqual(how(tv, { volume: { boostDb: 6 } }), [true, false]);
+  // AAC beyond 5.1 only where the player says so: browsers can't take it out of a stream.
+  const wide = { audio: [{ index: 1, codec: 'aac', channels: 8, isDefault: true }] };
+  assert.deepEqual(how(tv, {}, wide), [true, false]);
+  assert.deepEqual(how({ ...tv, copyAudio: ['aac', 'aac-7.1'] }, {}, wide), [true, true]);
+  // Never without the picture, or when the file is played as it is.
+  assert.deepEqual(how(tv, { quality: '8m-1080' }), [false, false]);
+  assert.deepEqual(how({ ...tv, containers: ['mkv'] }), [false, false]);
+  assert.deepEqual(how(tv, {}, { audio: [] }), [true, false]);
 });
 
 test('segments come as close to 6 s as the keyframes allow, with no sliver at the end', () => {
@@ -174,6 +194,73 @@ test('copied segments start on their keyframes and line up across runs, seeks in
     assert.equal(copyFailedFor(item.id), false);
   } finally {
     copyLimits.segmentsPerRun = perRun;
+    session.destroy();
+  }
+});
+
+// [late]: the picture starts 0.4 s after the sound, and the sound is stored 0.4 s ahead of the picture in the file.
+for (const [codec, frames, bf, late] of [['aac', 1024, 2], ['aac', 1024, 0], ['ac3', 1536, 2], ['eac3', 1536, 0], ['eac3', 1536, 2, true], ['aac', 1024, 2, true]]) {
+  test(`copied ${codec} surround sound carries on exactly from one run to the next (${bf} B-frames${late ? ', a late picture' : ''})`, async () => {
+    const made = path.join(dataDir, `surround-${codec}-${bf}-${!!late}.mkv`);
+    execFileSync('ffmpeg', ['-v', 'error', '-y',
+      ...(late ? ['-itsoffset', '0.4'] : []), '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24:d=40',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:d=40', ...(late ? ['-audio_preload', '400000'] : []),
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-bf', String(bf), '-g', '1000', '-sc_threshold', '0',
+      '-force_key_frames', KEYFRAMES.join(','), '-af', 'aformat=channel_layouts=5.1', '-c:a', codec, '-b:a', '384k', made]);
+    const media = await probe(made);
+    const decision = decide(media, { ...firefox, containers: ['mp4'], audio: [codec], copyAudio: [codec] });
+    assert.equal(decision.audioCopy, true);
+    const starts = copySegmentStarts(await matroskaKeyframes(made), media.duration);
+    decision.segmentStarts = starts;
+    assert.ok(late ? starts[0] > 0.3 : starts[0] < 0.1, `the picture starts at ${starts[0]}`);
+    const perRun = copyLimits.segmentsPerRun;
+    copyLimits.segmentsPerRun = 2;
+    const session = createSession({ item: { id: `surround-${codec}-${bf}-${!!late}`, title: 'Surround', file_path: made, duration: media.duration }, media, decision, userId: 1 });
+    try {
+      // A seek to the middle, then from the start: five runs in all.
+      const seen = [];
+      for (const n of [3, 4, 0, 1, 2, 3, 4, 5, 6]) {
+        const file = await session.getSegment(n);
+        seen[n] ||= { video: packets(file, 'v:0'), audio: packets(file, 'a:0'), file };
+      }
+      assert.equal(session.info().audioCopy, true);
+      const probed = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,channels', '-of', 'json', seen[2].file]).toString());
+      assert.deepEqual([probed.streams[0].codec_name, probed.streams[0].channels], [codec, 6]);
+      // Every piece's picture is as far from its place in the film as the first one's.
+      const offset = seen[0].video[0].pts - starts[0];
+      seen.forEach(({ video, audio }, n) => {
+        assert.ok(video[0].key && Math.abs(video[0].pts - offset - starts[n]) < 0.002, `segment ${n} starts on its keyframe (${video[0].pts - offset}, not ${starts[n]})`);
+        // (Sound stored ahead of the first keyframe can't be had: the very start of such a film is quiet for a moment.)
+        assert.ok(Math.abs(audio[0].pts - offset - starts[n]) < (late && !n ? 0.45 : 0.15), `segment ${n}'s sound starts with its picture (${audio[0].pts - offset}, ${starts[n]})`);
+        evenlySpaced(video, `segment ${n}`);
+        if (!n) return;
+        const gap = audio[0].pts - seen[n - 1].audio.at(-1).pts;
+        assert.ok(Math.abs(gap - frames / 48000) < 0.0015, `segments ${n - 1} and ${n}: sound frames ${(gap * 1000).toFixed(2)} ms apart`);
+      });
+      const all = seen.reduce((sum, { audio }) => sum + audio.length, 0);
+      assert.ok(Math.abs(all - ((40 - starts[0]) * 48000) / frames) <= (late ? 0.45 * 48000 / frames : 3), `every sound frame once (${all})`);
+    } finally {
+      copyLimits.segmentsPerRun = perRun;
+      session.destroy();
+    }
+  });
+}
+
+test('sound that can\'t be copied after all is converted, the picture still copied', async () => {
+  const media = await probe(film);
+  const decision = { ...decide(media, { ...firefox, audio: ['ac3'], copyAudio: ['ac3'], containers: ['mp4'] }), segmentStarts: copySegmentStarts(await matroskaKeyframes(film), media.duration) };
+  assert.equal(decision.audioCopy, true);
+  // An index no sound has while it's copied, as a stand-in for a track ffmpeg won't put into a stream.
+  const item = { id: 'odd-sound', title: 'Odd sound', file_path: film, duration: media.duration };
+  const session = createSession({ item, media, decision, userId: 1 });
+  const real = decision.audio;
+  decision.audio = { ...real, get index() { return session.copySound ? 9 : real.index; } };
+  try {
+    const file = await session.getSegment(2);
+    const probed = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name', '-of', 'json', file]).toString());
+    assert.deepEqual(probed.streams.map((x) => x.codec_name).sort(), ['aac', 'h264']);
+    assert.deepEqual([session.info().videoCopy, session.info().audioCopy, copyFailedFor(item.id), soundCopyFailedFor(item.id)], [true, false, false, true]);
+  } finally {
     session.destroy();
   }
 });

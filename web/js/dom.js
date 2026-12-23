@@ -242,6 +242,17 @@ export function languageName(code) {
   }
 }
 
+/**
+ * How a stream with the file's own picture plays. Only the sound can be different: that's said, with its reason (the file
+ * around them is nobody's concern). As the apps say it (playbackSummary).
+ */
+export function copiedLabel({ reasons, audioCopy, audioIndex }) {
+  if (audioIndex === null) return 'Original picture'; // a film without sound
+  if (audioCopy) return 'Original picture and sound';
+  const why = (reasons || []).filter((r) => !r.endsWith(' container') && !r.startsWith('MKV '));
+  return `Original picture, stereo sound${why.length ? ` (${why.join(', ')})` : ''}`;
+}
+
 export function channelsLabel(n) {
   return { 1: 'Mono', 2: 'Stereo', 6: '5.1', 8: '7.1' }[n] || (n ? `${n} ch` : '');
 }

@@ -260,6 +260,8 @@ export class PlayerController {
   private audioIndex: number | null = null;
   private burnSubtitle: number | null = null;
   private forced = false;
+  /** Sound copied into a stream didn't play here: it's asked for converted, the picture still copied. */
+  private soundConverted = false;
   private retries = 0;
   private endedReported = false;
   private remoteDefault = 'original';
@@ -552,6 +554,7 @@ export class PlayerController {
     this.choices = {};
     this.clearDelayTimer();
     this.forced = false;
+    this.soundConverted = false;
     this.retries = 0;
     this.endedReported = false;
     this.markers = [];
@@ -611,7 +614,8 @@ export class PlayerController {
     await this.volumeLoaded;
     let res: PlaybackInfo;
     try {
-      const all = await this.deps.caps();
+      const able = await this.deps.caps();
+      const all = this.soundConverted ? {...able, copyAudio: []} : able;
       // From a point: a file that can't be jumped around in comes as a stream, its picture copied if it can be. From
       // the beginning it's still played as it is, until the first jump (seekFilm).
       const caps =
@@ -682,7 +686,8 @@ export class PlayerController {
     this.pictureExpected = (res.mode !== 'hls' || !!res.videoCopy) && res.video != null;
     this.pictureShown = false;
     this.watch = new PictureWatch(3);
-    this.startTicks = res.mode !== 'hls' ? 0 : null;
+    // A stream may take its time (a conversion), but not one that's all copied.
+    this.startTicks = res.mode !== 'hls' || res.audioCopy ? 0 : null;
     try {
       media.pause();
     } catch {
@@ -785,6 +790,11 @@ export class PlayerController {
       return;
     }
     this.retries++;
+    if (recovery === 'restart' && this.info.audioCopy) {
+      // Perhaps only its sound: converted from here on, before anything else is.
+      this.log('the sound copied into the stream -> convert the sound');
+      this.soundConverted = true;
+    }
     switch (recovery) {
       case 'convert':
         this.convertInstead(at, 'play');
@@ -898,7 +908,10 @@ export class PlayerController {
     return true;
   }
 
-  /** A file played as it is that hasn't started in [DIRECT_START_MS]: converted (true when it was). */
+  /**
+   * A file played as it is that hasn't started in [DIRECT_START_MS]: converted (true when it was). A stream with the sound
+   * copied: that's converted. (Dolby a TV doesn't take after all holds the player up for good, without a word.)
+   */
   private watchStart(): boolean {
     if (this.startTicks == null) return false;
     if (!this.state.loading) {
@@ -908,6 +921,12 @@ export class PlayerController {
     if (this.recovering || this.state.error != null) return false;
     if (++this.startTicks * TICK_MS < DIRECT_START_MS) return false;
     this.startTicks = null;
+    if (this.info?.audioCopy) {
+      this.log(`the stream with its sound copied hasn't started after ${DIRECT_START_MS / 1000} s -> convert the sound`);
+      this.soundConverted = true;
+      this.restart(this.filmPosition());
+      return true;
+    }
     this.log(`item ${this.itemId} played as it is hasn't started after ${DIRECT_START_MS / 1000} s -> convert`);
     this.convertInstead(this.filmPosition(), 'play');
     return true;

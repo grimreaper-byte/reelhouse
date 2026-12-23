@@ -209,4 +209,19 @@ class PairerTest {
         tvStatus = "approved-no-tunnel"
         assertNull(p.checkTvCode(wait)!!.tunnel)
     }
+
+    @Test
+    fun `an address where Reelhouse doesn't answer says so, whatever went wrong there`() {
+        val other = MockWebServer()
+        other.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse.Builder().code(200).body("<html>a router's page</html>").build()
+        }
+        other.start()
+        other.use {
+            for (address in listOf(unreachable, other.url("/").toString().trimEnd('/'))) {
+                val e = assertThrows(PairingException::class.java) { kotlinx.coroutines.runBlocking { pairer().reachable(address) } }
+                assertTrue(e.message, e.message!!.startsWith("Reelhouse didn't answer at $address."))
+            }
+        }
+    }
 }

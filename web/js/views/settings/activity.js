@@ -1,4 +1,4 @@
-import { h, icon, formatTime, formatBytes, clear, episodeLabel } from '../../dom.js';
+import { h, icon, formatTime, formatBytes, clear, episodeLabel, copiedLabel } from '../../dom.js';
 import { api } from '../../api.js';
 import { panel } from './form.js';
 
@@ -34,7 +34,7 @@ export async function activityTab(ctx) {
               h('div.title', s.grandparentTitle || s.title),
               s.grandparentTitle && h('div.sub', [episodeLabel(s), s.title].filter(Boolean).join(' — ')),
               h('div.sub', [s.username, s.client, s.ip].filter(Boolean).join(' · ')),
-              h('div.sub', `${s.state === 'paused' ? 'Paused' : 'Playing'} · ${s.mode === 'direct' ? 'Direct play' : s.mode === 'download' ? 'Downloaded copy' : `Converting${s.reasons?.length ? ` (${s.reasons.join(', ')}${s.videoCopy ? '; picture copied' : ''})` : ''}`}`),
+              h('div.sub', `${s.state === 'paused' ? 'Paused' : 'Playing'} · ${s.mode === 'direct' ? 'Direct play' : s.mode === 'download' ? 'Downloaded copy' : s.videoCopy ? copiedLabel(s) : `Converting${s.reasons?.length ? ` (${s.reasons.join(', ')})` : ''}`}`),
               h('div.bar', h('div', { style: { width: `${s.duration && s.position ? Math.min(100, (s.position / s.duration) * 100) : 0}%` } })),
               h('div.sub', s.position == null ? 'Starting…' : `${formatTime(s.position)} / ${formatTime(s.duration)}`),
             )))))

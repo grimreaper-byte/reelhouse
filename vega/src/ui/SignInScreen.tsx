@@ -1,14 +1,16 @@
 // Pairing this TV with Reelhouse (android/.../ui/pair/PairScreen.kt, the TV's ways): "Sign in with your phone" (it
 // finds Reelhouse on the network and shows a code to approve on a phone: src/pairing/tvSignIn.ts), "Pair with your
 // phone (away from home)" (it shows a QR code for a phone to scan and send a pairing to: src/pairing/qrPairing.ts), a
-// code made in Reelhouse on a computer or phone, typed in with Reelhouse's address, or a username and password. No
-// scanning a QR code here: a TV has no camera.
+// code made in Reelhouse on a computer or phone, typed in, or a username and password (for both it finds Reelhouse on
+// the network, or asks for its address: src/pairing/serverSearch.ts). No scanning a QR code here: a TV has no camera.
 
 import React, {RefObject, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Image, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useBack} from '../focus/useBack';
+import {FoundServer} from '../pairing/discovery';
 import {cleanCode, codeReady, PairingError} from '../pairing/pairer';
 import {QrPairing, QrPairingStep} from '../pairing/qrPairing';
+import {SearchStep, ServerSearch} from '../pairing/serverSearch';
 import {TvSignIn, TvSignInStep} from '../pairing/tvSignIn';
 import {ServerProfile} from '../store/profileStore';
 import {useContentShown, useServices} from '../services';
@@ -48,6 +50,12 @@ export function SignInScreen() {
   }
   useEffect(() => () => tv.current?.cancel(), []);
 
+  // "Type a pairing code" and "Sign in with a password": looking for Reelhouse, then the form.
+  const [searchStep, setSearchStep] = useState<SearchStep | null>(null);
+  const search = useRef<ServerSearch | null>(null);
+  if (!search.current) search.current = new ServerSearch(services.looker, setSearchStep);
+  useEffect(() => () => search.current?.cancel(), []);
+
   // "Pair with your phone (away from home)": its steps, while it shows.
   const [qrStep, setQrStep] = useState<QrPairingStep | null>(null);
   const qr = useRef<QrPairing | null>(null);
@@ -78,6 +86,10 @@ export function SignInScreen() {
       qr.current?.cancel();
       setQrStep(null);
     }
+    if (m !== 'code' && m !== 'password') {
+      search.current?.cancel();
+      setSearchStep(null);
+    }
     setMode(m);
   };
 
@@ -89,6 +101,11 @@ export function SignInScreen() {
   const withQr = () => {
     show('qr');
     qr.current?.start();
+  };
+
+  const withForm = (m: 'code' | 'password') => {
+    show(m);
+    void search.current?.start();
   };
 
   useBack(() => {
@@ -111,8 +128,16 @@ export function SignInScreen() {
     }
   };
 
-  const pair = () => run('Pairing with Reelhouse…', () => services.pairer().pairWithCode(address, code));
-  const signIn = () => run('Signing in…', () => services.pairer().signIn(address, username, password));
+  const searching = mode === 'code' || mode === 'password';
+  const form = searching && searchStep?.kind === 'form' ? searchStep : null;
+  const found = form?.server ?? null;
+  const formAddress = found?.base ?? address;
+  const pair = () => run('Pairing with Reelhouse…', () => services.pairer().pairWithCode(formAddress, code));
+  const typeAddress = () => {
+    setError(null); // it was about the Reelhouse found
+    search.current?.typeAddress();
+  };
+  const signIn = () => run('Signing in…', () => services.pairer().signIn(formAddress, username, password));
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -144,10 +169,10 @@ export function SignInScreen() {
             <FocusButton
               label="Type a pairing code"
               variant="outlined"
-              onPress={() => show('code')}
+              onPress={() => withForm('code')}
               style={styles.wide}
             />
-            <FocusButton label="Sign in with a password instead" variant="text" onPress={() => show('password')} />
+            <FocusButton label="Sign in with a password instead" variant="text" onPress={() => withForm('password')} />
           </>
         ) : mode === 'phone' ? (
           <PhoneSteps
@@ -160,41 +185,63 @@ export function SignInScreen() {
           />
         ) : mode === 'qr' ? (
           <QrSteps step={qrStep} onAgain={withQr} onBack={() => show('choose')} />
+        ) : searching && searchStep?.kind === 'servers' ? (
+          <ServerChoice
+            servers={searchStep.servers}
+            onServer={srv => search.current?.pick(srv)}
+            onBack={() => show('choose')}
+          />
+        ) : searching && !form ? (
+          <Working text={LOOKING} onBack={() => show('choose')} />
         ) : mode === 'code' ? (
-          <>
+          // A form of its own for each Reelhouse, so the focus starts again on the box to fill.
+          <React.Fragment key={found?.base ?? 'address'}>
             <Text style={styles.dim}>
-              On the same network as Reelhouse, type its address and the code shown under the QR code.
+              {found
+                ? `${foundText(found)} Type the code shown under the QR code.`
+                : 'On the same network as Reelhouse, type its address and the code shown under the QR code.'}
             </Text>
-            <AddressField value={address} onChange={setAddress} busy={!!busy} next={codeBox} />
+            {found ? null : (
+              <AddressField value={address} onChange={setAddress} busy={!!busy} next={codeBox} />
+            )}
             <TextField
               label="Pairing code"
               handle={codeBox}
               value={code}
               onChangeText={t => setCode(cleanCode(t))}
+              first={!!found}
               editable={!busy}
               placeholder="XXXX-XXXX"
               autoCapitalize="characters"
               autoCorrect={false}
-              onDone={() => codeReady(code) && address.trim() && pair()}
+              onDone={() => codeReady(code) && formAddress.trim() && pair()}
             />
             <FocusButton
               label="Pair"
               onPress={pair}
-              disabled={!address.trim() || !codeReady(code)}
+              disabled={!formAddress.trim() || !codeReady(code)}
               style={styles.wide}
             />
+            {found ? (
+              <FocusButton label="Type the address instead" variant="text" onPress={typeAddress} disabled={!!busy} />
+            ) : null}
             <FocusButton label="Back" variant="text" onPress={() => show('choose')} />
-          </>
+          </React.Fragment>
         ) : (
-          <>
-            <Text style={styles.dim}>Sign in with your Reelhouse username and password.</Text>
-            <AddressField value={address} onChange={setAddress} busy={!!busy} next={usernameBox} />
+          <React.Fragment key={found?.base ?? 'address'}>
+            <Text style={styles.dim}>
+              {found ? `${foundText(found)} ` : ''}Sign in with your Reelhouse username and password.
+            </Text>
+            {found ? null : (
+              <AddressField value={address} onChange={setAddress} busy={!!busy} next={usernameBox} />
+            )}
             <TextField
               label="Username"
               handle={usernameBox}
               next={passwordBox}
               value={username}
               onChangeText={setUsername}
+              first={!!found}
               editable={!busy}
               autoCapitalize="none"
               autoCorrect={false}
@@ -208,16 +255,19 @@ export function SignInScreen() {
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
-              onDone={() => address.trim() && username.trim() && password && signIn()}
+              onDone={() => formAddress.trim() && username.trim() && password && signIn()}
             />
             <FocusButton
               label="Sign in"
               onPress={signIn}
-              disabled={!address.trim() || !username.trim() || !password}
+              disabled={!formAddress.trim() || !username.trim() || !password}
               style={styles.wide}
             />
+            {found ? (
+              <FocusButton label="Type the address instead" variant="text" onPress={typeAddress} disabled={!!busy} />
+            ) : null}
             <FocusButton label="Back" variant="text" onPress={() => show('choose')} />
-          </>
+          </React.Fragment>
         )}
         {/* The form stays while it works, so the focus stays where it was (on the button) for another go. */}
         {busy ? (
@@ -225,11 +275,59 @@ export function SignInScreen() {
             <ActivityIndicator color={Palette.accent} style={styles.spinner} />
             <Text style={styles.busyText}>{busy}</Text>
           </View>
-        ) : error ? (
-          <Text style={styles.error}>{error}</Text>
+        ) : error ?? form?.error ? (
+          <Text style={styles.error}>{error ?? form?.error}</Text>
         ) : null}
       </View>
     </ScrollView>
+  );
+}
+
+const LOOKING = 'Looking for Reelhouse on this network…';
+
+/** A found Reelhouse's address as it's shown (and would be typed). */
+const shownBase = (srv: FoundServer) => srv.base.replace(/^http:\/\//, '');
+
+const foundText = (srv: FoundServer) => `Found ${srv.name} (${shownBase(srv)}) on this network.`;
+
+/** Something under way, with only Back to press. */
+function Working({text, onBack}: {text: string; onBack: () => void}) {
+  return (
+    <>
+      <View style={styles.busy}>
+        <ActivityIndicator color={Palette.accent} style={styles.spinner} />
+        <Text style={styles.busyText}>{text}</Text>
+      </View>
+      <FocusButton label="Back" variant="text" first onPress={onBack} />
+    </>
+  );
+}
+
+/** Several Reelhouses answered on this network: which one. */
+function ServerChoice({
+  servers,
+  onServer,
+  onBack,
+}: {
+  servers: FoundServer[];
+  onServer: (s: FoundServer) => void;
+  onBack: () => void;
+}) {
+  return (
+    <>
+      <Text style={styles.dim}>More than one Reelhouse answered on this network. Which one?</Text>
+      {servers.map((srv, i) => (
+        <FocusButton
+          key={srv.id}
+          label={`${srv.name} (${shownBase(srv)})`}
+          variant="outlined"
+          first={i === 0}
+          onPress={() => onServer(srv)}
+          style={styles.wide}
+        />
+      ))}
+      <FocusButton label="Back" variant="text" onPress={onBack} />
+    </>
   );
 }
 
@@ -246,37 +344,14 @@ function PhoneSteps({
   address: string;
   setAddress: (v: string) => void;
   onAddress: () => void;
-  onServer: (s: {base: string; name: string}) => void;
+  onServer: (s: FoundServer) => void;
   onBack: () => void;
 }) {
   if (!step || step.kind === 'looking' || step.kind === 'signedIn') {
-    return (
-      <>
-        <View style={styles.busy}>
-          <ActivityIndicator color={Palette.accent} style={styles.spinner} />
-          <Text style={styles.busyText}>{step?.kind === 'looking' ? step.message : 'Signing in…'}</Text>
-        </View>
-        <FocusButton label="Back" variant="text" first onPress={onBack} />
-      </>
-    );
+    return <Working text={step?.kind === 'looking' ? step.message : 'Signing in…'} onBack={onBack} />;
   }
   if (step.kind === 'servers') {
-    return (
-      <>
-        <Text style={styles.dim}>More than one Reelhouse answered on this network. Which one?</Text>
-        {step.servers.map((srv, i) => (
-          <FocusButton
-            key={srv.id}
-            label={`${srv.name} (${srv.base.replace(/^http:\/\//, '')})`}
-            variant="outlined"
-            first={i === 0}
-            onPress={() => onServer(srv)}
-            style={styles.wide}
-          />
-        ))}
-        <FocusButton label="Back" variant="text" onPress={onBack} />
-      </>
-    );
+    return <ServerChoice servers={step.servers} onServer={onServer} onBack={onBack} />;
   }
   if (step.kind === 'address') {
     return (

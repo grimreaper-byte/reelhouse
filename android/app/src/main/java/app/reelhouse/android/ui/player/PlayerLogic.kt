@@ -437,9 +437,20 @@ fun audioLabel(a: AudioTrack): String =
 fun subtitleLabel(s: SubtitleTrack): String =
     (trackNameParts(s.language, s.title) + listOfNotNull("Forced".takeIf { s.forced }, "File".takeIf { s.external })).distinct().joinToString(" · ")
 
-/** One line for the top bar: how the item is being played, and why it's converted. */
+/**
+ * One line for the top bar: how the item is being played, and why it's converted. In a stream with the file's own picture
+ * only the sound can be different: that's said, with its reason (the file around them is nobody's concern).
+ */
 fun playbackSummary(info: PlaybackInfo, qualityLabel: String?): String =
     if (info.mode == "download") "Downloaded"
     else if (!info.converted) "Direct play" + (qualityLabel?.let { " · $it" } ?: "")
+    else if (info.videoCopy) copiedSummary(info)
     else "Converting" + (qualityLabel?.let { " · $it" } ?: "") +
         info.reasons.takeIf { it.isNotEmpty() }?.let { " (${it.joinToString(", ")})" }.orEmpty()
+
+private fun copiedSummary(info: PlaybackInfo): String {
+    if (info.audioIndex == null) return "Original picture"
+    if (info.audioCopy) return "Original picture and sound"
+    val why = info.reasons.filterNot { it.endsWith(" container") || it.startsWith("MKV ") }
+    return "Original picture, stereo sound" + if (why.isEmpty()) "" else " (${why.joinToString(", ")})"
+}

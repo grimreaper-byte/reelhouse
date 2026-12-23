@@ -54,6 +54,10 @@ data class PlaybackInfo(
     val url: String,
     val sessionId: String? = null,
     val reasons: List<String> = emptyList(),
+    /** A stream whose picture is the file's own, copied (only the sound or the file around it is converted). */
+    val videoCopy: Boolean = false,
+    /** Its sound is the file's own too (else, and from older servers, it's converted to stereo). */
+    val audioCopy: Boolean = false,
     val quality: String = "original",
     /** The qualities worth offering for this file: the original and the presets below it (empty: older servers). */
     val qualities: List<String> = emptyList(),

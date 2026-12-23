@@ -12,6 +12,7 @@ import app.reelhouse.android.data.store.ServerProfile
 import app.reelhouse.android.data.store.StoredTunnel
 import app.reelhouse.android.data.tunnel.KeyMaker
 import app.reelhouse.android.data.tunnel.TunnelEngine
+import kotlinx.coroutines.CancellationException
 
 /** Turns a pairing code (or a password) into a stored server profile with this device's sign-in. */
 class Pairer(
@@ -21,7 +22,16 @@ class Pairer(
     private val deviceName: String,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    private val prober = Prober { base, timeoutMs -> api.serverInfo(base, timeoutMs).version.isNotEmpty() }
+    /** Nothing there, too slow, or something that isn't Reelhouse: all just "no" (an error here once closed the app). */
+    private val prober = Prober { base, timeoutMs ->
+        try {
+            api.serverInfo(base, timeoutMs).version.isNotEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     /**
      * Pairs from a QR code or link. At home, pairs straight at one of the server's addresses with a key made on this

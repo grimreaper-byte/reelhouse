@@ -149,9 +149,11 @@ test('a stream limit counts other devices only: not the asking one, not download
   assert.equal(streamLimitReached(1, 1, { client: 'Tablet', ip: '192.168.0.40' }), null);
 });
 
-test('copying the picture is logged, and so is falling back to converting it', () => {
-  startStream('c1', film({ title: 'Thor', mode: 'hls', reasons: ['eac3 audio'], videoCopy: true }));
-  assert.match(lastLog(), /\(converting: eac3 audio \(the picture copied as it is\); Original\)$/);
+test('copying the picture is logged, and the sound with it, and so is falling back to converting them', () => {
+  startStream('c0', film({ title: 'Thor', mode: 'hls', reasons: ['mkv container'], videoCopy: true, audioCopy: true }));
+  assert.match(lastLog(), /\(original picture and sound: mkv container; Original\)$/);
+  startStream('c1', film({ title: 'Thor', mode: 'hls', reasons: ['eac3 audio'], videoCopy: true, audioCopy: false }));
+  assert.match(lastLog(), /^User "admin" switched "Thor" on Pixel 8 .* to original picture with stereo sound: eac3 audio; Original$/);
   // The browser couldn't show the copied picture: the player asks again, converting it.
   startStream('c2', film({ title: 'Thor', mode: 'hls', reasons: ['eac3 audio', 'transcode requested'], videoCopy: false }));
   assert.match(lastLog(), /^User "admin" switched "Thor" on Pixel 8 .* to converting: eac3 audio, transcode requested; Original$/);

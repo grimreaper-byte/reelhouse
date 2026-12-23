@@ -47,8 +47,13 @@ class PairViewModel(private val c: AppContainer) : ViewModel() {
     private var handoff: TvHandoff? = null
     private var handoffJob: Job? = null
 
-    /** "Sign in with your phone": the Reelhouses that answered on this network ([Mode.Servers]). */
+    /** The Reelhouses that answered on this network, to pick one of ([Mode.Servers]). */
     var servers by mutableStateOf<List<FoundServer>>(emptyList())
+        private set
+    /** The form [servers] is for ([Mode.Code] or [Mode.Password]); null for "Sign in with your phone". */
+    private var pickFor: Mode? = null
+    /** The Reelhouse a typed pairing code or password goes to; null when its address has to be typed too. */
+    var formServer by mutableStateOf<FoundServer?>(null)
         private set
     /** The code this TV shows ([Mode.TvCode]), until a phone approves it. */
     var tvWait by mutableStateOf<TvCodeWait?>(null)
@@ -137,10 +142,49 @@ class PairViewModel(private val c: AppContainer) : ViewModel() {
                 1 -> showTvCode(found[0].base, found[0].name)
                 else -> {
                     servers = found
+                    pickFor = null
                     mode = Mode.Servers
                 }
             }
         }
+    }
+
+    /**
+     * A [form] typed in ([Mode.Code] or [Mode.Password]): looks for Reelhouse on this network first, so its address
+     * needn't be typed. With several, asks which; with none, the form asks for the address too.
+     */
+    fun findFor(form: Mode) {
+        stopFromPhone()
+        stopTvCode()
+        error = null
+        formServer = null
+        looking = "Looking for Reelhouse on this network…"
+        mode = Mode.Looking
+        tvJob = viewModelScope.launch {
+            val found = Discovery.lookOrNone()
+            if (found.size > 1) {
+                servers = found
+                pickFor = form
+                mode = Mode.Servers
+                return@launch
+            }
+            formServer = found.firstOrNull()
+            mode = form
+            if (found.isEmpty()) error = "Reelhouse didn't answer on this network. Type its address too."
+        }
+    }
+
+    /** One of [servers], picked. */
+    fun pick(server: FoundServer) {
+        val form = pickFor ?: return showTvCode(server.base, server.name)
+        formServer = server
+        show(form)
+    }
+
+    /** The form is for another Reelhouse than the one found: its address is typed too. */
+    fun typeAddress() {
+        formServer = null
+        error = null
     }
 
     /**

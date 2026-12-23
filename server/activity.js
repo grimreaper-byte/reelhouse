@@ -80,7 +80,7 @@ const title = (s) => (s.grandparentTitle
 const how = (s) => (s.mode === 'direct' ? 'direct play'
   : s.mode === 'download' ? 'from a download'
     : s.mode === 'live' ? (s.radio ? 'live radio' : `live TV${s.qualityLabel ? `; ${s.qualityLabel}` : ''}`)
-    : `converting${s.reasons?.length ? `: ${s.reasons.join(', ')}` : ''}${s.videoCopy ? ' (the picture copied as it is)' : ''}`
+    : `${s.videoCopy ? `original picture ${s.audioCopy ? 'and sound' : 'with stereo sound'}` : 'converting'}${s.reasons?.length ? `: ${s.reasons.join(', ')}` : ''}`
       + `${s.qualityLabel ? `; ${s.qualityLabel}` : ''}`);
 
 /** Who, unmistakably a user name in the log: User "admin". */
@@ -106,7 +106,7 @@ export function startStream(playId, data, now = Date.now()) {
     streams.delete(earlier.playId);
     const stream = { ...earlier, ...data, playId, updatedAt: now };
     streams.set(playId, stream);
-    if (earlier.mode !== stream.mode || earlier.quality !== stream.quality || !!earlier.videoCopy !== !!stream.videoCopy) {
+    if (earlier.mode !== stream.mode || earlier.quality !== stream.quality || !!earlier.videoCopy !== !!stream.videoCopy || !!earlier.audioCopy !== !!stream.audioCopy) {
       log.info(`${who(stream)} switched ${title(stream)} on ${where(stream)} to ${how(stream)}`);
     }
     notify(stream);

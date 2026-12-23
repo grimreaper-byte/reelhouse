@@ -202,6 +202,12 @@ class PlayerLogicTest {
         assertEquals("Downloaded", playbackSummary(PlaybackInfo(playId = "p", mode = "download", url = "/sdcard/x.mp4"), null))
         val hls = PlaybackInfo(playId = "p", mode = "hls", url = "/x.m3u8", reasons = listOf("ac3 audio"))
         assertTrue(playbackSummary(hls, "720p · 4 Mbps").startsWith("Converting · 720p · 4 Mbps (ac3 audio)"))
+        // The file's own picture in a stream: only the sound can differ.
+        val copied = hls.copy(videoCopy = true, audioIndex = 1)
+        assertEquals("Original picture, stereo sound (ac3 audio)", playbackSummary(copied, "Original"))
+        assertEquals("Original picture, stereo sound", playbackSummary(copied.copy(reasons = listOf("mkv container")), "Original"))
+        assertEquals("Original picture and sound", playbackSummary(copied.copy(audioCopy = true), "Original"))
+        assertEquals("Original picture", playbackSummary(copied.copy(audioIndex = null), "Original"))
     }
 
     @Test

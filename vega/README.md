@@ -9,8 +9,8 @@ page](https://www.amazon.co.uk/dp/B0HKL8BPPX): Amazon gives each Fire TV the rig
 What it does:
 - sign in with your phone: the TV finds Reelhouse on the home network (or asks for its address) and shows a code to
   approve in the Reelhouse app on a phone (**Settings → Sign in a TV**) or in a web browser (**Settings → Your
-  account → Sign in a TV**); or with a pairing code (from the web app's **Settings → Pair a device**), or a username
-  and password;
+  account → Sign in a TV**); or with a pairing code (from the web app's **Your account → Apps and devices → Pair the
+  Reelhouse app**) or a username and password, without the address when the TV finds Reelhouse on the network;
 - pair with your phone (away from home): the TV shows a QR code, the Reelhouse app on a phone on the same Wi-Fi scans
   it (**Settings → Sign in a TV → Away from home? Scan the TV's QR code**) and sends the TV a pairing for its account,
   encrypted with a key only the QR code carries; the TV pairs through the app tunnel when Reelhouse isn't on its
@@ -25,9 +25,11 @@ What it does:
 - the player: films and episodes play as they are when the TV can (MP4, MKV, WebM, MPEG-TS) and are converted by the
   server when it can't (or when it shows no picture, doesn't start in 15 seconds, or can't jump to a point in the
   file). An MKV or WebM resumed, or jumped around in, comes as a stream with its picture copied as it is, as Vega's
-  player can't jump in those. Dolby sound plays as it is only where the TV takes it, and DTS sound is always converted
-  (the picture copied as it is); resume, progress reports, audio tracks (switched by the server), subtitles (drawn by
-  the app, starting as the server's **Settings → Languages** says), quality, chapters, Skip intro and Up next. The
+  player can't jump in those. Its sound is copied too, surround and all, when it's AAC, or Dolby on a TV that takes
+  Dolby; other sound becomes stereo. The line under the title says which ("Original picture and sound", or "Original
+  picture, stereo sound"). DTS sound is always converted (the picture copied as it is); resume, progress reports,
+  audio tracks (switched by the server), subtitles (drawn by the app, starting as the server's **Settings →
+  Languages** says), quality, chapters, Skip intro and Up next. The
   remote's Left and Right skip 10 seconds, OK pauses, Up or Down brings up the controls, and Back hides them, then
   goes back to the page the film was started from. The controls are laid out as the Android app's on a Fire TV: ←, the
   title and the Subtitles, Audio and Quality buttons at the top; previous episode, previous chapter, back 10 s,
@@ -142,7 +144,7 @@ screen draws it), made by `python scripts/make-splash.py`.
 | Server API | `src/api` (`http.ts`: headers, time limits and errors; `reelhouse.ts`: the calls; `types.ts`) |
 | Reaching Reelhouse | `src/connection` (home addresses first, then the app tunnel, then web ones; looks again while offline; runs the tunnel while it's the way in) |
 | The app tunnel | `src/tunnel` (`tunnel.ts`: what's kept and what a running tunnel offers; `goTunnel.ts`: the Go library's answers), the native module `src/turbo-modules/RhTunnel.ts` → `kepler/turbo-modules/RhTunnel.cpp` (with `generated/` from Amazon's codegen), `kepler/AutoLinkInit.cpp`, `CMakeLists.txt`, `react-native.config.js`; the Go side is `../tunnel/vega` |
-| Sign-in | `src/pairing` (`pairer.ts`: pairing codes, passwords, TV codes and whole pairing links; `tvSignIn.ts`: Sign in with your phone's steps; `discovery.ts`: finding Reelhouse on the network through the Go library's `RhDiscover`; `qrPairing.ts`: Pair with your phone (away from home), with `handoff.ts` (the Go library's listener, `RhHandoff*`) and `pairingLink.ts` (reading `reelhouse://pair?d=…`)), `src/store/profileStore.ts`, `src/ui/SignInScreen.tsx`, `src/ui/components/QrCode.tsx` |
+| Sign-in | `src/pairing` (`pairer.ts`: pairing codes, passwords, TV codes and whole pairing links; `tvSignIn.ts`: Sign in with your phone's steps; `serverSearch.ts`: a typed pairing code's or password's; `discovery.ts`: finding Reelhouse on the network through the Go library's `RhDiscover`; `qrPairing.ts`: Pair with your phone (away from home), with `handoff.ts` (the Go library's listener, `RhHandoff*`) and `pairingLink.ts` (reading `reelhouse://pair?d=…`)), `src/store/profileStore.ts`, `src/ui/SignInScreen.tsx`, `src/ui/components/QrCode.tsx` |
 | Focus and Back | `src/focus` (each screen remembers its focused item; `FocusGroup` holds the focus at a row's ends; `useBack` levels) |
 | Screens | `src/nav` (a stack of screens, all kept mounted), `src/ui` (text boxes: `components/TypeBox.tsx` and `typing.ts`); `src/ready.ts` tells Vega when the app can be used |
 | The player | `src/player`: `PlayerController.ts` (playback, recovery, Up next, Skip intro, menus, delays), `logic.ts` (pure rules ported from the Android app's `PlayerLogic.kt`), `caps.ts` (what the TV plays, in the server's terms), `vtt.ts`; the screen is `src/ui/PlayerScreen.tsx`, with `components/DelayPanel.tsx`; what was chosen for each film is in `src/store/playerPrefs.ts` |
@@ -181,7 +183,8 @@ Vega facts learned along the way (the emulator and a real stick, Vega SDK 2.0):
   parts don't join up (`Failed to link pads` in the log) and it waits for ever, with no error. `decodingInfo` with
   `audio/mp4; codecs="ac-3"` / `"ec-3"` answers that rightly (no), the bare `audio/ac3` / `audio/eac3` say yes
   whatever the TV, and `codecs="dtsc"` says yes wrongly. It says no to any 4K picture on an HD TV (the log's
-  `Display resolution is 1920 x 1080`). Screenshots there come from `gwsi-tool-screenshooter2` (`screenshooter`
+  `Display resolution is 1920 x 1080`). With a TV that takes Dolby, Dolby Digital and Dolby Digital Plus 5.1 copied
+  into MPEG-TS segments play and jump, as AAC 5.1 and 7.1 do. Screenshots there come from `gwsi-tool-screenshooter2` (`screenshooter`
   hangs); `scripts/box.sh stick …` drives the stick.
 - The player can't jump in any MKV it plays as it is (`Seek failed … 50004` in the log; MP4 and MPEG-TS are fine): it
   says nothing the app hears and plays on from where it was. So from a point an MKV or WebM is asked for as a stream

@@ -345,6 +345,12 @@ describe('words', () => {
   test('how it plays', () => {
     expect(playbackSummary({playId: 'p', mode: 'direct', url: '/x'}, 'Original')).toBe('Direct play · Original');
     expect(playbackSummary({playId: 'p', mode: 'hls', url: '/x', reasons: ['sound']}, null)).toBe('Converting (sound)');
+    // The file's own picture in a stream: only the sound can differ.
+    const copied = {playId: 'p', mode: 'hls', url: '/x', videoCopy: true, audioIndex: 1, reasons: ['mkv container']};
+    expect(playbackSummary({...copied, audioCopy: true}, 'Original')).toBe('Original picture and sound');
+    expect(playbackSummary(copied, 'Original')).toBe('Original picture, stereo sound');
+    expect(playbackSummary({...copied, reasons: ['mkv container', 'dts audio']}, 'Original')).toBe('Original picture, stereo sound (dts audio)');
+    expect(playbackSummary({...copied, audioIndex: null}, 'Original')).toBe('Original picture');
   });
 });
 

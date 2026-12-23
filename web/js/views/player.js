@@ -1,4 +1,4 @@
-import { h, icon, clear, setChildren, formatTime, languageName, codecLabel, channelsLabel, episodeLabel, imgUrl } from '../dom.js';
+import { h, icon, clear, setChildren, formatTime, languageName, codecLabel, channelsLabel, copiedLabel, episodeLabel, imgUrl } from '../dom.js';
 import { api } from '../api.js';
 import { browserCaps, VOLUME_SETTABLE } from '../caps.js';
 import { back, navigate } from '../router.js';
@@ -132,6 +132,7 @@ class Player {
     this.restarts = 0;
     this.mediaRecoveries = 0;
     this.forceTranscode = false;
+    this.convertSound = false; // sound copied into a stream didn't play here: converted, the picture still copied
     this.subtitle = null; // selected text track
     this.subsInitialized = false;
     this.lastReport = 0;
@@ -447,7 +448,7 @@ class Player {
     let info;
     try {
       info = await api.post(`/api/playback/${this.item.id}`, {
-        caps: browserCaps(),
+        caps: this.convertSound ? { ...browserCaps(), copyAudio: [] } : browserCaps(),
         quality: this.prefs.quality,
         audioIndex: this.prefs.audioIndex,
         burnSubtitle: this.prefs.burnSubtitle,
@@ -556,6 +557,14 @@ class Player {
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.mediaRecoveries < 2) {
         this.mediaRecoveries++;
         hls.recoverMediaError();
+        return;
+      }
+      if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.info?.audioCopy) {
+        // Perhaps only the sound copied with the picture: that's converted first.
+        console.warn('[player] copied sound failed:', data.details, data.error?.message || data.reason || '');
+        this.convertSound = true;
+        this.mediaRecoveries = 0;
+        void this.start(this.currentTime());
         return;
       }
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.info?.videoCopy) {
@@ -1367,7 +1376,8 @@ class Player {
         }),
         h('div.pp-note', this.info?.mode === 'direct'
           ? 'Direct Play — streaming the original file.'
-          : `Converting (${reasons.join(', ') || 'requested'})${this.info?.videoCopy ? ' — the picture is copied as it is' : ''}.`),
+          : this.info?.videoCopy ? `${copiedLabel(this.info)}.`
+            : `Converting (${reasons.join(', ') || 'requested'}).`),
       );
       return;
     }

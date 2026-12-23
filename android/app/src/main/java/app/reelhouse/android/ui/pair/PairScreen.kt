@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -200,8 +201,8 @@ fun PairScreen() {
                     onScan = ::startScan,
                     onApprove = vm::signInWithPhone,
                     onPhone = { vm.startFromPhone(context) },
-                    onCode = { vm.show(PairViewModel.Mode.Code) },
-                    onPassword = { vm.show(PairViewModel.Mode.Password) },
+                    onCode = { vm.findFor(PairViewModel.Mode.Code) },
+                    onPassword = { vm.findFor(PairViewModel.Mode.Password) },
                 )
                 PairViewModel.Mode.FromPhone -> vm.tvCode?.let { PhoneCode(it, onBack = { vm.show(PairViewModel.Mode.Choose) }) }
                 PairViewModel.Mode.Looking -> {
@@ -211,11 +212,16 @@ fun PairScreen() {
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = { vm.show(PairViewModel.Mode.Choose) }, modifier = Modifier.startFocus()) { Text("Back") }
                 }
-                PairViewModel.Mode.Servers -> ServerList(vm.servers, onPick = { vm.showTvCode(it.base, it.name) }, onBack = { vm.show(PairViewModel.Mode.Choose) })
+                PairViewModel.Mode.Servers -> ServerList(vm.servers, onPick = vm::pick, onBack = { vm.show(PairViewModel.Mode.Choose) })
                 PairViewModel.Mode.TvAddress -> TvAddressForm(typed, onGo = { vm.showTvCode(it) }, onBack = ::leaveForm)
                 PairViewModel.Mode.TvCode -> vm.tvWait?.let { ApproveCode(it, onBack = { vm.show(PairViewModel.Mode.Choose) }) }
-                PairViewModel.Mode.Code -> CodeForm(typed, onPair = vm::pairCode, onBack = ::leaveForm)
-                PairViewModel.Mode.Password -> PasswordForm(typed, onSignIn = vm::signIn, onBack = ::leaveForm)
+                // A form of its own for each, so the focus starts again on the box to fill.
+                PairViewModel.Mode.Code -> key(vm.formServer?.base) {
+                    CodeForm(typed, vm.formServer, onPair = vm::pairCode, onTypeAddress = vm::typeAddress, onBack = ::leaveForm)
+                }
+                PairViewModel.Mode.Password -> key(vm.formServer?.base) {
+                    PasswordForm(typed, vm.formServer, onSignIn = vm::signIn, onTypeAddress = vm::typeAddress, onBack = ::leaveForm)
+                }
             }
 
             vm.error?.let {
@@ -385,20 +391,30 @@ private fun TvAddressForm(typed: Typed, onGo: (String) -> Unit, onBack: () -> Un
     TextButton(onClick = onBack) { Text("Back") }
 }
 
+private fun found(server: FoundServer) = "Found ${server.name} (${server.base.removePrefix("http://")}) on this network."
+
+/** A pairing code typed in: for the Reelhouse found on this network ([server]), or with its address typed too. */
 @Composable
-private fun CodeForm(typed: Typed, onPair: (String, String) -> Unit, onBack: () -> Unit) {
-    val ready = typed.address.isNotBlank() && typed.code.count { it.isLetterOrDigit() } >= 8
-    val codeFirst = remember { typed.address.isNotBlank() }
+private fun CodeForm(typed: Typed, server: FoundServer?, onPair: (String, String) -> Unit, onTypeAddress: () -> Unit, onBack: () -> Unit) {
+    val address = server?.base ?: typed.address
+    val ready = address.isNotBlank() && typed.code.count { it.isLetterOrDigit() } >= 8
+    val codeFirst = remember { address.isNotBlank() }
     val codeBox = remember { RemoteTextBoxHandle() }
     Text(
-        "On the same network as Reelhouse, enter its address and the code shown under the QR code.",
+        if (server != null) {
+            "${found(server)} Enter the code shown under the QR code."
+        } else {
+            "On the same network as Reelhouse, enter its address and the code shown under the QR code."
+        },
         style = MaterialTheme.typography.bodyMedium,
         color = Palette.TextDim,
         textAlign = TextAlign.Center,
     )
     Spacer(Modifier.height(16.dp))
-    AddressField(typed, first = !codeFirst, next = codeBox)
-    Spacer(Modifier.height(8.dp))
+    if (server == null) {
+        AddressField(typed, first = !codeFirst, next = codeBox)
+        Spacer(Modifier.height(8.dp))
+    }
     RemoteTextBox("Pairing code", Modifier.startFocusIf(codeFirst).fillMaxWidth(), example = "XXXX-XXXX", handle = codeBox) { box ->
     OutlinedTextField(
         interactionSource = interactions,
@@ -408,34 +424,46 @@ private fun CodeForm(typed: Typed, onPair: (String, String) -> Unit, onBack: () 
         placeholder = { Text("XXXX-XXXX") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
-        keyboardActions = doneThen { if (ready) onPair(typed.address, typed.code) },
+        keyboardActions = doneThen { if (ready) onPair(address, typed.code) },
         modifier = Modifier.fillMaxWidth().then(box),
     )
     }
     Spacer(Modifier.height(16.dp))
-    Button(onClick = { onPair(typed.address, typed.code) }, enabled = ready, modifier = Modifier.fillMaxWidth(), height = 48.dp) {
+    Button(onClick = { onPair(address, typed.code) }, enabled = ready, modifier = Modifier.fillMaxWidth(), height = 48.dp) {
         Text("Pair")
     }
+    if (server != null) TextButton(onClick = onTypeAddress) { Text("Type the address instead") }
     TextButton(onClick = onBack) { Text("Back") }
 }
 
+/** A username and password: for the Reelhouse found on this network ([server]), or with its address typed too. */
 @Composable
-private fun PasswordForm(typed: Typed, onSignIn: (String, String, String) -> Unit, onBack: () -> Unit) {
-    val ready = typed.address.isNotBlank() && typed.username.isNotBlank() && typed.password.isNotEmpty()
+private fun PasswordForm(
+    typed: Typed,
+    server: FoundServer?,
+    onSignIn: (String, String, String) -> Unit,
+    onTypeAddress: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val address = server?.base ?: typed.address
+    val ready = address.isNotBlank() && typed.username.isNotBlank() && typed.password.isNotEmpty()
     // With a remote: the first box still to fill, or the password when a sign-in has failed.
-    val addressFirst = remember { typed.address.isBlank() }
+    val addressFirst = remember { address.isBlank() }
     val usernameFirst = remember { !addressFirst && typed.username.isBlank() }
     val usernameBox = remember { RemoteTextBoxHandle() }
     val passwordBox = remember { RemoteTextBoxHandle() }
     Text(
-        "Signing in with a password works at this address only. Pairing with the QR code also lets the app reach Reelhouse away from home.",
+        (if (server != null) "${found(server)} " else "") +
+            "Signing in with a password works at this address only. Pairing with the QR code also lets the app reach Reelhouse away from home.",
         style = MaterialTheme.typography.bodyMedium,
         color = Palette.TextDim,
         textAlign = TextAlign.Center,
     )
     Spacer(Modifier.height(16.dp))
-    AddressField(typed, first = addressFirst, next = usernameBox)
-    Spacer(Modifier.height(8.dp))
+    if (server == null) {
+        AddressField(typed, first = addressFirst, next = usernameBox)
+        Spacer(Modifier.height(8.dp))
+    }
     RemoteTextBox("Username", Modifier.startFocusIf(usernameFirst).fillMaxWidth(), handle = usernameBox) { box ->
     OutlinedTextField(
         typed.username, { typed.username = it }, label = { Text("Username") }, singleLine = true, interactionSource = interactions,
@@ -450,14 +478,15 @@ private fun PasswordForm(typed: Typed, onSignIn: (String, String, String) -> Uni
         typed.password, { typed.password = it }, label = { Text("Password") }, singleLine = true, interactionSource = interactions,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-        keyboardActions = doneThen { if (ready) onSignIn(typed.address, typed.username, typed.password) },
+        keyboardActions = doneThen { if (ready) onSignIn(address, typed.username, typed.password) },
         modifier = Modifier.fillMaxWidth().then(box),
     )
     }
     Spacer(Modifier.height(16.dp))
-    Button(onClick = { onSignIn(typed.address, typed.username, typed.password) }, enabled = ready, modifier = Modifier.fillMaxWidth(), height = 48.dp) {
+    Button(onClick = { onSignIn(address, typed.username, typed.password) }, enabled = ready, modifier = Modifier.fillMaxWidth(), height = 48.dp) {
         Text("Sign in")
     }
+    if (server != null) TextButton(onClick = onTypeAddress) { Text("Type the address instead") }
     TextButton(onClick = onBack) { Text("Back") }
 }
 

@@ -106,7 +106,8 @@ time, Android asks to allow Reelhouse to install apps.
 
 **Playing:**
 - **Direct or converted:** the phone plays the file itself when its decoders can, and the server converts it when
-  they can't. The player's top line says which, and why. XviD and DivX videos are always converted: phones' MPEG-4
+  they can't. The player's top line says which, and why; when only the sound had to change it says "Original picture,
+  stereo sound". XviD and DivX videos are always converted: phones' MPEG-4
   decoders only handle the simpler Simple Profile. AVI files are always converted too: the phone's player times
   their sound wrongly (about half a second ahead of the picture). A downloaded AVI plays converted while Reelhouse
   can be reached; offline it plays as it is, and may be out of step. If a file plays without a picture for 3 seconds, the app
@@ -173,8 +174,7 @@ On a TV box the app takes a phone's commands while it's open (**Settings → Pho
 tablet that switch is off until you turn it on. **Let others at home use it**, under it, lets other accounts' phones
 on the same network use the device too (off until you turn it on). A phone is the remote, so it has neither switch (a
 phone is a screen whose smallest side is under 600 dp). The top bar's connection status is a coloured dot after the
-name (green at home, amber through the tunnel or the web address, red offline); touch it, or see Settings, for the
-words.
+name (green at home, amber through the tunnel or the web address, red offline); Settings says it in words.
 
 ## On a Fire TV or Android TV box
 
@@ -189,7 +189,7 @@ generation, both on Fire OS 6). It knows it's on one by the device being a TV or
 - **Text boxes** don't bring up the keyboard as you pass over them: press OK on one to type, and Back to finish. In a
   search box, Right goes to its ✕, which empties it.
 - **The player:** Left and Right skip 10 seconds and put the focus on the seek bar, so pressing on keeps winding 10
-  seconds a press; OK pauses, Up or Down brings up the controls, Back hides them first. They go by themselves after 5
+  seconds a press; OK pauses, Up or Down brings up the controls, Back hides them first. They go by themselves after 3
   seconds. The subtitles move up above the seek bar while they show. The controls' back and forward buttons go 10 and
   30 seconds, as on the web and the Vega app (on phones and tablets too). Unplugging the TV (its HDMI cable) pauses
   what's playing, and it stays paused when the TV is back.
@@ -204,12 +204,13 @@ an update the icon can be missing for a while: it comes back after scrolling thr
 isn't always in the row at the top: find it under **Your Apps & Channels**, and press the menu key on it to move it.
 
 **To install it:** on a Fire TV, search for **Reelhouse** in Amazon's Appstore, which also keeps it up to date (the
-newer sticks that run Vega OS get [their own app](../vega/README.md) there). To install the APK yourself instead, turn on
-**Settings → My Fire TV → Developer options → Apps from Unknown Sources** (wording varies by Fire OS version), then
+newer sticks that run Vega OS get [their own app](../vega/README.md) there). To install the APK yourself instead, turn
+on **Settings → My Fire TV → Developer options → Apps from Unknown Sources** (wording varies by Fire OS version), then
 open the APK with an app such as Downloader, from the [latest
-release](https://github.com/grimreaper-byte/reelhouse/releases/latest) or `http://<your Reelhouse>/android/`. With
-ADB debugging on, `adb connect <its address>` and `adb install` work too. **To pair it**, choose **Type the code (at
-home)** and enter Reelhouse's address and the code, with the box on the same network as Reelhouse.
+release](https://github.com/grimreaper-byte/reelhouse/releases/latest) or `http://<your Reelhouse>/android/`. With ADB
+debugging on, `adb connect <its address>` and `adb install` work too. **To pair it**, choose **Type the code (at
+home)** and enter the code, with the box on the same network as Reelhouse: the app finds Reelhouse there, and asks for
+its address only when nothing answers.
 
 ## Building
 
@@ -260,9 +261,11 @@ Install on a phone with USB or wireless debugging turned on: `adb install -r app
 1. In Reelhouse: **Settings → Remote access → Reelhouse app tunnel**, turn it on (for use away from home).
 2. In Reelhouse: **Your account → Apps and devices → Pair the Reelhouse app** (or, as an admin, for someone else:
    **Settings → Users** → the link button next to them).
-3. In the app: **Scan the QR code**. At home, you can also type the code with Reelhouse's address. Away from the
-   server, **Copy a link to send** in the same window makes a link for email or a message: tapped on the phone, a page
-   on Reelhouse's website hands it to the app as a `reelhouse://pair` link (the app asks first, then pairs).
+3. In the app: **Scan the QR code**. At home, you can also type the code, or a username and password: the app looks
+   for Reelhouse on the network as in step 4 (`PairViewModel.findFor`), and asks for the address too when none
+   answers. Away from the server, **Copy a link to send** in the same window makes a link for email or a message:
+   tapped on the phone, a page on Reelhouse's website hands it to the app as a `reelhouse://pair` link (the app asks
+   first, then pairs).
 4. On a TV (no camera), at home: **Sign in with your phone** broadcasts `reelhouse-discover v1` to UDP 8484 and
    waits 1.5 s for answers (`data/pairing/Discovery.kt`), takes the one Reelhouse that answers (or asks which, or
    for the address), and shows a code from `POST /api/auth/tv-code`, sent with the public half of a tunnel key it

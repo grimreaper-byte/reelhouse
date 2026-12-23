@@ -23,7 +23,7 @@ import {ChannelLogo} from './GuideScreen';
 import {Palette, Type} from './theme';
 import {usePhoneRemote} from './usePhoneRemote';
 
-const CONTROLS_MS = 5000;
+const CONTROLS_MS = 3000;
 
 /** Nothing over the picture; what's on (after changing channel); or that and the buttons. */
 type Controls = 'hidden' | 'info' | 'buttons';

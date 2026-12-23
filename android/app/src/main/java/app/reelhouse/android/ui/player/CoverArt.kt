@@ -7,7 +7,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.annotation.OptIn
@@ -35,16 +34,14 @@ private const val ROOM_DP = MARGIN_DP + WIDTH_DP
 
 /**
  * The poster of what's playing, in the left corner of Media3's bottom bar, as in the web player: the seek bar and the
- * times start beside it. It comes and goes with the middle buttons (Media3 slides the bar and the seek bar away, which
- * a picture taller than the bar can't do with them).
+ * times start beside it. It's one of the controls' own views, so it fades with them.
  */
 internal class CoverArt private constructor(
     private val view: PlayerView,
     private val image: ImageView,
     private val seekBar: View,
     private val times: View,
-    private val buttons: View,
-) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+) {
     private val seekBarStart = (seekBar.layoutParams as ViewGroup.MarginLayoutParams).marginStart
     private val timesStart = times.paddingStart
     private var shown: String? = null
@@ -85,18 +82,6 @@ internal class CoverArt private constructor(
         times.setPaddingRelative(timesStart + by, times.paddingTop, times.paddingEnd, times.paddingBottom)
     }
 
-    /** As clear as the middle buttons are: Media3 fades those out and in. */
-    override fun onPreDraw(): Boolean {
-        val alpha = if (buttons.visibility == View.VISIBLE) buttons.alpha else 0f
-        if (image.alpha != alpha) image.alpha = alpha
-        return true
-    }
-
-    // The frames are the window's: heard only while the player is in it.
-    override fun onViewAttachedToWindow(v: View) = v.viewTreeObserver.addOnPreDrawListener(this)
-
-    override fun onViewDetachedFromWindow(v: View) = v.viewTreeObserver.removeOnPreDrawListener(this)
-
     fun detach() {
         loading?.dispose()
     }
@@ -109,7 +94,6 @@ internal class CoverArt private constructor(
             val controls = view.findViewById<View>(androidx.media3.ui.R.id.exo_controller) as? FrameLayout ?: return null
             val seekBar = view.findViewById<View>(androidx.media3.ui.R.id.exo_progress) ?: return null
             val times = view.findViewById<View>(androidx.media3.ui.R.id.exo_time) ?: return null
-            val buttons = view.findViewById<View>(androidx.media3.ui.R.id.exo_center_controls) ?: return null
             if (seekBar.layoutParams !is ViewGroup.MarginLayoutParams) return null
             val density = view.resources.displayMetrics.density
             val image = ImageView(view.context).apply {
@@ -129,7 +113,7 @@ internal class CoverArt private constructor(
                     bottomMargin = (MARGIN_DP * density).toInt()
                 },
             )
-            return CoverArt(view, image, seekBar, times, buttons).also { view.addOnAttachStateChangeListener(it) }
+            return CoverArt(view, image, seekBar, times)
         }
     }
 }

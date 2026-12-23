@@ -8,7 +8,8 @@
 //
 // When only the sound (or the file's container) needs converting, the picture is copied as it is (decision.videoCopy):
 // no keyframes can be forced then, so the segments follow the file's own keyframes, from its index (Matroska Cues),
-// each starting at the first keyframe at least 6 s after the last. ffmpeg's segment muxer cuts at those times.
+// each starting at the first keyframe at least 6 s after the last. ffmpeg's segment muxer cuts at those times. The
+// sound is copied with it where the player takes it (decision.audioCopy), else it becomes stereo AAC.
 //
 // Either way a finished segment's video frame times are evened out before it's served (even-timestamps.js): files that
 // keep them to the millisecond (Matroska) would otherwise judder slightly in browsers.
@@ -41,6 +42,9 @@ const sessions = new Map();
 // Items whose copied-picture conversion failed: they're converted in full from then on (until Reelhouse restarts).
 const copyFailed = new Set();
 export const copyFailedFor = (itemId) => copyFailed.has(itemId);
+// Items whose sound couldn't be copied with the picture: it's converted from then on.
+const soundCopyFailed = new Set();
+export const soundCopyFailedFor = (itemId) => soundCopyFailed.has(itemId);
 // A run stops after this many copied segments and the next one carries on (keeps the cut list within Windows' command
 // line limit for long films). An object so tests can lower it.
 export const copyLimits = { segmentsPerRun: 1200 };
@@ -128,6 +132,8 @@ class HlsSession {
     this.duration = media.duration || item.duration || 0;
     // Copied pictures: segments start at the file's keyframes (decision.segmentStarts), else every SEGMENT_SECONDS.
     this.copy = !!decision.videoCopy && Array.isArray(decision.segmentStarts) && decision.segmentStarts.length > 0;
+    this.copySound = this.copy && !!decision.audioCopy;
+    this.served = false; // whether a player has had a segment
     this.starts = this.copy ? decision.segmentStarts : null;
     this.window = this.copy ? COPY_WINDOW : { aheadMax: AHEAD_MAX, aheadMin: AHEAD_MIN, keepBehind: KEEP_BEHIND };
     // Copy runs write straight to their own files (<run>-<n>.ts), never over another run's: finished ones are kept here.
@@ -258,13 +264,16 @@ class HlsSession {
         const ready = this.readyThrough(n);
         if (ready - n < this.window.aheadMin && ready + 1 < this.segmentCount) this.start(ready + 1);
       }
+      this.served = true;
       return this.evened(this.segmentPath(n));
     }
 
     // Will the running encoder reach n soon? Otherwise restart it at n (a seek). One it has made already and that's
     // been tidied away won't come again: back to where it started, say, after watching on from there.
     if (!this.proc || n < this.procStart || this.passed.has(n) || n > this.frontier() + 3) this.start(n);
-    return this.evened(await this.waitFor(n, gone));
+    const file = await this.waitFor(n, gone);
+    this.served = true;
+    return this.evened(file);
   }
 
   /** A finished segment file, its video frame times evened out first (once). Served as it is if that fails. */
@@ -340,6 +349,19 @@ class HlsSession {
       this.proc = null;
       if (proc.stoppedByUs || code === 0) return;
       const msg = stderr.trim().split('\n').slice(-3).join(' | ') || `ffmpeg exited with code ${code}`;
+      if (this.copySound) {
+        // Perhaps only the sound: converted from now on. A stream that has begun can't change its sound halfway, so
+        // that one ends here, and starting again has it converted.
+        soundCopyFailed.add(this.item.id);
+        log.warn(`Copying the sound of "${this.item.title}" failed at segment ${n} (${msg}); it will be converted from now on`);
+        if (this.served) {
+          this.procError = `Couldn't copy the sound: ${msg}`;
+          return;
+        }
+        this.copySound = false;
+        this.start(n);
+        return;
+      }
       if (this.copy) {
         // Something about the file that copying can't handle: convert it in full from the next start of playback.
         copyFailed.add(this.item.id);
@@ -441,6 +463,7 @@ class HlsSession {
       running: !!this.proc,
       encoder: this.encoder,
       videoCopy: this.copy,
+      audioCopy: this.copySound,
       reasons: this.decision.reasons,
       quality: this.decision.quality.id,
       lastActive: this.lastActive,
@@ -637,6 +660,11 @@ export function buildArgs(session, startSegment) {
  * segments from startSegment, and endRun removes the rest): many films (x265's default "open GOP") have frames after a
  * keyframe in the file that show before it, and ffmpeg can't time those when the keyframe is where it starts. It
  * squeezes them all into a tick or two, a hitch in the picture that also leaves the segment's frame times unevened.
+ *
+ * With the sound copied too (session.copySound) nothing is trimmed or shifted: ffmpeg's own moving of times to 0 is
+ * off, in the segments as well (where it moved the first one alone, by the B-frames' delay), and each run's times are
+ * put back exactly where they are in the film. The sound's frames are then the film's own in every run, so one run's
+ * sound carries on at the very frame where the run before stopped.
  */
 export function buildCopyArgs(session, startSegment) {
   const { media, item, decision } = session;
@@ -646,17 +674,24 @@ export function buildCopyArgs(session, startSegment) {
   const start = session.segmentStart(from);
   const last = Math.min(session.segmentCount, startSegment + copyLimits.segmentsPerRun);
   session.procEnd = last;
+  const copySound = !!audio && session.copySound;
+  // Where the run's time 0 is in the film: the time asked for, unless the times are moved so that they start at 0.
+  const zero = copySound && start > 0 ? start + COPY_SEEK_PAST : start;
   const cuts = [];
   for (let i = from + 1; i <= Math.min(last, session.segmentCount - 1); i++) {
-    cuts.push((session.segmentStart(i) - start - 0.05).toFixed(3));
+    cuts.push((session.segmentStart(i) - zero - 0.05).toFixed(3));
   }
 
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'];
   if (start > 0) args.push('-noaccurate_seek', '-seek_timestamp', '1', '-ss', (start + COPY_SEEK_PAST).toFixed(3));
+  // From the start as well: without a time ffmpeg counts from the file's first one, often the sound's, just before 0.
+  else if (copySound) args.push('-seek_timestamp', '1', '-ss', '0');
   args.push('-i', item.file_path, '-map', `0:${media.video.index}`);
   if (audio) args.push('-map', `0:${audio.index}`);
   args.push('-c:v', 'copy');
-  if (audio) {
+  if (copySound) {
+    args.push('-c:a', 'copy');
+  } else if (audio) {
     // Timestamps here count from the time asked for, so the keyframe is at -COPY_SEEK_PAST.
     const af = [start > 0 && `atrim=start=${-COPY_SEEK_PAST}`, ...volumeFilters(decision.volume)].filter(Boolean);
     if (af.length) args.push('-af', af.join(','));
@@ -668,8 +703,9 @@ export function buildCopyArgs(session, startSegment) {
   if (last < session.segmentCount) args.push('-t', (session.segmentStart(last) - start + 2).toFixed(3));
   args.push(
     '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-avoid_negative_ts', 'make_zero', '-max_muxing_queue_size', '2048',
-    '-f', 'segment', '-segment_format', 'mpegts', '-segment_format_options', `output_ts_offset=${start.toFixed(3)}`,
+    '-avoid_negative_ts', copySound ? 'disabled' : 'make_zero', '-max_muxing_queue_size', '2048',
+    '-f', 'segment', '-segment_format', 'mpegts',
+    '-segment_format_options', `output_ts_offset=${zero.toFixed(3)}${copySound ? ':avoid_negative_ts=disabled' : ''}`,
   );
   // Always a list: without one the muxer would cut every 2 s (a single cut past the end means none).
   args.push('-segment_times', cuts.length ? cuts.join(',') : String(Math.ceil(session.duration - start) + 3600));

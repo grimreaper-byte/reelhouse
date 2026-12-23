@@ -14,6 +14,13 @@ const ALWAYS_AUDIO = ['aac', 'mp3', 'flac', 'opus'];
 /** Pictures the server can copy into its segments that this player takes there (AV1 and VP9 don't go in MPEG-TS). */
 const COPIED = ['h264', 'hevc', 'hevc10'];
 
+/**
+ * Sound the server can copy into them with the picture, so that surround sound stays surround. AAC (7.1 is named apart:
+ * browsers can't take that) and both kinds of Dolby played so on the Fire TV Stick 4K Select, jumps included, on
+ * 22 December 2026.
+ */
+const COPIED_AUDIO = ['aac', 'ac3', 'eac3'];
+
 /** A codec in the server's names and how decodingInfo is asked about it. */
 interface Check {
   name: string;
@@ -54,6 +61,7 @@ export function capsFrom(supported: ReadonlySet<string>): Caps {
     // H.264, and HEVC where the TV decodes it. Without HEVC here the server would convert the whole picture of every
     // HEVC film with Dolby or DTS sound, or started from a point (an MKV; see NO_JUMPS in PlayerController.ts).
     copyVideo: video.filter(v => COPIED.includes(v)),
+    copyAudio: [...audio.filter(a => COPIED_AUDIO.includes(a)), 'aac-7.1'],
     mse: false,
     nativeHls: true,
   };

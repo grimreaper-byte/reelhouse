@@ -1,6 +1,6 @@
-// Finding Reelhouse on the home network (server/remote/discovery.js), for "Sign in with your phone": the Go library
-// sends the question as a broadcast (Vega's JavaScript has no UDP) and hands back the answers as they came; this
-// reads them.
+// Finding Reelhouse on the home network (server/remote/discovery.js), for every way of signing in at home: the Go
+// library sends the question as a broadcast (Vega's JavaScript has no UDP) and hands back the answers as they came;
+// this reads them.
 
 export interface FoundServer {
   id: string;

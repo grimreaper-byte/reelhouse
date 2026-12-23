@@ -53,12 +53,16 @@ export function browserCaps() {
     ].filter((k) => k && video.includes(k))
     : can('application/vnd.apple.mpegurl') && video.includes('h264') ? ['h264'] : [];
 
+  // Sound copied into them with the picture, so that surround sound stays surround (else it becomes stereo).
+  const copyAudio = mse && audio.includes('aac') && msePlays('audio/mp4; codecs="mp4a.40.2"') ? ['aac'] : [];
+
   const chromium = !!navigator.userAgentData?.brands?.some((b) => b.brand === 'Chromium');
   cached = {
     containers,
     video,
     audio,
     copyVideo,
+    copyAudio,
     // Chromium's MKV support is ffmpeg underneath, which undoes the header removal compression in
     // older MKVs. Other engines (Firefox) don't, and would play those files without a picture.
     mkvContentEncoding: chromium,

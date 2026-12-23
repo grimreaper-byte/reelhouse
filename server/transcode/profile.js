@@ -60,7 +60,7 @@ export function selectAudio(media, audioIndex) {
 
 /**
  * @param media   ffprobe summary
- * @param caps    { containers: [], video: [], audio: [] } as reported by the client
+ * @param caps    { containers: [], video: [], audio: [], copyVideo: [], copyAudio: [] } as reported by the client
  * @param opts    { quality, audioIndex, burnSubtitle (stream index of an image subtitle) }
  */
 export function decide(media, caps = {}, opts = {}) {
@@ -130,10 +130,20 @@ export function decide(media, caps = {}, opts = {}) {
     directIfNoCopy = true;
   }
   const videoCopy = reasons.length > 0 && reasons.every(soundOrContainer) && copyable;
+  // The sound travels as it is too when the player can play it and takes it in a stream (caps.copyAudio), so that
+  // surround sound stays surround: only the file around them is new then. Else it becomes stereo AAC.
+  const audioCopy = videoCopy && !!audio && !volume && STREAM_AUDIO.includes(audio.codec)
+    && (caps.audio || []).includes(audio.codec) && (caps.copyAudio || []).includes(streamAudioKey(audio));
   return {
-    mode: reasons.length ? 'hls' : 'direct', reasons, quality, audio, burnSubtitle, audioOffsetMs, subtitleOffsetMs, volume, videoCopy, directIfNoCopy,
+    mode: reasons.length ? 'hls' : 'direct', reasons, quality, audio, burnSubtitle, audioOffsetMs, subtitleOffsetMs, volume, videoCopy, audioCopy, directIfNoCopy,
   };
 }
+
+/** Sound that goes into MPEG-TS segments as it is. */
+const STREAM_AUDIO = ['aac', 'ac3', 'eac3'];
+
+/** Sound as a player names it in caps.copyAudio: AAC beyond 5.1 apart, as browsers can't take that out of a stream. */
+const streamAudioKey = (audio) => (audio.codec === 'aac' && audio.channels > 6 ? 'aac-7.1' : audio.codec);
 
 /** Frames at this rate don't fall on whole milliseconds (23.976, 24, 29.97, 30, 60 fps…; 25 and 50 fps do). */
 function millisecondJudder(fps) {

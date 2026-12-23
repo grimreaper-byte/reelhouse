@@ -390,11 +390,20 @@ export function subtitleLabel(s: SubtitleTrack): string {
   return distinct([...trackNameParts(s.language, s.title), s.forced && 'Forced', s.external && 'File']).join(' · ');
 }
 
-/** One line for the top bar: how the item is being played, and why it's converted. */
+/**
+ * One line for the top bar: how the item is being played, and why it's converted. In a stream with the file's own picture
+ * only the sound can be different: that's said, with its reason (the file around them is nobody's concern).
+ */
 export function playbackSummary(info: PlaybackInfo, qualityLabel: string | null): string {
   const q = qualityLabel ? ` · ${qualityLabel}` : '';
   if (info.mode !== 'hls') return `Direct play${q}`;
   const reasons = info.reasons ?? [];
+  if (info.videoCopy) {
+    if (info.audioIndex === null) return 'Original picture';
+    if (info.audioCopy) return 'Original picture and sound';
+    const why = reasons.filter(r => !r.endsWith(' container') && !r.startsWith('MKV '));
+    return `Original picture, stereo sound${why.length > 0 ? ` (${why.join(', ')})` : ''}`;
+  }
   return `Converting${q}${reasons.length > 0 ? ` (${reasons.join(', ')})` : ''}`;
 }
 

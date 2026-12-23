@@ -8,7 +8,7 @@ import { getAccessibleItem, recordProgress, adjacentEpisodes, serializeMany, pla
 import {
   decide, directContentType, qualitiesFor, selectAudio, QUALITIES, MAX_AUDIO_OFFSET_MS, MAX_SUBTITLE_OFFSET_MS,
 } from '../transcode/profile.js';
-import { copyFailedFor, copySegmentStarts, createSession, getSession, listSessions } from '../transcode/hls.js';
+import { copyFailedFor, copySegmentStarts, createSession, getSession, listSessions, soundCopyFailedFor } from '../transcode/hls.js';
 import { subtitleVtt } from '../transcode/subtitles.js';
 import { MAX_BOOST_DB } from '../transcode/volume.js';
 import { believedForced } from '../media/forced.js';
@@ -165,6 +165,7 @@ router.post('/playback/:id', requireUser, async (req, res) => {
     if (starts) decision.segmentStarts = starts;
     else if (decision.directIfNoCopy) Object.assign(decision, { mode: 'direct', reasons: [], videoCopy: false });
     else decision.videoCopy = false;
+    decision.audioCopy &&= decision.videoCopy && !soundCopyFailedFor(row.id);
   }
   const token = signPlayToken(req.user.id, row.id);
   let url;
@@ -186,6 +187,7 @@ router.post('/playback/:id', requireUser, async (req, res) => {
     qualityLabel: decision.quality.label,
     reasons: decision.reasons,
     videoCopy: decision.videoCopy,
+    audioCopy: decision.audioCopy,
   });
 
   let next = null;
@@ -204,6 +206,8 @@ router.post('/playback/:id', requireUser, async (req, res) => {
     reasons: decision.reasons,
     // Converting only the sound (or the file around the picture): the picture is copied as it is.
     videoCopy: decision.mode === 'hls' && decision.videoCopy,
+    // The sound copied with it (surround stays surround); else it's converted to stereo.
+    audioCopy: decision.mode === 'hls' && decision.audioCopy,
     // Where the stream's time 0 is in the film (seconds): a copied picture starts with the film's first keyframe,
     // a little after 0 in some films (see copySegmentStarts).
     timelineStart: decision.mode === 'hls' && decision.videoCopy ? decision.segmentStarts[0] : 0,
@@ -359,6 +363,7 @@ router.post('/progress', requireUser, (req, res) => {
       reasons: session?.decision.reasons || [],
       qualityLabel: session?.decision.quality.label,
       videoCopy: !!session?.copy,
+      audioCopy: !!session?.copySound,
     });
   }
   res.json(result);

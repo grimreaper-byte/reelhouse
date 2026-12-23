@@ -309,12 +309,12 @@ the rest of the machine).
 2. Forward **UDP 51821** to this computer on your router, or turn on UPnP. With Docker, also publish the port
    (`- "51821:51821/udp"`), unless the container uses host networking.
 3. **Phones and tablets:** pair each one from **Your account → Apps and devices → Pair the Reelhouse app**: scan the
-   QR code in the app, or type the code while at home. Each device gets its own key; signing it out removes it. An
-   admin can also make the code for someone else, without their password: **Settings → Users**, the link button next
-   to them. For a phone that isn't with you, **Copy a link to send** makes a link to email or message instead. Tapped
-   on the phone, it opens the app through a page on Reelhouse's website (`reelhouseapp.com/pair/`), which never sees
-   the code: that's after the `#`. It works once and lasts a day, even after the pairing window is closed, which lists
-   the links not used yet so you can call them back.
+   QR code in the app, or type the code while at home (the app finds Reelhouse on the network, so the code is all you
+   type). Each device gets its own key; signing it out removes it. An admin can also make the code for someone else,
+   without their password: **Settings → Users**, the link button next to them. For a phone that isn't with you, **Copy
+   a link to send** makes a link to email or message instead. Tapped on the phone, it opens the app through a page on
+   Reelhouse's website (`reelhouseapp.com/pair/`), which never sees the code: that's after the `#`. It works once and
+   lasts a day, even after the pairing window is closed, which lists the links not used yet so you can call them back.
 
    **TVs** (a Fire TV with Fire OS or Vega OS, or an Android TV box) have no camera and nothing to tap a link on. At
    home a TV signs in with a code ([Signing in a TV](#signing-in-a-tv)) and gets its own tunnel key then. Away from
@@ -411,21 +411,25 @@ HDR video is tone-mapped to SDR and interlaced video is deinterlaced when conver
 
 When only the sound (or the file type) needs converting, the picture is copied as it is and just the sound is
 converted: for example a 4K MKV with Dolby Digital Plus (EAC3) sound in Firefox, which can show the picture but not
-play that sound. That costs next to nothing, where converting a 4K picture can be slower than real time. It works
-for MKV files in the web player; the log and **Activity** say "the picture copied as it is". If the browser
-can't show the copied picture, the player switches to converting it within a few seconds. Choosing a lower quality
-converts the picture as before. MKV files keep their frame times to the millisecond (a 23.976 fps film's frames come
-41 or 42 ms apart instead of 41.7), which browsers would show as a slight judder; Reelhouse puts the copied frames
-back on their even times as it hands each piece out. Each time copying resumes (it pauses when it's well ahead of
-the player), it starts one piece early so that frames shown before a keyframe keep their place; many films (x265's
-"open GOP") have them, and starting at the keyframe itself would bunch them into a hitch. Firefox plays MKV files
-itself but shows each frame at its stamped time, so it judders (and drops frames) on those millisecond times: it gets
-such files copied this way even when it could play them directly, whenever the frame rate doesn't fall on whole
-milliseconds (23.976, 24, 29.97, 30 or 60 fps; 25 and 50 fps play directly). The sound then comes as stereo AAC. A file
-without a keyframe index still plays directly. Chromium browsers play MKVs directly as before. In about one film in
-twenty the picture starts a little after the sound (by up to half a second); a copied stream then starts with the
-picture (the moment of sound before it is left out), so that every piece lines up, and the player still shows film
-time and keeps subtitles in step.
+play that sound. That costs next to nothing, where converting a 4K picture can be slower than real time. It works for
+MKV files. Sound the player can take in such a stream is copied too, so surround sound stays surround: AAC up to 5.1
+in browsers, and Dolby Digital, Dolby Digital Plus and AAC on Fire TV sticks with Vega OS, where the TV takes them.
+Other sound becomes stereo AAC. The player says which: "Original picture and sound", or "Original picture, stereo
+sound" with the reason; so do **Activity** and the log. If the copied sound doesn't play, it's converted; if the
+copied picture doesn't show, the player switches to converting it within a few seconds. Choosing a lower quality
+converts both.
+
+MKV files keep their frame times to the millisecond (a 23.976 fps film's frames come 41 or 42 ms apart instead of
+41.7), which browsers would show as a slight judder; Reelhouse puts the copied frames back on their even times as it
+hands each piece out. Each time copying resumes (it pauses when it's well ahead of the player), it starts one piece
+early so that frames shown before a keyframe keep their place; many films (x265's "open GOP") have them, and starting
+at the keyframe itself would bunch them into a hitch. Firefox plays MKV files itself but shows each frame at its
+stamped time, so it judders (and drops frames) on those millisecond times: it gets such files copied this way even
+when it could play them directly, whenever the frame rate doesn't fall on whole milliseconds (23.976, 24, 29.97, 30 or
+60 fps; 25 and 50 fps play directly). A file without a keyframe index still plays directly. Chromium browsers play
+MKVs directly as before. In about one film in twenty the picture starts a little after the sound (by up to half a
+second); a copied stream then starts with the picture (the moment of sound before it is left out), so that every piece
+lines up, and the player still shows film time and keeps subtitles in step.
 
 Converting 4K is heavy: the GPU only encodes, so the original is decoded (and HDR tone-mapped) by the processor. A
 4K 10-bit HEVC film may not convert to a lower quality smoothly on a small server, such as one with a 2-core laptop
@@ -774,6 +778,10 @@ Android TV box) and the Kodi add-on can sign in by showing a code that you appro
    A TV on another network isn't listed; type its code instead.
 3. The TV signs in to your account within a few seconds, with your watch history, and appears under **Apps and
    devices**, where you can sign it out. With the app tunnel on, a Reelhouse app TV gets its own tunnel key too.
+
+The other way round works too: make a code in **Your account → Apps and devices → Pair the Reelhouse app** and type it
+on the TV (**Type the code (at home)**, or **Type a pairing code** on Vega OS). The TV finds Reelhouse the same way,
+so only the code is typed. **Sign in with a password instead** finds it too, and asks for your username and password.
 
 A code lasts 10 minutes and works once, and only the TV that asked for it can collect the sign-in. Wrongly typed
 codes count as failed sign-ins: after 8 in a row, that person can't approve typed codes for 15 minutes.

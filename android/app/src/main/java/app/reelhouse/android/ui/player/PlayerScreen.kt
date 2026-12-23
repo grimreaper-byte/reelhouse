@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -236,7 +237,8 @@ fun PlayerScreen(
                     setShowSubtitleButton(false) // the top bar has the app's own menus
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     keepScreenOn = true
-                    controllerShowTimeoutMs = if (remote) REMOTE_CONTROLS_MS else 4000
+                    controllerShowTimeoutMs = CONTROLS_MS
+                    fadeControlsTogether(this)
                     setControllerVisibilityListener(
                         PlayerView.ControllerVisibilityListener { v ->
                             controls = v == View.VISIBLE
@@ -326,7 +328,12 @@ fun PlayerScreen(
                     v.requestFocus()
                 )
         }
-        AnimatedVisibility(!inPip && (controls || ui.error != null || ui.loading), enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+        AnimatedVisibility(
+            !inPip && (controls || ui.error != null || ui.loading),
+            enter = fadeIn(tween(CONTROLS_FADE_MS)), // with the player's controls at the bottom
+            exit = fadeOut(tween(CONTROLS_FADE_MS)),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
             TopBar(
                 ui, vm.qualityLabel(), onBack = onBack, onMenu = { menu = it },
                 onCast = if (!remote && targets.isNotEmpty() && ui.item != null) ({ casting = true }) else null,
@@ -576,8 +583,6 @@ private fun UpNext(next: Item, seconds: Int, fromCredits: Boolean, onPlay: () ->
     }
 }
 
-/** On a TV the controls go after this long, as on the Vega app and the live player. */
-internal const val REMOTE_CONTROLS_MS = 5000
 private const val REMOTE_SKIP_MS = 10_000L
 private const val EPISODE_BUTTONS_MIN_DP = 480
 private val UP_NEXT_PICTURE = 112.dp

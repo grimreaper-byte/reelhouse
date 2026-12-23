@@ -92,13 +92,13 @@ import app.reelhouse.android.ui.common.startFocus
 import app.reelhouse.android.ui.components.Button
 import app.reelhouse.android.ui.components.OutlinedButton
 import app.reelhouse.android.ui.player.BoostPanel
+import app.reelhouse.android.ui.player.CONTROLS_MS
 import app.reelhouse.android.ui.player.ChoiceSheet
 import app.reelhouse.android.ui.player.ImmersiveLandscape
-import app.reelhouse.android.ui.player.PipBounds
-import app.reelhouse.android.ui.player.PipButton
 import app.reelhouse.android.ui.player.MediaKeyActions
 import app.reelhouse.android.ui.player.MediaKeysFor
-import app.reelhouse.android.ui.player.REMOTE_CONTROLS_MS
+import app.reelhouse.android.ui.player.PipBounds
+import app.reelhouse.android.ui.player.PipButton
 import app.reelhouse.android.ui.player.pipSource
 import app.reelhouse.android.ui.player.rememberInPip
 import app.reelhouse.android.ui.player.rememberPip
@@ -107,8 +107,6 @@ import app.reelhouse.android.ui.player.volumeChoices
 import app.reelhouse.android.ui.theme.Palette
 import app.reelhouse.android.ui.theme.PressRipple
 import kotlinx.coroutines.delay
-
-private const val HIDE_CONTROLS_MS = 3000L
 
 /** The menus of the top bar. */
 private enum class LiveMenu { Quality, Settings }
@@ -179,7 +177,7 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
     // The controls get out of the picture's way while it plays.
     LaunchedEffect(controls, ui.playing, ui.radio, picking, keys) {
         if (controls && ui.playing && !ui.radio && !picking) {
-            delay(if (remote) REMOTE_CONTROLS_MS.toLong() else HIDE_CONTROLS_MS)
+            delay(CONTROLS_MS.toLong())
             controls = false
             atButtons = false
         }

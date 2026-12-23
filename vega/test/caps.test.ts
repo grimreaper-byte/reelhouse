@@ -11,6 +11,7 @@ describe('caps', () => {
     expect(caps.containers).not.toContain('avi');
     expect(caps.audioTracks).toBe(false);
     expect(caps.copyVideo).toEqual(['h264', 'hevc']);
+    expect(caps.copyAudio).toEqual(['aac', 'eac3', 'aac-7.1']); // Dolby only where the TV takes it
   });
 
   test('asked once; a check that fails counts as no', async () => {
@@ -42,6 +43,7 @@ describe('caps', () => {
     expect(caps.audio).toEqual(['aac', 'mp3', 'flac', 'opus']);
     expect(caps.video).toEqual(['h264', 'hevc', 'hevc10', 'av1', 'vp9']);
     expect(caps.copyVideo).toEqual(['h264', 'hevc', 'hevc10']); // not AV1 or VP9: they don't go in MPEG-TS
+    expect(caps.copyAudio).toEqual(['aac', 'aac-7.1']);
   });
 
   test('10-bit HEVC is asked at 1080p; 4K files are asked about at their own size', () => {

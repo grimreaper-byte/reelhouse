@@ -41,6 +41,7 @@ function from(where = {}) {
 }
 
 async function call(method, p, { token, body, where } = {}) {
+  if (method !== 'GET') for (const s of streams) s.mark(); // what it sets off may be heard before its answer is
   const res = await fetch(base + p, {
     method,
     headers: { ...H, ...from(where), ...(token ? { authorization: `Bearer ${token}` } : {}) },
@@ -87,11 +88,14 @@ async function listen(token, query, where) {
       // closed
     }
   })();
+  const counted = {}; // of each type, how many came before the last call, or were waited for already
   const stream = {
     events,
+    mark: () => events.forEach((e) => { counted[e.type] = stream.of(e.type).length; }),
     of: (type) => events.filter((e) => e.type === type).map((e) => e.data),
+    /** The event set off by the last call, whether it's here already or still to come. */
     async next(type, timeout = 2000) {
-      const seen = stream.of(type).length;
+      const seen = counted[type] || 0;
       const deadline = Date.now() + timeout;
       while (stream.of(type).length <= seen) {
         if (Date.now() > deadline) throw new Error(`no ${type} event`);
@@ -100,6 +104,7 @@ async function listen(token, query, where) {
           setTimeout(r, 50);
         });
       }
+      counted[type] = stream.of(type).length;
       return stream.of(type).at(-1);
     },
     close: () => controller.abort(),
@@ -376,6 +381,7 @@ test('a device that goes away drops off the list, and the phones are told to loo
   const phoneStream = await listen(phone, 'controller=1');
   const tvStream = await listen(tv, 'target=tv');
   const [target] = await targets(phone);
+  phoneStream.mark(); // it heard of the TV arriving
   tvStream.close();
   await phoneStream.next('remote-targets');
   await until(async () => (await targets(phone)).length === 0);

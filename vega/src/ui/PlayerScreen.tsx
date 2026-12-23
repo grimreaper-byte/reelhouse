@@ -42,7 +42,7 @@ const SKIP_FORWARD_S = 30;
 const WIND_S = 10;
 /** The subtitles' size as a part of the screen's height: Media3's own, so they're as big as on the Android app. */
 const CUE_SIZE = 0.0533;
-const CONTROLS_MS = 5000;
+const CONTROLS_MS = 3000;
 /** The poster in the controls' corner (2:3), in the Android app's sizes (CoverArt.kt), and the room made for it. */
 const ART_WIDTH = 56;
 const ART_MARGIN = 12;
