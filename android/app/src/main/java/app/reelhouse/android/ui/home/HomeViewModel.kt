@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.reelhouse.android.AppContainer
 import app.reelhouse.android.data.api.ApiException
+import app.reelhouse.android.data.events.changesHome
 import app.reelhouse.android.data.model.Hub
 import app.reelhouse.android.ui.common.refreshOnServerEvents
 import kotlinx.coroutines.CancellationException
@@ -35,8 +36,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             c.connection.state.map { it.route?.baseUrl }.distinctUntilChanged().collect { base -> if (base != null) load() }
         }
-        // New files, metadata, and watching on another device change what Home shows.
-        refreshOnServerEvents(c) { if (c.connection.baseUrl != null) load() }
+        refreshOnServerEvents(c, ::changesHome) { if (c.connection.baseUrl != null) load() }
     }
 
     fun refresh() {

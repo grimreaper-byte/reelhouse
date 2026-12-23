@@ -78,6 +78,13 @@ sealed interface ServerEvent {
     data class RemoteCommandReceived(val command: RemoteCommand) : ServerEvent
 }
 
+/**
+ * Whether Home may look different after [e]: new files and metadata, something watched on another device, Live TV's
+ * channels in Continue Watching. Not the phone remote's events: every device that plays sends one every few seconds, and
+ * Home would be loaded again for each.
+ */
+fun changesHome(e: ServerEvent): Boolean = e is ServerEvent.LibraryChanged || e is ServerEvent.StateChanged || e is ServerEvent.LiveTvChanged
+
 /** Parses one server-sent event (server/events.js). Null for events the app doesn't use. */
 fun parseServerEvent(type: String?, data: String): ServerEvent? = runCatching {
     val obj = AppJson.parseToJsonElement(data).jsonObject

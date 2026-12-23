@@ -1,9 +1,10 @@
 // Home's "Watched by Others" row.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb, closeDb, run, get } from '../server/db.js';
+import { openDb, closeDb, run, get, all } from '../server/db.js';
 import { loadUser } from '../server/auth.js';
 import { watchedByOthers } from '../server/hubs.js';
+import { clearStreams, reportStream, startStream } from '../server/activity.js';
 
 const now = Date.now();
 const DAY = 24 * 3600 * 1000;
@@ -103,6 +104,50 @@ test('someone who keeps their viewing to themselves is left out', () => {
     assert.deepEqual(list.find((i) => i.title === 'Heat').watchedBy, ['alex']);
   } finally {
     run('UPDATE users SET share_watching = 1 WHERE id = 4');
+  }
+});
+
+test('two people watching at once: their cards keep their places, whoever\'s player reported last', () => {
+  const dave = loadUser(1);
+  const before = all('SELECT * FROM user_state');
+  const t = Date.now();
+  const play = (playId, userId, itemId, at) => startStream(playId, { userId, username: `user ${userId}`, itemId, title: 'x', client: 'a TV', ip: '10.0.0.1', mode: 'direct' }, at);
+  // A player's report, every 10 seconds: the place is saved, and Activity hears of it.
+  const report = (playId, userId, itemId, at, state = 'playing') => {
+    watch(userId, itemId, { at, watched: 0, position: 600 });
+    reportStream(playId, { userId, state }, at);
+  };
+  try {
+    play('a', 3, ids.old, t - 600000); // alex started ten minutes ago, jo five
+    play('j', 4, ids.up, t - 300000);
+    report('a', 3, ids.old, t - 10000);
+    report('j', 4, ids.up, t - 5000);
+    for (let i = 0; i < 4; i++) {
+      report('a', 3, ids.old, t + i * 10000);
+      assert.deepEqual(titles(watchedByOthers(dave, [1, 2])).slice(0, 2), ['Up', 'Old Film'], 'the one started last is first');
+      report('j', 4, ids.up, t + i * 10000 + 5000);
+      assert.deepEqual(titles(watchedByOthers(dave, [1, 2])).slice(0, 2), ['Up', 'Old Film'], 'and stays there');
+    }
+    assert.equal(watchedByOthers(dave, [1, 2])[1].watchedAt, t + 30000, 'when it was last watched is still said');
+
+    // Both on the same film: their faces keep their places too.
+    play('a2', 3, ids.heat, t + 40000);
+    play('j2', 4, ids.heat, t + 50000);
+    for (let i = 6; i < 9; i++) {
+      report('j2', 4, ids.heat, t + i * 10000);
+      report('a2', 3, ids.heat, t + i * 10000 + 5000);
+      const heat = watchedByOthers(dave, [1, 2])[0];
+      assert.deepEqual([heat.title, ...heat.watchedBy], ['Heat', 'jo', 'alex']);
+      assert.equal(heat.watchedAt, t + i * 10000 + 5000, 'the latest of the two');
+    }
+
+    // Started, but nothing saved yet (under 30 seconds in): an old card isn't brought to the front for it.
+    play('a3', 3, ids.ep1, t + 90000);
+    assert.equal(titles(watchedByOthers(dave, [1, 2]))[0], 'Heat');
+  } finally {
+    clearStreams();
+    run('DELETE FROM user_state');
+    for (const r of before) watch(r.user_id, r.item_id, { at: r.updated_at, watched: r.watched, position: r.position });
   }
 });
 

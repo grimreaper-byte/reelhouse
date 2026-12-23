@@ -2,7 +2,9 @@ package app.reelhouse.android.data.events
 
 import app.reelhouse.android.data.model.Defaults
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The events server/events.js sends, as the app reads them. */
@@ -62,5 +64,19 @@ class ServerEventTest {
         assertNull(parseServerEvent("hello", """{"version":1}"""))
         assertNull(parseServerEvent("something-new", """{}"""))
         assertNull(parseServerEvent("library", "not json"))
+    }
+
+    @Test
+    fun `Home is loaded again for what it shows, not for every few seconds of someone's film`() {
+        val state = """{"targetId":"t1","state":{"itemId":5,"title":"Heat","state":"playing","position":600},"controls":null}"""
+        val playing = parseServerEvent("remote-state", state)
+        assertTrue(playing is ServerEvent.RemoteStateChanged)
+        assertFalse(changesHome(playing!!))
+        for (type in listOf("remote-targets", "remote-hello")) assertFalse(type, changesHome(parseServerEvent(type, "{}")!!))
+        assertFalse(changesHome(parseServerEvent("requests", """{"enabled":true,"count":3}""")!!))
+        assertTrue(changesHome(parseServerEvent("library", """{"libraryId":2,"version":17,"added":3}""")!!))
+        assertTrue(changesHome(parseServerEvent("state", """{"itemIds":[11]}""")!!))
+        assertTrue(changesHome(parseServerEvent("state", """{"itemIds":[]}""")!!)) // a channel in Continue Watching
+        assertTrue(changesHome(ServerEvent.LiveTvChanged))
     }
 }

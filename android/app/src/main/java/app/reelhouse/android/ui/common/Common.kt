@@ -52,7 +52,7 @@ fun AppContainer.errorText(e: Throwable): String = when (e) {
 
 /** Calls [refresh] when the server reports a change that [matters] (a few events in a row make one refresh). */
 @OptIn(FlowPreview::class)
-fun ViewModel.refreshOnServerEvents(c: AppContainer, matters: (ServerEvent) -> Boolean = { true }, refresh: suspend () -> Unit) {
+fun ViewModel.refreshOnServerEvents(c: AppContainer, matters: (ServerEvent) -> Boolean, refresh: suspend () -> Unit) {
     viewModelScope.launch {
         c.live.events.filter { it is ServerEvent.Resync || matters(it) }.debounce(700).collect { refresh() }
     }
