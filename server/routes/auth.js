@@ -4,8 +4,8 @@ import { get, run, all } from '../db.js';
 import {
   hashPassword, verifyPassword, validatePassword, validateUsername, createSession, destroySession,
   destroyOtherSessions, setSessionCookie, clearSessionCookie, requireUser, requireAdmin, userCount, loadUser, clientIp,
-  isPrivateIp, ipInCidr, viaUntrustedProxy, loginBlocked, recordLoginFailure, clearLoginFailures, listDevices, removeDevice,
-  renameDevice, RenameError,
+  isPrivateIp, ipInCidr, viaUntrustedProxy, loginBlocked, tryLogin, recordLoginFailure, clearLoginFailures,
+  listDevices, removeDevice, renameDevice, RenameError,
 } from '../auth.js';
 import { renamedSession } from '../remote.js';
 import { appDefaults, getSetting, serverId } from '../settings.js';
@@ -79,7 +79,10 @@ router.post('/setup', async (req, res) => {
   res.json({ user: loadUser(Number(r.lastInsertRowid)) });
 });
 
-/** Checks a username/password sign-in (rate-limited per IP). Sends the error itself and returns null on failure. */
+/**
+ * Checks a username/password sign-in (wrong tries are limited per address). Sends the error itself and returns null on
+ * failure.
+ */
 async function checkCredentials(req, res) {
   const ip = clientIp(req);
   const wait = loginBlocked(ip);
@@ -94,13 +97,12 @@ async function checkCredentials(req, res) {
   }
   const row = get('SELECT id, password_hash FROM users WHERE username = ?', username.trim());
   // Always run a hash check so response timing doesn't reveal which usernames exist.
-  const ok = await verifyPassword(password, row?.password_hash || 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$' + 'A'.repeat(86) + '==');
-  if (!row || !ok) {
-    recordLoginFailure(ip);
+  const hash = row?.password_hash || 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$' + 'A'.repeat(86) + '==';
+  const ok = await tryLogin(ip, row?.id, async () => (await verifyPassword(password, hash)) && !!row);
+  if (!ok) {
     res.status(401).json({ error: 'Incorrect username or password' });
     return null;
   }
-  clearLoginFailures(ip);
   return row;
 }
 
@@ -178,14 +180,13 @@ router.get('/me/tv-codes', requireUser, (req, res) => res.json({ tvs: waitingTvC
 
 router.post('/me/tv-codes/approve', requireUser, (req, res) => {
   const id = req.body?.id ? String(req.body.id) : null;
-  // A typed code can be guessed at, so wrong ones count as failed sign-ins (per person, not per address).
+  // A typed code can be guessed at, so wrong ones count as failed sign-ins (per person, not per address). A right one
+  // doesn't forget them: it may be for a TV code the person asked for themselves.
   const key = `tv-code:${req.user.id}`;
   const wait = id ? 0 : loginBlocked(key);
   if (wait) return res.status(429).json({ error: `Too many wrong codes. Try again in ${Math.ceil(wait / 60)} minute(s).` });
   try {
-    const tv = approveTvCode(req.user, req, { id, code: req.body?.code });
-    if (!id) clearLoginFailures(key);
-    res.json({ tv });
+    res.json({ tv: approveTvCode(req.user, req, { id, code: req.body?.code }) });
   } catch (err) {
     if (!id && err instanceof TvCodeError && err.status === 404) recordLoginFailure(key);
     tvCodeError(res, err);
@@ -226,7 +227,7 @@ router.post('/auth/pair', (req, res) => {
     recordLoginFailure(ip);
     return res.status(401).json({ error: 'That pairing code is wrong, already used or expired. Make a new one in Reelhouse.' });
   }
-  clearLoginFailures(ip);
+  clearLoginFailures(ip, result.user.id);
   res.json({ token: result.token, user: result.user, tunnel: result.tunnel, server: { name: getSetting('serverName'), version: VERSION } });
 });
 
@@ -301,9 +302,13 @@ router.get('/users/:id/avatar', requireUser, async (req, res) => {
 });
 
 router.post('/me/password', requireUser, async (req, res) => {
+  // Wrong current passwords are limited per person: a device left signed in is no place to guess the password at.
+  const key = `password:${req.user.id}`;
+  const wait = loginBlocked(key);
+  if (wait) return res.status(429).json({ error: `Too many failed attempts. Try again in ${Math.ceil(wait / 60)} minute(s).` });
   const { current, next } = req.body || {};
   const row = get('SELECT password_hash FROM users WHERE id = ?', req.user.id);
-  if (!(await verifyPassword(String(current || ''), row.password_hash))) {
+  if (!(await tryLogin(key, req.user.id, () => verifyPassword(String(current || ''), row.password_hash)))) {
     return res.status(400).json({ error: 'Current password is incorrect' });
   }
   const err = validatePassword(next);

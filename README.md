@@ -378,7 +378,7 @@ forwarded too. On Linux (non-root) or in Docker, set `REELHOUSE_ACME_PORT=8080` 
 Certificates renew automatically.
 
 Your server is then at `https://yourname.duckdns.org:8443`. Use strong passwords: the sign-in page is on the internet.
-Logins are rate-limited.
+After 8 wrong tries, nobody can sign in from that address for 15 minutes.
 
 **Your own reverse proxy** (Caddy, nginx, Cloudflare Tunnel and the like) in front of Reelhouse: turn on **Settings →
 Server → Behind a reverse proxy** and restart Reelhouse, so it sees each device's own address. Until then it sees only
@@ -784,7 +784,7 @@ on the TV (**Type the code (at home)**, or **Type a pairing code** on Vega OS). 
 so only the code is typed. **Sign in with a password instead** finds it too, and asks for your username and password.
 
 A code lasts 10 minutes and works once, and only the TV that asked for it can collect the sign-in. Wrongly typed
-codes count as failed sign-ins: after 8 in a row, that person can't approve typed codes for 15 minutes.
+codes count as failed sign-ins: after 8 of them, that person can't approve typed codes for 15 minutes.
 
 The TV finds Reelhouse by asking the home network on **UDP port 8484**. Reelhouse answers only addresses on a home
 network, with its name, its id and its port. That works for a Windows or Linux install (on Windows, allowing Node.js

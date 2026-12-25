@@ -337,36 +337,79 @@ export function verifyPlayToken(token, itemId) {
 
 // ---------- login throttling ----------
 
-const failures = new Map(); // ip -> { count, until, last }
+// Wrong tries are counted per address (typed TV codes and Change password: per person). Each is kept with the account
+// it was at, and a sign-in that works forgets only its own account's: someone with an account of their own could
+// otherwise sign in between guesses at somebody else's password and never be locked out.
+const failures = new Map(); // key -> { wrong: Map(account id -> how many), checking, until, last }
 const MAX_FAILURES = 8;
 const LOCKOUT_MS = 15 * 60 * 1000;
+// What a try at no known account counts for: a name nobody has, or a wrong code. No sign-in forgets these (if one did,
+// the lock would tell which names exist).
+const NO_ACCOUNT = 0;
 
-export function loginBlocked(ip) {
-  const f = failures.get(ip);
-  if (!f) return 0;
-  if (f.until && f.until > Date.now()) return Math.ceil((f.until - Date.now()) / 1000);
-  if (f.until && f.until <= Date.now()) failures.delete(ip);
-  return 0;
-}
+const wrongTries = (f) => [...f.wrong.values()].reduce((sum, n) => sum + n, 0);
+// Over: its lock has ended, or its last wrong try was longer ago than a lock lasts.
+const isOver = (f, now) => !f.checking && (f.until ? f.until <= now : now - f.last >= LOCKOUT_MS);
 
-export function recordLoginFailure(ip) {
+function failuresOf(key) {
   const now = Date.now();
-  // Forget stale entries so many distinct attackers can't grow this map without bound.
+  // Forget the ones that are over, so many distinct attackers can't grow this map without bound.
   if (failures.size > 1000) {
-    for (const [key, v] of failures) if (v.until < now && now - v.last > LOCKOUT_MS) failures.delete(key);
+    for (const [k, f] of failures) if (isOver(f, now)) failures.delete(k);
   }
-  const f = failures.get(ip) || { count: 0, until: 0, last: 0 };
-  f.count++;
-  f.last = now;
-  if (f.count >= MAX_FAILURES) {
-    f.until = now + LOCKOUT_MS;
-    f.count = 0;
+  let f = failures.get(key);
+  if (!f || isOver(f, now)) {
+    f = { wrong: new Map(), checking: 0, until: 0, last: now };
+    failures.set(key, f);
   }
-  failures.set(ip, f);
+  return f;
 }
 
-export function clearLoginFailures(ip) {
-  failures.delete(ip);
+/** How many seconds [key] has to wait before its next try; 0: none. */
+export function loginBlocked(key) {
+  const f = failures.get(key);
+  const now = Date.now();
+  if (!f || isOver(f, now)) return 0;
+  if (f.until > now) return Math.ceil((f.until - now) / 1000);
+  // Tries still being checked may all turn out wrong, so they count until it's known.
+  return wrongTries(f) + f.checking >= MAX_FAILURES ? 1 : 0;
+}
+
+export function recordLoginFailure(key, account = NO_ACCOUNT) {
+  const f = failuresOf(key);
+  f.last = Date.now();
+  f.wrong.set(account, (f.wrong.get(account) || 0) + 1);
+  if (wrongTries(f) >= MAX_FAILURES) {
+    f.until = f.last + LOCKOUT_MS;
+    f.wrong.clear();
+  }
+}
+
+/** [account] signed in from [key]: its own wrong tries there are forgotten, and nobody else's. */
+export function clearLoginFailures(key, account) {
+  const f = failures.get(key);
+  if (!f) return;
+  f.wrong.delete(account);
+  if (!f.wrong.size && !f.checking && !f.until) failures.delete(key);
+}
+
+/**
+ * A try by [key] at [account]'s password (undefined: a name nobody has): resolves what [check] does, whether it was
+ * right, and counts it. It counts while it's still being checked too, which takes a moment, so guesses sent all at once
+ * don't slip past the lock before the first is found wrong. Ask loginBlocked first, with nothing awaited in between.
+ */
+export async function tryLogin(key, account, check) {
+  const f = failuresOf(key);
+  f.checking++;
+  let ok = false;
+  try {
+    ok = await check();
+  } finally {
+    f.checking--;
+  }
+  if (ok) clearLoginFailures(key, account);
+  else recordLoginFailure(key, account);
+  return ok;
 }
 
 // ---------- network helpers ----------
