@@ -38,6 +38,20 @@ test('the volume settings; damaged or too far ones are made safe', async () => {
   expect(await new PlayerPrefs(storage({'reelhouse.volume': 'nonsense'})).volume()).toEqual({boostDb: 0, normalise: false});
 });
 
+test("the player's own volume: 100 until it's changed, remembered; damaged or too far ones are made safe", async () => {
+  const s = storage();
+  const p = new PlayerPrefs(s);
+  expect(await p.level()).toBe(100);
+  await p.setLevel(50);
+  expect(await p.level()).toBe(50);
+  expect(await new PlayerPrefs(s).level()).toBe(50);
+  await p.setLevel(100);
+  expect(s.m.size).toBe(0);
+  for (const [kept, level] of [['900', 100], ['-3', 1], ['0', 1], ['nonsense', 100], ['', 100]] as const) {
+    expect(await new PlayerPrefs(storage({'reelhouse.level': kept})).level()).toBe(level);
+  }
+});
+
 test('whether the time counts down', async () => {
   const s = storage();
   const p = new PlayerPrefs(s);

@@ -30,7 +30,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.roundToInt
 
 // The phone remote (server/remote.js): this phone plays things on, and controls, the person's other Reelhouse devices
 // on the same network: a web tab, Kodi with the add-on, the app on a TV box. RemoteControl is the phone's side;
@@ -161,34 +160,41 @@ data class RemoteSegment(val type: String, val next: Boolean = false)
 /** A volume button press on the phone while its remote screen is open: 5 up or down, within 0–100. */
 fun stepVolume(level: Int, up: Boolean): Int = (level + if (up) 5 else -5).coerceIn(0, 100)
 
+/** As low as the volume goes from the player's own screen: silence there couldn't be told from a fault. */
+private const val MIN_LEVEL = 5
+
 /**
- * A player's volume as the phone remote sets it: 0–100, or muted (the level kept for when it's unmuted). Kept
- * outside the player, which only has a level: muting sets it to 0.
+ * A player's volume as the phone remote or the player's own ⚙ sets it: [level] is 1–100, what's heard, or while [muted]
+ * what it goes back to. It starts where the last player's was, and [keep] remembers it for the next one (a mute isn't
+ * remembered); [set] gives it to the player, 0–1.
  */
-class RemoteVolume(private val get: () -> Float, private val set: (Float) -> Unit) {
+class RemoteVolume(level: Int, private val keep: (Int) -> Unit, private val set: (Float) -> Unit) {
+    var level = level.coerceIn(1, 100)
+        private set
     var muted = false
         private set
-    private var kept = 1f
 
-    /** 0–100 (what it'll go back to while muted). */
-    fun level(): Int = ((if (muted) kept else get()) * 100).roundToInt()
-
-    fun setLevel(level: Int) {
-        val v = level.coerceIn(0, 100) / 100f
-        muted = v == 0f
-        if (v > 0f) kept = v
-        set(v)
+    init {
+        set(this.level / 100f)
     }
 
-    fun setMuted(on: Boolean) {
-        if (on == muted) return
-        if (on) {
-            get().takeIf { it > 0f }?.let { kept = it }
-            set(0f)
-        } else {
-            set(kept.takeIf { it > 0f } ?: 1f)
+    /** From the phone: 0–100, where 0 is muted. */
+    fun setLevel(to: Int) {
+        val now = to.coerceIn(0, 100)
+        muted = now == 0
+        if (now > 0 && now != level) {
+            level = now
+            keep(now)
         }
+        set(now / 100f)
+    }
+
+    /** From the player's own screen: never down to nothing. */
+    fun setHere(to: Int) = setLevel(to.coerceAtLeast(minOf(MIN_LEVEL, level)))
+
+    fun setMuted(on: Boolean) {
         muted = on
+        set(if (on) 0f else level / 100f)
     }
 }
 

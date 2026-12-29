@@ -28,6 +28,8 @@ You can:
 - even out the sound with **Volume normalisation** (quiet speech louder, loud scenes quieter) and make it all louder
   with **Volume amplification** (up to 30 dB), under ⚙ in the player, Live TV's and radio's too; both are kept for
   everything played on this device;
+- set the player's own **Volume** there too, with arrows on the screen or a TV remote's Up and Down, and find the next
+  film or channel as loud as you left it;
 - see the poster of what's playing in the left corner of the player's controls, as in the web app (a download's own
   when offline; left out where the screen is too narrow for it);
 - play, pause and skip with a headset's buttons, and on a TV box with a remote's media keys or the assistant, while
@@ -124,8 +126,9 @@ time, Android asks to allow Reelhouse to install apps.
 - **Volume normalisation and amplification:** the app changes the sound itself as it plays (`VolumeShaper`), so a
   change is heard at once, the file still plays as it is, and it works offline. Sound is made louder on this device
   after it's decoded, so with a setting on, Dolby and DTS are decoded here rather than passed to a TV or receiver,
-  wherever this device has a decoder for them. The server does the same to the sound for Vega and iPhone browsers,
-  and the web player does it in the browser: all three to the same curve.
+  wherever this device has a decoder for them. So they are while the player's own volume is below 100 %, as sound
+  passed on undecoded can't be turned down on its way. The server does the same to the sound for Vega and iPhone
+  browsers, and the web player does it in the browser: all three to the same curve.
 - **Subtitle delay:** it takes effect at once, without converting anything (burned-in subtitles are the server's, as
   on the web). After a jump, subtitles made *later* start that much after the new place, as the player reads the file
   from there.
@@ -158,9 +161,9 @@ what's playing over at the current position. Downloads always play on the phone.
 
 A channel tapped in the guide plays on the device picked (the guide says "Plays on …"), and the remote then has
 channel up and down; **Audio & subtitles** picks the device's sound track and subtitles; a volume slider and mute set
-its volume, and the phone's volume buttons do too while the remote is open. Other people's devices they share with
-anyone at home are listed too ("Living room TV · dave's"): they play as that person's account, and only what both of
-you may watch.
+its volume, which it remembers, and the phone's volume buttons do too while the remote is open. Other people's devices
+they share with anyone at home are listed too ("Living room TV · sam's"): they play as that person's account, and
+only what both of you may watch.
 
 Each device in **Play on** has an icon for what it is. A Fire TV (a stick, a Cube or a TV with Fire TV built in) shows
 a stick beside its remote, and a tablet shows a tablet; other TV boxes and Kodi show a TV, and browsers a computer. On

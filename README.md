@@ -480,6 +480,10 @@ under **⚙** in the player, in the web app and the Reelhouse apps:
 They're kept on the device (or in the browser) they're set on, for everything played there: films, episodes, Live TV
 and radio. A phone can have them on and the TV in the living room off.
 
+The player's own volume is remembered in the same way, so the next film or channel starts as loud as the last one was
+set. It's the slider in the web player, **⚙ → Volume** in the apps (on a TV, the remote's Up and Down move it there),
+and the volume slider when your phone is the remote.
+
 Browsers and the Android app change the sound themselves, so you hear it at once, the file still plays as it is, and
 in the app it works for downloads played offline too. Vega's player can't, nor can an iPhone's or iPad's browser: for
 those, the server converts the sound while a setting is on (an MKV's picture is copied as it is; other files are
@@ -831,7 +835,7 @@ if on the device.
   can pause live TV) and Stop.
 - **Sound, subtitles and volume:** **Audio & subtitles** on the remote screen lists the device's own sound tracks and
   subtitles to pick from, and a volume slider with mute sets its volume. While the remote screen is open, the phone's
-  volume buttons turn the device up and down.
+  volume buttons turn the device up and down. The device remembers the volume for what it plays next.
 - **A shared TV:** a device can be shared with anyone at home (off unless switched on there: the web app's **Settings
   → Your account → Phone remote → Let anyone at home play on this browser**, Kodi's **Let anyone at home use Kodi from
   their phone**, the app's **Settings → Let others at home use it**). Then everyone with an account here sees it on

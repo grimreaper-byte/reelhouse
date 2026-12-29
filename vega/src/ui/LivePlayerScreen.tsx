@@ -17,7 +17,7 @@ import {useNav} from '../nav/Nav';
 import {vegaMedia} from '../player/vegaMedia';
 import {useServices} from '../services';
 import {ChoiceMenu} from './components/ChoiceMenu';
-import {BoostPanel, volumeChoices} from './components/DelayPanel';
+import {BoostPanel, levelChoice, LevelPanel, volumeChoices} from './components/DelayPanel';
 import {ControlButton, ErrorBox, Shade} from './components/PlayerParts';
 import {ChannelLogo} from './GuideScreen';
 import {Palette, Type} from './theme';
@@ -107,8 +107,8 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
 
   const [controls, setControls] = useState<Controls>('info');
   const [menu, setMenu] = useState<Menu | null>(null);
-  /** The amplification's panel, over the picture. */
-  const [boosting, setBoosting] = useState(false);
+  /** The volume or its amplification being set, in its panel over the picture. */
+  const [panel, setPanel] = useState<'level' | 'boost' | null>(null);
   const [lastKey, setLastKey] = useState(0);
   const touch = () => setLastKey(Date.now());
 
@@ -125,12 +125,12 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
     // OK without the buttons acts when it's let go: acting as it's pressed would bring up the buttons in time for its
     // release to press Play/Pause. Everything else acts as it's pressed.
     const released = action != null && action !== 0;
-    if (type === 'select' && !buttons && !menu && !boosting) {
+    if (type === 'select' && !buttons && !menu && !panel) {
       if (action != null && !released) return;
     } else if (released) {
       return;
     }
-    if (menu || boosting || s.error) return; // theirs
+    if (menu || panel || s.error) return; // theirs
     if (type === 'playpause' || type === 'play' || type === 'pause') {
       controller.togglePlay();
       if (!buttons) setControls('info');
@@ -162,7 +162,7 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
 
   useBack(
     () => {
-      if (menu || boosting) return false; // the menu's own handler, or the panel's
+      if (menu || panel) return false; // the menu's own handler, or the panel's
       if (!s.radio && !s.error && controls !== 'hidden' && s.playing) {
         setControls('hidden');
         return true;
@@ -174,15 +174,18 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
     BACK_SCREEN,
   );
 
-  const openBoost = () => {
-    setBoosting(true);
+  const adjust = (kind: 'level' | 'boost') => {
+    setPanel(kind);
     if (!s.radio) setControls('hidden'); // the picture alone while it's set
   };
   const menuChoices =
     menu === 'quality'
       ? controller.qualityChoices()
       : menu === 'settings'
-      ? volumeChoices(s.volume, v => controller.setVolume(v), openBoost)
+      ? [
+          levelChoice(s.level, s.muted, () => adjust('level')),
+          ...(s.volumeOffered ? volumeChoices(s.volume, v => controller.setVolume(v), () => adjust('boost')) : []),
+        ]
       : [];
   const showBars = !s.radio && (controls !== 'hidden' || !s.playing) && s.error == null;
 
@@ -219,9 +222,11 @@ export function LivePlayerScreen({channel, radio}: {channel: string; radio: bool
           onClose={() => setMenu(null)}
         />
       ) : null}
-      {boosting && !s.error ? (
-        <BoostPanel volume={s.volume} onChange={v => controller.setVolume(v)} onDone={() => setBoosting(false)} />
-      ) : null}
+      {!panel || s.error ? null : panel === 'level' ? (
+        <LevelPanel level={s.level} muted={s.muted} onChange={v => controller.setLevel(v)} onDone={() => setPanel(null)} />
+      ) : (
+        <BoostPanel volume={s.volume} onChange={v => controller.setVolume(v)} onDone={() => setPanel(null)} />
+      )}
     </View>
   );
 }
@@ -355,9 +360,7 @@ function Buttons({
         {s.qualities.length > 1 ? (
           <ControlButton icon="speed" label="Quality" text="Quality" onPress={() => onMenu('quality')} />
         ) : null}
-        {s.volumeOffered ? (
-          <ControlButton icon="gear" label="Playback settings" onPress={() => onMenu('settings')} />
-        ) : null}
+        <ControlButton icon="gear" label="Playback settings" onPress={() => onMenu('settings')} />
       </View>
     </FocusGroup>
   );

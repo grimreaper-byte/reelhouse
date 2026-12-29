@@ -32,6 +32,11 @@ class Prefs(context: Context) {
         get() = VolumeSettings(sp.getInt("playback.volumeBoostDb", 0).coerceIn(0, MAX_BOOST_DB), sp.getBoolean("playback.volumeNormalise", false))
         set(value) = sp.edit().putInt("playback.volumeBoostDb", value.boostDb).putBoolean("playback.volumeNormalise", value.normalise).apply()
 
+    /** The players' own volume, 1–100, as the phone remote or ⚙ set it. */
+    var volumeLevel: Int
+        get() = sp.getInt("playback.volumeLevel", 100).coerceIn(1, 100)
+        set(value) = sp.edit().putInt("playback.volumeLevel", value).apply()
+
     /** The player's time counts down what's left instead of up from the start (⚙ there, or a tap on the time). */
     var timeRemaining: Boolean
         get() = sp.getBoolean("playback.timeRemaining", false)

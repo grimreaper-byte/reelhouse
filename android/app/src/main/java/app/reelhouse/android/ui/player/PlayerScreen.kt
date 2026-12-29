@@ -88,6 +88,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar
 import app.reelhouse.android.R
@@ -108,7 +109,7 @@ import app.reelhouse.android.ui.theme.Palette
 private enum class Menu(val title: String) { Subtitles("Subtitles"), Audio("Audio"), Quality("Quality"), Settings("Playback settings") }
 
 /** The small panels over the picture: what's being adjusted. */
-private enum class Panel { Volume, Device, Sound, Subtitles }
+private enum class Panel { Level, Boost, Device, Sound, Subtitles }
 
 @OptIn(UnstableApi::class)
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
@@ -227,7 +228,15 @@ fun PlayerScreen(
     val wide = LocalConfiguration.current.screenWidthDp >= EPISODE_BUTTONS_MIN_DP
     // A key in the top bar (Compose's, so the player's view doesn't hear it) keeps the controls up too. Not Back, which
     // puts them away: from Android 16 it does so as it's pressed, and its release then brought them straight back.
-    val keepControls = Modifier.onPreviewKeyEvent { if (remote && controls && it.key != Key.Back) view?.showController(); false }
+    // And the remote's Play/Pause does nothing by itself there, nor in a panel.
+    val keepControls = Modifier.onPreviewKeyEvent {
+        if (remote && controls && it.key != Key.Back) view?.showController()
+        val playPause = remote && it.key == Key.MediaPlayPause && ui.error == null && ui.upNext == null && view?.hasFocus() == false
+        if (playPause && it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) {
+            view?.player?.let(Util::handlePlayPauseButtonAction)
+        }
+        playPause
+    }
     Box(Modifier.fillMaxSize().background(Color.Black).then(keepControls)) {
         AndroidView(
             factory = { ctx ->
@@ -299,8 +308,9 @@ fun PlayerScreen(
                 // The poster in the bar's corner, where there's room for it beside the times.
                 art?.show(ui.item?.images?.poster.takeIf { wide }, connection.route?.baseUrl, ui.posterFile.takeIf { wide })
                 ui.info?.let { episodes?.show(hasPrevious = wide && it.prev != null, hasNext = wide && it.next != null) }
-                // On a TV, the controls don't come up by themselves (at the end of the file) while Up next shows.
-                view.controllerAutoShow = !(remote && ui.upNext != null)
+                // On a TV, the controls don't come up by themselves (and take the focus) while Up next shows, at the end of
+                // the file, or a panel does, whose change can start a paused film's player again.
+                view.controllerAutoShow = !(remote && (ui.upNext != null || panel != null))
                 // Small (picture-in-picture): the picture alone, the window having buttons of its own. Nor over an error,
                 // which has its own too.
                 view.useController = !inPip && ui.error == null
@@ -405,7 +415,8 @@ fun PlayerScreen(
             val done = { panel = null }
             when (p) {
                 Panel.Device -> SyncPanel(ui.syncMs, ui.pictureDelayMs, vm::setSync, done, at)
-                Panel.Volume -> BoostPanel(ui.shape, vm::setShape, done, at)
+                Panel.Level -> LevelPanel(ui.level, ui.muted, vm::setLevel, done, at)
+                Panel.Boost -> BoostPanel(ui.shape, vm::setShape, done, at)
                 Panel.Sound -> SoundDelayPanel(ui.soundDelayMs, vm::setSoundDelay, done, at)
                 // At the top, clear of the subtitles it's moving.
                 Panel.Subtitles -> SubtitleDelayPanel(
@@ -436,7 +447,7 @@ fun PlayerScreen(
                 Menu.Subtitles -> vm.subtitleChoices()
                 Menu.Audio -> vm.audioChoices()
                 Menu.Quality -> vm.qualityChoices()
-                Menu.Settings -> volumeChoices(ui.shape, vm::setShape) { open(Panel.Volume) } + listOfNotNull(
+                Menu.Settings -> volumeChoices(ui.level, ui.muted, ui.shape, vm::setShape, { open(Panel.Level) }, { open(Panel.Boost) }) + listOfNotNull(
                     Choice("Sound delay", selected = false, note = delayText(ui.soundDelayMs, "sound")) { open(Panel.Sound) },
                     ui.subtitleDelayMs?.let { Choice("Subtitle delay", selected = false, note = delayText(it, "subtitles")) { open(Panel.Subtitles) } },
                     Choice("Show time remaining", selected = ui.timeRemaining) { vm.setTimeRemaining(!ui.timeRemaining) },

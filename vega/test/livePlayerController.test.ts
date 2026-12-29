@@ -1,7 +1,7 @@
 import {ApiError} from '../src/api/http';
 import {Channel, LivePlayInfo, MeResponse} from '../src/api/types';
 import {LIVE_REPORT_MS, PLAYLIST_WAIT_MS, RESTARTS} from '../src/livetv/live';
-import {LiveDeps, LivePlayerController, NO_START, STALL_MS, TUNER_FREE_MS, ZAP_SETTLE_MS} from '../src/livetv/LivePlayerController';
+import {LiveDeps, LivePlayerController, NO_START, STALL_MS, TUNER_FREE_MS, VOLUME_SETTLE_MS, ZAP_SETTLE_MS} from '../src/livetv/LivePlayerController';
 import {DEFAULT_QUALITIES} from '../src/player/logic';
 import {MediaElement} from '../src/player/PlayerController';
 
@@ -51,6 +51,8 @@ interface Setup {
   notReady?: number;
   remoteQuality?: string;
   atHome?: boolean;
+  /** The player's own volume kept from before. */
+  level?: number;
 }
 
 function setup(o: Setup = {}) {
@@ -92,6 +94,7 @@ function setup(o: Setup = {}) {
   };
   const saved = new Map<string, string>();
   const volume = {kept: {boostDb: 0, normalise: false}};
+  const level = {kept: o.level ?? 100};
   const deps: LiveDeps = {
     api,
     prefs: {
@@ -102,6 +105,10 @@ function setup(o: Setup = {}) {
       volume: async () => volume.kept,
       setVolume: async v => {
         volume.kept = v;
+      },
+      level: async () => level.kept,
+      setLevel: async v => {
+        level.kept = v;
       },
     },
     atHome: () => o.atHome ?? true,
@@ -129,6 +136,7 @@ function setup(o: Setup = {}) {
     tick: (ms: number) => (clock += ms),
     saved,
     volume,
+    level,
   };
 }
 
@@ -487,5 +495,29 @@ describe('the phone remote', () => {
     await advance(t, ZAP_SETTLE_MS);
     expect(t.medias.length).toBeGreaterThan(0);
     expect(t.media().volume).toBeCloseTo(0.25);
+  });
+
+  test('the volume is remembered after stopping, for the next channel picked; a mute is not', async () => {
+    const t = await started();
+    t.c.remoteCommand(cmd('volume', {level: 50}));
+    t.c.remoteCommand(cmd('mute', {muted: true}));
+    expect(t.level.kept).toBe(50);
+    const next = setup({level: t.level.kept, channel: TWO.uuid});
+    await next.c.start();
+    await flush();
+    expect(next.media().volume).toBeCloseTo(0.5);
+    expect(next.c.getState()).toMatchObject({level: 50, muted: false});
+    expect(next.c.remoteControls()).toMatchObject({volume: 50, muted: false});
+  });
+
+  test("the TV's own Volume: remembered, heard at once, without starting the channel again", async () => {
+    const t = await started();
+    t.c.setLevel(45);
+    expect(t.media().volume).toBeCloseTo(0.45);
+    expect(t.level.kept).toBe(45);
+    t.c.setLevel(0);
+    expect(t.c.remoteControls()).toMatchObject({volume: 5, muted: false});
+    await advance(t, VOLUME_SETTLE_MS * 2);
+    expect(t.starts()).toHaveLength(1);
   });
 });

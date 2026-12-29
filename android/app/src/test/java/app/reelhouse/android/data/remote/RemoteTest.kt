@@ -93,12 +93,13 @@ class RemoteTest {
 
     @Test
     fun `a player's volume from the phone - muting keeps the level for later`() {
-        var v = 0.8f
-        val volume = RemoteVolume({ v }, { v = it })
-        assertEquals(80, volume.level())
+        var v = -1f
+        val volume = RemoteVolume(80, keep = {}, set = { v = it })
+        assertEquals(0.8f, v)
+        assertEquals(80, volume.level)
         volume.setMuted(true)
         assertEquals(0f, v)
-        assertEquals(80, volume.level()) // what it goes back to
+        assertEquals(80, volume.level) // what it goes back to
         volume.setMuted(false)
         assertEquals(0.8f, v)
         volume.setLevel(30)
@@ -107,6 +108,39 @@ class RemoteTest {
         assertEquals(true, volume.muted)
         volume.setMuted(false)
         assertEquals(0.3f, v, 0.0001f) // back to the last level heard
+    }
+
+    @Test
+    fun `the volume is remembered for the next player, a mute is not`() {
+        var kept = 100
+        val first = RemoteVolume(kept, keep = { kept = it }, set = {})
+        first.setLevel(50)
+        assertEquals(50, kept)
+        first.setMuted(true)
+        first.setLevel(0)
+        assertEquals(50, kept)
+        var v = -1f
+        val next = RemoteVolume(kept, keep = { kept = it }, set = { v = it })
+        assertEquals(0.5f, v) // from its first sound
+        assertEquals(50, next.level)
+        assertEquals(false, next.muted)
+    }
+
+    @Test
+    fun `set on the screen it doesn't go down to nothing, and a press of minus never makes it louder`() {
+        val volume = RemoteVolume(20, keep = {}, set = {})
+        volume.setHere(-10)
+        assertEquals(5, volume.level)
+        assertEquals(false, volume.muted)
+        volume.setLevel(3) // as low as this, only from the phone's slider
+        volume.setHere(-2)
+        assertEquals(3, volume.level)
+        volume.setHere(130)
+        assertEquals(100, volume.level)
+        volume.setMuted(true)
+        volume.setHere(90)
+        assertEquals(false, volume.muted)
+        assertEquals(90, volume.level)
     }
 
     @Test

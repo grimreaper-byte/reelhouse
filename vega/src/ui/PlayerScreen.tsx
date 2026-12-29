@@ -29,7 +29,7 @@ import {Cue} from '../player/vtt';
 import {awaitRoute} from '../connection/awaitRoute';
 import {useServices} from '../services';
 import {ChoiceMenu} from './components/ChoiceMenu';
-import {BoostPanel, DelayKind, DelayPanel, volumeChoices} from './components/DelayPanel';
+import {BoostPanel, DelayKind, DelayPanel, levelChoice, LevelPanel, volumeChoices} from './components/DelayPanel';
 import {RemoteImage} from './components/RemoteImage';
 import {CardButton, ErrorBox, Shade} from './components/PlayerParts';
 import {Icon, IconName} from './components/Icon';
@@ -49,6 +49,8 @@ const ART_MARGIN = 12;
 const ART_ROOM = ART_MARGIN + ART_WIDTH;
 
 type Menu = 'subtitles' | 'audio' | 'quality' | 'settings';
+/** Set in a small panel over the film. */
+type Panel = DelayKind | 'level' | 'boost';
 
 /** The controls' rows, top to bottom: Up and Down move between them. */
 const ZONES = ['top', 'buttons', 'seek', 'gear'] as const;
@@ -141,8 +143,8 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
    */
   const [zone, setZone] = useState<Zone>('buttons');
   const [menu, setMenu] = useState<Menu | null>(null);
-  /** A delay or the amplification being set, in its panel over the film (the controls out of the way). */
-  const [panel, setPanel] = useState<DelayKind | 'volume' | null>(null);
+  /** A delay, the volume or its amplification being set, in its panel over the film (the controls out of the way). */
+  const [panel, setPanel] = useState<Panel | null>(null);
   const [lastKey, setLastKey] = useState(0);
 
   const show = (at: Zone) => {
@@ -252,12 +254,13 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
     BACK_SCREEN,
   );
 
-  const adjust = (kind: DelayKind | 'volume') => {
+  const adjust = (kind: Panel) => {
     setPanel(kind);
     setControls(false); // the film alone, to judge it by
   };
   const settings = (): MenuChoice[] => [
-    ...(controller.volumeOffered() ? volumeChoices(s.volume, v => controller.setVolume(v), () => adjust('volume')) : []),
+    levelChoice(s.level, s.muted, () => adjust('level')),
+    ...(controller.volumeOffered() ? volumeChoices(s.volume, v => controller.setVolume(v), () => adjust('boost')) : []),
     {key: 'sound', label: 'Sound delay', detail: delayLabel(s.soundDelayMs), pick: () => adjust('sound')},
     ...(s.subtitleDelayMs != null
       ? [{key: 'subs', label: 'Subtitle delay', detail: delayLabel(s.subtitleDelayMs), pick: () => adjust('subtitles')}]
@@ -337,16 +340,18 @@ export function PlayerScreen({id, startAt}: {id: number; startAt: number}) {
           onClose={() => setMenu(null)}
         />
       ) : null}
-      {panel === 'volume' && !upNextShows && !s.error ? (
+      {!panel || upNextShows || s.error ? null : panel === 'level' ? (
+        <LevelPanel level={s.level} muted={s.muted} onChange={v => controller.setLevel(v)} onDone={() => setPanel(null)} />
+      ) : panel === 'boost' ? (
         <BoostPanel volume={s.volume} onChange={v => controller.setVolume(v)} onDone={() => setPanel(null)} />
-      ) : panel && panel !== 'volume' && !upNextShows && !s.error ? (
+      ) : (
         <DelayPanel
           kind={panel}
           ms={panel === 'sound' ? s.soundDelayMs : s.subtitleDelayMs ?? 0}
           onChange={ms => (panel === 'sound' ? controller.setSoundDelay(ms) : controller.setSubtitleDelay(ms))}
           onDone={() => setPanel(null)}
         />
-      ) : null}
+      )}
     </View>
   );
 }

@@ -102,6 +102,8 @@ export interface PlayerDeps {
     setTimeRemaining(on: boolean): Promise<void>;
     volume(): Promise<VolumeSettings>;
     setVolume(v: VolumeSettings): Promise<void>;
+    level(): Promise<number>;
+    setLevel(level: number): Promise<void>;
     itemChoices(id: number): Promise<ItemChoices>;
     setItemChoices(id: number, choices: ItemChoices): Promise<void>;
   };
@@ -144,6 +146,9 @@ export interface PlayerState {
   timeRemaining: boolean;
   /** Volume normalisation and amplification, for everything on this device. */
   volume: VolumeSettings;
+  /** The player's own volume (0–100), and muted by a phone. */
+  level: number;
+  muted: boolean;
   status: string | null;
   error: string | null;
   /** The subtitles showing (a text track drawn by the app); burned-in ones are in the picture. */
@@ -237,6 +242,8 @@ const INITIAL: PlayerState = {
   subtitleDelayMs: null,
   timeRemaining: false,
   volume: VOLUME_OFF,
+  level: 100,
+  muted: false,
   status: null,
   error: null,
   subtitle: null,
@@ -326,7 +333,7 @@ export class PlayerController {
   private countdownTimer: ReturnType<typeof setInterval> | null = null;
   private noteTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly handlers: [string, () => void][];
-  /** The volume as the phone remote sets it, given to each new player. */
+  /** The volume as the phone remote or ⚙ sets it, given to each new player and remembered for the next film. */
   private readonly volume = new RemoteVolume();
 
   constructor(private readonly deps: PlayerDeps, itemId: number, private readonly startAt: number) {
@@ -392,8 +399,12 @@ export class PlayerController {
       timeRemaining => this.set({timeRemaining}),
       () => {},
     );
-    this.volumeLoaded = this.deps.prefs.volume().then(
-      volume => this.set({volume}),
+    this.volumeLoaded = Promise.all([this.deps.prefs.volume(), this.deps.prefs.level()]).then(
+      ([volume, level]) => {
+        this.volume.setPercent(level);
+        this.applyVolume();
+        this.set({volume, level});
+      },
       () => {},
     );
     this.tickTimer = setInterval(() => this.tick(), TICK_MS);
@@ -569,6 +580,8 @@ export class PlayerController {
       ...INITIAL,
       timeRemaining: this.state.timeRemaining,
       volume: this.state.volume,
+      level: this.state.level,
+      muted: this.state.muted,
       item: sameItem ? this.state.item : null,
       showTitle: sameItem ? this.state.showTitle : null,
     });
@@ -1340,6 +1353,20 @@ export class PlayerController {
     this.settleDelays();
   }
 
+  /** The player's own volume, from ⚙: heard at once. */
+  setLevel(percent: number): void {
+    this.volume.setHere(percent);
+    this.levelChanged();
+  }
+
+  /** Heard, shown, and remembered for what's played next; a mute isn't remembered, only the level under it. */
+  private levelChanged(): void {
+    this.applyVolume();
+    const level = this.volume.percent();
+    if (level !== this.state.level) this.deps.prefs.setLevel(level).catch(() => {});
+    this.set({level, muted: this.volume.muted});
+  }
+
   /** Something the server does to the film has changed: it starts again here once the pressing has stopped. */
   private settleDelays(): void {
     this.clearDelayTimer();
@@ -1514,11 +1541,11 @@ export class PlayerController {
       case 'volume':
         if (c.level == null) return 'No volume';
         this.volume.setPercent(c.level);
-        this.applyVolume();
+        this.levelChanged();
         break;
       case 'mute':
         this.volume.setMuted(c.muted === true);
-        this.applyVolume();
+        this.levelChanged();
         break;
       // The Skip button here (Skip intro; at the credits, the next episode or the end of this one).
       case 'skip-segment': {

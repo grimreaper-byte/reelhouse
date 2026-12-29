@@ -48,6 +48,8 @@ export interface LiveDeps {
     setQuality(atHome: boolean, id: string): Promise<void>;
     volume(): Promise<VolumeSettings>;
     setVolume(v: VolumeSettings): Promise<void>;
+    level(): Promise<number>;
+    setLevel(level: number): Promise<void>;
   };
   atHome(): boolean;
   /** Looks for a route again; true once there's one (waiting up to timeoutMs). */
@@ -79,6 +81,9 @@ export interface LivePlayerState {
   /** Volume normalisation and amplification, for everything on this device; offered when the server can do them. */
   volume: VolumeSettings;
   volumeOffered: boolean;
+  /** The player's own volume (0–100), and muted by a phone. */
+  level: number;
+  muted: boolean;
   /** The channel isn't there any more: back to the guide. */
   missing: boolean;
 }
@@ -113,6 +118,8 @@ const INITIAL: LivePlayerState = {
   qualities: [],
   volume: VOLUME_OFF,
   volumeOffered: false,
+  level: 100,
+  muted: false,
   missing: false,
 };
 
@@ -122,7 +129,7 @@ export class LivePlayerController {
   private state: LivePlayerState;
   private readonly listeners = new Set<() => void>();
   private media: MediaElement | null = null;
-  /** The volume as the phone remote sets it, given to each new player. */
+  /** The volume as the phone remote or ⚙ sets it, given to each new player and remembered for the next channel. */
   private readonly volume = new RemoteVolume();
   private surface: string | null = null;
   private channelUuid: string;
@@ -203,8 +210,10 @@ export class LivePlayerController {
     this.tickTimer = setInterval(() => this.tick(), TICK_MS);
     // The heartbeat that keeps the stream going on the server and the activity list current.
     this.reportTimer = setInterval(() => this.report(this.userPaused ? 'paused' : 'playing'), LIVE_REPORT_MS);
-    const volume = await this.deps.prefs.volume().catch(() => VOLUME_OFF);
-    this.set({volume});
+    const {prefs} = this.deps;
+    const [volume, level] = await Promise.all([prefs.volume().catch(() => VOLUME_OFF), prefs.level().catch(() => 100)]);
+    this.volume.setPercent(level);
+    this.set({volume, level});
     if (!(await this.makeMedia())) return;
     await this.begin();
   }
@@ -619,6 +628,20 @@ export class LivePlayerController {
     }, VOLUME_SETTLE_MS);
   }
 
+  /** The player's own volume, from ⚙: heard at once. */
+  setLevel(percent: number): void {
+    this.volume.setHere(percent);
+    this.levelChanged();
+  }
+
+  /** Heard, shown, and remembered for what's played next; a mute isn't remembered, only the level under it. */
+  private levelChanged(): void {
+    this.applyVolume();
+    const level = this.volume.percent();
+    if (level !== this.state.level) this.deps.prefs.setLevel(level).catch(() => {});
+    this.set({level, muted: this.volume.muted});
+  }
+
   private clearVolumeTimer(): void {
     if (this.volumeTimer) clearTimeout(this.volumeTimer);
     this.volumeTimer = null;
@@ -652,11 +675,11 @@ export class LivePlayerController {
       case 'volume':
         if (c.level == null) return 'No volume';
         this.volume.setPercent(c.level);
-        this.applyVolume();
+        this.levelChanged();
         break;
       case 'mute':
         this.volume.setMuted(c.muted === true);
-        this.applyVolume();
+        this.levelChanged();
         break;
       default:
         return "This TV doesn't know that one yet";

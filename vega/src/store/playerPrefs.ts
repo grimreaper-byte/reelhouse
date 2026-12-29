@@ -1,6 +1,6 @@
 // The player's choices that last (the Android app's Prefs and ItemPrefs): the quality picked at home and away, each kept
 // apart, as a quality that suits the home network is too much over the internet; whether the time counts down; the
-// volume settings; and for each film or episode the sound track picked and its delays.
+// volume and the volume settings; and for each film or episode the sound track picked and its delays.
 
 import {clampBoost, VOLUME_OFF, VolumeSettings, volumeRequest} from '../player/volume';
 import {KeyValueStore} from './profileStore';
@@ -43,6 +43,7 @@ export function withChoices(all: Kept, id: number, choices: ItemChoices, now: nu
 const ITEMS = 'reelhouse.items';
 const REMAINING = 'reelhouse.timeRemaining';
 const VOLUME = 'reelhouse.volume';
+const LEVEL = 'reelhouse.level';
 
 const key = (atHome: boolean) => `reelhouse.quality.${atHome ? 'home' : 'away'}`;
 
@@ -83,6 +84,16 @@ export class PlayerPrefs {
 
   async setVolume(v: VolumeSettings): Promise<void> {
     await this.write(VOLUME, volumeRequest(v) ? JSON.stringify(v) : null);
+  }
+
+  /** The players' own volume, 1–100, as the phone remote or ⚙ set it. */
+  async level(): Promise<number> {
+    const kept = parseInt((await this.read(LEVEL)) ?? '', 10);
+    return Number.isNaN(kept) ? 100 : Math.max(1, Math.min(100, kept));
+  }
+
+  async setLevel(level: number): Promise<void> {
+    await this.write(LEVEL, level === 100 ? null : String(level));
   }
 
   async itemChoices(id: number): Promise<ItemChoices> {

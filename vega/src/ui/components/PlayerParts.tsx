@@ -83,12 +83,18 @@ export function ControlButton({
 export function CardButton({
   label,
   icon,
+  flip,
+  iconOnly = false,
   onPress,
   preferred = false,
   filled = false,
 }: {
   label: string;
   icon?: IconName;
+  /** The icon upside down (chevronDown as an up arrow). */
+  flip?: boolean;
+  /** The icon says it all; the label is only read out. */
+  iconOnly?: boolean;
   onPress: () => void;
   preferred?: boolean;
   filled?: boolean;
@@ -104,8 +110,8 @@ export function CardButton({
       onBlur={() => setFocused(false)}
       onPress={onPress}
       style={[styles.cardButton, filled && styles.cardButtonFilled, focused && styles.controlFocused]}>
-      {icon ? <Icon name={icon} size={18} color={color} /> : null}
-      <Text style={[styles.cardButtonText, {color}]}>{label}</Text>
+      {icon ? <Icon name={icon} size={iconOnly ? 24 : 18} color={color} flip={flip} /> : null}
+      {iconOnly ? null : <Text style={[styles.cardButtonText, {color}]}>{label}</Text>}
     </Pressable>
   );
 }

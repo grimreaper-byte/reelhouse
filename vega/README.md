@@ -51,6 +51,8 @@ What it does:
   under ⚙ too, in the film player and the live one, and kept for everything played on this TV. Vega's player can't
   change its sound, so Reelhouse converts it while one is on: an MKV's picture is copied as it is, other films are
   converted whole, and the film or channel starts again where it was once the pressing stops.
+- **Volume** is there too: the player's own, set with arrows on the screen or the remote's Up and Down, or from a phone.
+  It's heard at once, without converting anything, and remembered for everything played on this TV.
 - **Play version…** on the page of a film with more than one copy (SD and HD, say): plays or resumes any of them (Play
   plays the best).
 - Live TV and Radio (when the server's Live TV is on), from the sidebar: a guide grid by channel and time, with a day

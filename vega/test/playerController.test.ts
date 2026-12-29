@@ -140,6 +140,8 @@ interface Setup {
   caps?: Partial<PlaybackRequest['caps']>;
   /** What was chosen for a film before, by its id. */
   choices?: Record<number, ItemChoices>;
+  /** The player's own volume kept from before. */
+  level?: number;
 }
 
 function setup(o: Setup = {}) {
@@ -148,6 +150,7 @@ function setup(o: Setup = {}) {
   const choices: Record<number, ItemChoices> = {...o.choices};
   const remaining = {on: false};
   const volume = {kept: {boostDb: 0, normalise: false}};
+  const level = {kept: o.level ?? 100};
   const api = {
     me: jest.fn(async () => ({user: {id: 1, username: 'viewer'}, defaults: o.defaults ?? {}} as unknown as MeResponse)),
     item: jest.fn(
@@ -188,6 +191,10 @@ function setup(o: Setup = {}) {
       setVolume: async v => {
         volume.kept = v;
       },
+      level: async () => level.kept,
+      setLevel: async v => {
+        level.kept = v;
+      },
       itemChoices: async id => choices[id] ?? {},
       setItemChoices: async (id, c) => {
         choices[id] = c;
@@ -206,7 +213,7 @@ function setup(o: Setup = {}) {
   const media = () => medias[medias.length - 1];
   const states = () => api.progress.mock.calls.map(call => (call as unknown[])[3]);
   const lastRequest = () => api.playback.mock.calls[api.playback.mock.calls.length - 1][1] as PlaybackRequest;
-  return {c, api, deps, medias, media, states, lastRequest, choices, remaining, volume};
+  return {c, api, deps, medias, media, states, lastRequest, choices, remaining, volume, level};
 }
 
 const flush = async () => {
@@ -1563,6 +1570,41 @@ describe('the phone remote', () => {
     await flush();
     expect(t.api.playback.mock.calls.pop()?.[0]).toBe(E2.id);
     expect(t.media().volume).toBeCloseTo(0.4);
+  });
+
+  test('the volume is remembered for the next film, and a mute is not', async () => {
+    const t = await playing();
+    t.c.remoteCommand(cmd('volume', {level: 50}));
+    expect(t.level.kept).toBe(50);
+    expect(t.c.getState()).toMatchObject({level: 50, muted: false});
+    t.c.remoteCommand(cmd('mute', {muted: true}));
+    expect(t.c.getState()).toMatchObject({level: 50, muted: true});
+    t.c.remoteCommand(cmd('volume', {level: 0}));
+    expect(t.level.kept).toBe(50);
+    // Another film, later: the volume from before, from its first sound.
+    const next = setup({level: t.level.kept});
+    await next.c.start();
+    await flush();
+    expect(next.media().volume).toBeCloseTo(0.5);
+    expect(next.c.getState()).toMatchObject({level: 50, muted: false});
+    expect(next.c.remoteControls()).toMatchObject({volume: 50, muted: false});
+  });
+
+  test("the TV's own Volume: from 5 to 100, remembered, heard at once without starting again; it unmutes", async () => {
+    const t = await playing();
+    const asked = t.api.playback.mock.calls.length;
+    t.c.setLevel(90);
+    expect(t.media().volume).toBeCloseTo(0.9);
+    t.c.setLevel(-20);
+    expect(t.media().volume).toBeCloseTo(0.05);
+    expect(t.level.kept).toBe(5);
+    t.c.remoteCommand(cmd('mute', {muted: true}));
+    t.c.setLevel(130);
+    expect(t.media().volume).toBe(1);
+    expect(t.level.kept).toBe(100);
+    expect(t.c.remoteControls()).toMatchObject({volume: 100, muted: false});
+    await flush();
+    expect(t.api.playback.mock.calls.length).toBe(asked);
   });
 
   test("Skip, only while the phone's button is the one showing", async () => {

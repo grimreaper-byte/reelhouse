@@ -92,6 +92,7 @@ import app.reelhouse.android.ui.common.startFocus
 import app.reelhouse.android.ui.components.Button
 import app.reelhouse.android.ui.components.OutlinedButton
 import app.reelhouse.android.ui.player.BoostPanel
+import app.reelhouse.android.ui.player.LevelPanel
 import app.reelhouse.android.ui.player.CONTROLS_MS
 import app.reelhouse.android.ui.player.ChoiceSheet
 import app.reelhouse.android.ui.player.ImmersiveLandscape
@@ -111,6 +112,9 @@ import kotlinx.coroutines.delay
 /** The menus of the top bar. */
 private enum class LiveMenu { Quality, Settings }
 
+/** Set in a small panel over the picture. */
+private enum class LivePanel { Level, Boost }
+
 /**
  * Watching a channel, or listening to a radio station: TV full screen on its side with the controls over the picture
  * (tap to show or hide them); radio as the station's logo and programme, with the controls always there.
@@ -126,8 +130,8 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
     val clock = minuteClock()
     var controls by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf<LiveMenu?>(null) }
-    var boosting by remember { mutableStateOf(false) } // the amplification's panel, over the picture
-    val picking = menu != null || boosting
+    var panel by remember { mutableStateOf<LivePanel?>(null) }
+    val picking = menu != null || panel != null
     // With a remote: up and down change channel over the picture, with what's on showing; the other keys go to the buttons.
     val remote = LocalRemoteDevice.current
     val pictureFocus = remember { FocusRequester() }
@@ -286,12 +290,14 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
                 )
             }
         }
-        if (boosting && !inPip && ui.error == null) {
-            BackHandler { boosting = false }
-            BoostPanel(
-                ui.shape, vm::setShape, onDone = { boosting = false },
-                Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            )
+        panel?.takeIf { !inPip && ui.error == null }?.let { p ->
+            val at = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
+            val done = { panel = null }
+            BackHandler { done() }
+            when (p) {
+                LivePanel.Level -> LevelPanel(ui.level, ui.muted, vm::setLevel, done, at)
+                LivePanel.Boost -> BoostPanel(ui.shape, vm::setShape, done, at)
+            }
         }
         if (ui.loading && ui.error == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Palette.Accent)
@@ -312,15 +318,18 @@ fun LivePlayerScreen(channel: String, radio: Boolean, onBack: () -> Unit) {
 
     when (menu.takeIf { !inPip }) {
         LiveMenu.Quality -> QualityDialog(ui, onPick = { id -> menu = null; if (id != ui.quality) vm.setQuality(id) }, onDismiss = { menu = null })
-        LiveMenu.Settings -> ChoiceSheet(
-            "Playback settings",
-            volumeChoices(ui.shape, vm::setShape) {
-                boosting = true
+        LiveMenu.Settings -> {
+            val open = { p: LivePanel ->
+                panel = p
                 if (!ui.radio) controls = false // the picture alone while it's set
                 atButtons = false
-            },
-            onDismiss = { menu = null },
-        )
+            }
+            ChoiceSheet(
+                "Playback settings",
+                volumeChoices(ui.level, ui.muted, ui.shape, vm::setShape, { open(LivePanel.Level) }, { open(LivePanel.Boost) }),
+                onDismiss = { menu = null },
+            )
+        }
         null -> Unit
     }
 }

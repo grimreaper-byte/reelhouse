@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -14,6 +18,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import app.reelhouse.android.data.playback.AvSync
 import app.reelhouse.android.ui.common.LocalRemoteDevice
@@ -44,18 +53,46 @@ fun stepLabel(step: Int): String {
     return (if (step > 0) "+" else "−") + if (n % 1000 == 0) "${n / 1000} s" else "$n"
 }
 
-/** The current setting ([value] in words) and the buttons to move it. */
+/**
+ * The current setting ([value] in words) and the buttons to move it: the [steps] in figures, or two of them as down and up
+ * [arrows], which a remote's own Up and Down press too while the focus is on them.
+ */
 @Composable
-fun SyncAdjuster(value: String, onStep: (Int) -> Unit, modifier: Modifier = Modifier, steps: List<Int> = SOUND_STEPS, startFocus: Boolean = false) {
+fun SyncAdjuster(
+    value: String,
+    onStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    steps: List<Int> = SOUND_STEPS,
+    startFocus: Boolean = false,
+    arrows: Boolean = false,
+) {
+    val keys = if (!arrows) Modifier else Modifier.onPreviewKeyEvent { event ->
+        val step = when (event.key) {
+            Key.DirectionUp -> steps.last()
+            Key.DirectionDown -> steps.first()
+            else -> return@onPreviewKeyEvent false
+        }
+        if (event.type == KeyEventType.KeyDown) onStep(step)
+        true
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(value, style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(keys, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (step in steps) {
                 OutlinedButton(
                     onClick = { onStep(step) },
                     contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = (if (startFocus && step == steps.first { it > 0 }) Modifier.startFocus() else Modifier).widthIn(min = 52.dp),
-                ) { Text(stepLabel(step)) }
+                ) {
+                    if (arrows) {
+                        Icon(
+                            if (step > 0) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            contentDescription = if (step > 0) "Up" else "Down",
+                        )
+                    } else {
+                        Text(stepLabel(step))
+                    }
+                }
             }
         }
     }
@@ -73,6 +110,7 @@ fun DelayPanel(
     onReset: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier,
+    arrows: Boolean = false,
     about: (@Composable () -> Unit)? = null,
 ) {
     Surface(color = Palette.Elevated.copy(alpha = 0.95f), shape = RoundedCornerShape(12.dp), modifier = modifier.widthIn(max = 460.dp).holdFocus()) {
@@ -80,7 +118,7 @@ fun DelayPanel(
             Text(title, style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
             about?.invoke()
             Row(verticalAlignment = Alignment.Bottom) {
-                SyncAdjuster(value, onStep, Modifier.weight(1f), steps, startFocus = true)
+                SyncAdjuster(value, onStep, Modifier.weight(1f), steps, startFocus = true, arrows = arrows)
                 Column {
                     // Not greyed out on a remote: pressed, it would lose the focus to the player behind the panel.
                     TextButton(onClick = onReset, enabled = set || LocalRemoteDevice.current) { Text("Reset") }

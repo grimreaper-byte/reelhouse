@@ -116,12 +116,22 @@ class VolumeShaper(sampleRate: Int, private val channels: Int) {
  * switching them on works at once, without starting the film again.
  */
 @OptIn(UnstableApi::class)
-class VolumeProcessor(settings: VolumeSettings) : BaseAudioProcessor() {
+class VolumeProcessor(settings: VolumeSettings, turnedDown: Boolean) : BaseAudioProcessor() {
     /** Set from the screen, read on the player's thread. */
     @Volatile
     var settings: VolumeSettings = settings
 
-    /** The sound playing goes out undecoded (Dolby or DTS to the TV or receiver), past this: see SyncedAudioSink. */
+    /** The player's own volume is below 100, which the player sees to itself, but only in sound decoded here. */
+    @Volatile
+    var turnedDown = turnedDown
+
+    /** Sound has to be decoded here to be as loud as it was set. */
+    val needsDecoding: Boolean get() = settings.on || turnedDown
+
+    /**
+     * The sound playing goes out undecoded (Dolby or DTS to the TV or receiver), past this, though this device could
+     * decode it: see SyncedAudioSink.
+     */
     @Volatile
     var passedThrough = false
 

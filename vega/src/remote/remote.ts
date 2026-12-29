@@ -90,10 +90,13 @@ export function remoteCommandFrom(data: unknown): RemoteCommand | null {
   };
 }
 
+/** As low as the volume goes from the player's own screen. */
+const MIN_LEVEL = 5;
+
 /**
- * A player's volume as the phone sets it: 0–100, or muted (the level kept for when it's unmuted). Kept here rather
- * than read from the player, as a new player is made after the background and for each channel: `value` is what to
- * give each one (0–1).
+ * A player's volume as the phone or the player's own ⚙ sets it: 0–100, or muted (the level kept for when it's unmuted).
+ * Kept here rather than read from the player, as a new player is made after the background and for each channel: `value`
+ * is what to give each one (0–1). Playing something else starts from the level the last one had (store/playerPrefs.ts).
  */
 export class RemoteVolume {
   private level = 1;
@@ -115,6 +118,11 @@ export class RemoteVolume {
     this.muted = v === 0;
     this.level = v;
     if (v > 0) this.kept = v;
+  }
+
+  /** From the player's own screen: never down to nothing, as silence there couldn't be told from a fault. */
+  setHere(percent: number): void {
+    this.setPercent(Math.max(Math.min(MIN_LEVEL, this.percent()), percent));
   }
 
   setMuted(on: boolean): void {

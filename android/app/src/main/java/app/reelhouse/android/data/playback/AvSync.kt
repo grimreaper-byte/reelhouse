@@ -134,9 +134,9 @@ class PictureTiming(startUs: Long = 0) {
  * The phone's audio output with the picture timing applied to the position it reports, which is what the player
  * keeps time by: [offsetUs] runs the clock ahead (the picture earlier), and the clock is passed to [timing].
  *
- * With the volume settings on, sound the TV or receiver would decode itself (Dolby, DTS passed through) is said not to be
- * taken: it can't be made louder on its way, so it's decoded here first. (Not where this device can't decode it: that plays
- * as it did.)
+ * With the volume settings on, or the player turned down, sound the TV or receiver would decode itself (Dolby, DTS passed
+ * through) is said not to be taken: it can't be made louder or quieter on its way, so it's decoded here first. (Not where
+ * this device can't decode it: that plays as it did.)
  */
 @OptIn(UnstableApi::class)
 class SyncedAudioSink(
@@ -145,7 +145,9 @@ class SyncedAudioSink(
     private val volume: VolumeProcessor,
     private val offsetUs: () -> Long,
 ) : ForwardingAudioSink(sink) {
-    private fun decodedHere(format: Format) = volume.settings.on && format.sampleMimeType != MimeTypes.AUDIO_RAW &&
+    private fun decodedHere(format: Format) = volume.needsDecoding && decodable(format)
+
+    private fun decodable(format: Format) = format.sampleMimeType != MimeTypes.AUDIO_RAW &&
         runCatching { MediaCodecUtil.getDecoderInfosSoftMatch(MediaCodecSelector.DEFAULT, format, false, false).isNotEmpty() }.getOrDefault(false)
 
     override fun supportsFormat(format: Format): Boolean = !decodedHere(format) && super.supportsFormat(format)
@@ -154,7 +156,7 @@ class SyncedAudioSink(
         if (decodedHere(format)) AudioSink.SINK_FORMAT_UNSUPPORTED else super.getFormatSupport(format)
 
     override fun configure(config: AudioSink.AudioSinkConfig) {
-        volume.passedThrough = config.format.sampleMimeType != MimeTypes.AUDIO_RAW
+        volume.passedThrough = decodable(config.format)
         super.configure(config)
     }
 

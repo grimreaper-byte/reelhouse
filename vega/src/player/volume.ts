@@ -13,6 +13,14 @@ export const VOLUME_OFF: VolumeSettings = {boostDb: 0, normalise: false};
 export const BOOST_STEPS = [-5, -1, 1, 5];
 export const MAX_BOOST_DB = 30;
 
+/** How far each press of the arrows moves the player's own volume: as the phone's volume buttons do. */
+export const LEVEL_STEPS = [-5, 5];
+
+/** "50%", "Muted" */
+export function levelLabel(level: number, muted: boolean): string {
+  return muted ? 'Muted' : `${level}%`;
+}
+
 /** "Off", "+10 dB" */
 export function boostLabel(db: number): string {
   return db === 0 ? 'Off' : `+${db} dB`;

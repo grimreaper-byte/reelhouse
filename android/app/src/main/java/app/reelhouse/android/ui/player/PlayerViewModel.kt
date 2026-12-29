@@ -94,6 +94,9 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         val timeRemaining: Boolean = false,
         /** Volume normalisation and amplification, for everything on this device. */
         val shape: VolumeSettings = VolumeSettings(),
+        /** The player's own volume (1–100), and muted by a phone. */
+        val level: Int = 100,
+        val muted: Boolean = false,
         /** Where a chapter button just went ("Chapter 3 of 5 · Part Two"), or "Skipped intro", for a moment. */
         val chapterNote: String? = null,
         /** The intro or end credits playing now that a button shows for (Skip intro, Skip credits, Up next). */
@@ -135,9 +138,15 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
     private val captionLanguages = player.trackSelectionParameters.preferredTextLanguages
     private val captionRoles = player.trackSelectionParameters.preferredTextRoleFlags
 
+    /** The volume as the phone remote or ⚙ sets it (muting keeps the level), remembered for the next film. */
+    private val volume = RemoteVolume(c.prefs.volumeLevel, keep = { shaping.keepLevel(player, it) }, set = { player.volume = it })
+
     private val _ui = MutableStateFlow(freshUi())
 
-    private fun freshUi() = Ui(syncMs = syncMs, pictureDelayMs = pictureDelayMs(), timeRemaining = c.prefs.timeRemaining, shape = shaping.settings)
+    private fun freshUi() = Ui(
+        syncMs = syncMs, pictureDelayMs = pictureDelayMs(), timeRemaining = c.prefs.timeRemaining,
+        shape = shaping.settings, level = volume.level, muted = volume.muted,
+    )
 
     private fun pictureDelayMs() = (timing.compensationUs / 1000).toInt()
     val ui: StateFlow<Ui> = _ui.asStateFlow()
@@ -221,9 +230,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             offerControls()
         }
 
-        override fun onVolumeChanged(volume: Float) {
-            offerControls()
-        }
+        override fun onVolumeChanged(volume: Float) = volumeChanged()
 
         override fun onPlayerError(error: PlaybackException) {
             handleError(error)
@@ -236,9 +243,6 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
 
     /** A phone's commands while this player is open (the phone remote; ui/Root.kt passes them on). */
     private val remoteHandler: (RemoteCommand) -> String? = ::onRemoteCommand
-
-    /** The volume as the phone remote sets it (Media3's player volume; muting keeps the level). */
-    private val volume = RemoteVolume({ player.volume }, { player.volume = it })
 
     init {
         player.addListener(listener)
@@ -958,6 +962,14 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
         _ui.update { it.copy(timeRemaining = on) }
     }
 
+    /** The player's own volume, from ⚙: heard at once, and kept for everything played on this device. */
+    fun setLevel(percent: Int) = volume.setHere(percent)
+
+    private fun volumeChanged() {
+        _ui.update { it.copy(level = volume.level, muted = volume.muted) }
+        offerControls()
+    }
+
     /** Heard at once, and kept for everything played on this device. */
     fun setShape(settings: VolumeSettings) {
         val kept = shaping.set(player, settings)
@@ -1230,7 +1242,7 @@ class PlayerViewModel(private val c: AppContainer, context: Context, itemId: Lon
             audioId = audio.indexOfFirst { it.selected }.takeIf { it >= 0 }?.let { "a$it" },
             subtitles = subs.mapIndexedNotNull { k, s -> if (k == 0) null else RemoteTrack("s$k", s.label) },
             subtitleId = selectedSub.takeIf { it > 0 }?.let { "s$it" },
-            volume = volume.level(),
+            volume = volume.level,
             muted = volume.muted,
             canPause = true,
             segment = _ui.value.segment?.let { RemoteSegment(it.type, next = it.type == "credits" && info?.next != null) },

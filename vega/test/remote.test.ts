@@ -86,6 +86,20 @@ describe('the volume', () => {
     expect(v.value()).toBeCloseTo(0.3);
   });
 
+  test("set on the screen it doesn't go down to nothing, and a press of minus never makes it louder", () => {
+    const v = new RemoteVolume();
+    v.setHere(-10);
+    expect(v.percent()).toBe(5);
+    expect(v.muted).toBe(false);
+    v.setPercent(3); // as low as this, only from the phone's slider
+    v.setHere(-2);
+    expect(v.percent()).toBe(3);
+    v.setMuted(true);
+    v.setHere(130);
+    expect(v.muted).toBe(false);
+    expect(v.percent()).toBe(100);
+  });
+
   test('down to nothing is muted, and unmuting goes back to the level before', () => {
     const v = new RemoteVolume();
     v.setPercent(60);

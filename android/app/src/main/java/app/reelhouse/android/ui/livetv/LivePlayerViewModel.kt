@@ -72,6 +72,9 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
         val qualities: List<Quality> = emptyList(),
         /** Volume normalisation and amplification, for everything on this device. */
         val shape: VolumeSettings = VolumeSettings(),
+        /** The player's own volume (1–100), and muted by a phone. */
+        val level: Int = 100,
+        val muted: Boolean = false,
         /** The channel isn't there any more: back to the guide. */
         val missing: Boolean = false,
     )
@@ -91,7 +94,10 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
         .build()
         .apply { trackSelectionParameters = subtitlesOffAtFirst(trackSelectionParameters) }
 
-    private val _ui = MutableStateFlow(Ui(radio = radio, shape = shaping.settings))
+    /** The volume as the phone remote or ⚙ sets it (muting keeps the level), remembered for the next channel. */
+    private val volume = RemoteVolume(c.prefs.volumeLevel, keep = { shaping.keepLevel(player, it) }, set = { player.volume = it })
+
+    private val _ui = MutableStateFlow(Ui(radio = radio, shape = shaping.settings, level = volume.level))
     val ui: StateFlow<Ui> = _ui.asStateFlow()
 
     private var channelUuid = channelUuid
@@ -130,9 +136,7 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
             }
         }
 
-        override fun onVolumeChanged(volume: Float) {
-            offerControls()
-        }
+        override fun onVolumeChanged(volume: Float) = volumeChanged()
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "live: ${error.errorCodeName}", error)
@@ -154,9 +158,6 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
 
     /** A phone's commands while this channel plays (the phone remote; ui/Root.kt passes them on). */
     private val remoteHandler: (RemoteCommand) -> String? = ::onRemoteCommand
-
-    /** The volume as the phone remote sets it (muting keeps the level). */
-    private val volume = RemoteVolume({ player.volume }, { player.volume = it })
 
     init {
         player.addListener(listener)
@@ -312,7 +313,7 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
     /** What the phone may change while a channel plays here: the volume, and pausing (a few minutes are kept). */
     private fun offerControls() {
         if (c.remoteReceiver.player !== remoteHandler) return
-        c.remoteReceiver.offer(RemoteControls(volume = volume.level(), muted = volume.muted, canPause = true))
+        c.remoteReceiver.offer(RemoteControls(volume = volume.level, muted = volume.muted, canPause = true))
     }
 
     fun togglePlay() {
@@ -330,6 +331,14 @@ class LivePlayerViewModel(private val c: AppContainer, context: Context, channel
         c.prefs.setQuality(atHome(), id)
         restarts = 0
         start()
+    }
+
+    /** The player's own volume, from ⚙: heard at once, and kept for everything played on this device. */
+    fun setLevel(percent: Int) = volume.setHere(percent)
+
+    private fun volumeChanged() {
+        _ui.update { it.copy(level = volume.level, muted = volume.muted) }
+        offerControls()
     }
 
     /** Heard at once, and kept for everything played on this device. */
