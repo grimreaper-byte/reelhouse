@@ -113,6 +113,7 @@ export function startStream(playId, data, now = Date.now()) {
     return stream;
   }
   const stream = { position: null, state: 'playing', ...data, playId, startedAt: now, updatedAt: now };
+  stream.pausedAt = stream.state === 'paused' ? now : null;
   streams.set(playId, stream);
   log.info(`${who(stream)} started ${title(stream)} on ${where(stream)} (${how(stream)})`);
   changed();
@@ -135,6 +136,7 @@ export function reportStream(playId, data, now = Date.now()) {
   }
   if (!known) return startStream(playId, data, now);
   const stream = { ...known, ...data, playId, updatedAt: now };
+  stream.pausedAt = stream.state === 'paused' ? known.pausedAt ?? now : null;
   streams.set(playId, stream);
   notify(stream);
   return stream;

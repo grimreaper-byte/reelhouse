@@ -14,6 +14,7 @@ import {
 import { COUNTS_AFTER_MS, noteChannelWatched } from '../livetv/recent-channels.js';
 import { recentChannelsChanged } from '../events.js';
 import { channelIcon } from '../livetv/icons.js';
+import { nowAndNext } from '../livetv/on-now.js';
 import { groupShows, prefetchPoster, recordingArt, seriesList, showKey } from '../livetv/recordings.js';
 import { guideRecordingState, recordingTitle } from '../livetv/tvheadend.js';
 import {
@@ -79,14 +80,10 @@ const publicEvent = (e, genres = {}, canChange = null, upcoming = new Map()) => 
   } : null,
 });
 
-/** What's on a channel now and next (from a cached guide window). */
-async function nowAndNext(channelUuid) {
-  const now = Math.floor(Date.now() / 1000);
-  const from = Math.floor(now / HALF_HOUR) * HALF_HOUR;
-  const events = (await guideWindow(from, from + 6 * 3600).catch(() => [])).filter((e) => e.channelUuid === channelUuid);
-  const current = events.find((e) => e.start <= now && e.stop > now) || null;
-  const next = events.find((e) => e.start >= (current?.stop ?? now)) || null;
-  return { now: current && publicEvent(current), next: next && publicEvent(next) };
+/** What's on a channel now and next, as the players are told. */
+async function publicNowAndNext(channelUuid) {
+  const { now, next } = await nowAndNext(channelUuid);
+  return { now: now && publicEvent(now), next: next && publicEvent(next) };
 }
 
 router.get('/livetv/channels', requireUser, requireLiveTv, async (req, res) => {
@@ -220,7 +217,7 @@ router.post('/livetv/play/:uuid', requireUser, requireLiveTv, async (req, res) =
     log.warn(`User "${req.user.username}" couldn't start live TV "${channel.name}": ${err.message}`);
     return fail(res, err);
   }
-  const { now, next } = await nowAndNext(channel.uuid);
+  const { now, next } = await publicNowAndNext(channel.uuid);
   if (gone) {
     log.debug(`Live TV "${channel.name}" let go: its player stopped waiting for it`);
     session.destroy();
@@ -251,7 +248,7 @@ router.post('/livetv/play/:uuid', requireUser, requireLiveTv, async (req, res) =
 
 // What's on now and next on a channel (the player refreshes it as programmes change).
 router.get('/livetv/channels/:uuid/now', requireUser, requireLiveTv, async (req, res) => {
-  res.json(await nowAndNext(req.params.uuid));
+  res.json(await publicNowAndNext(req.params.uuid));
 });
 
 // The live player's heartbeat (every 10 s while open): keeps its conversion going and the activity list current.

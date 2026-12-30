@@ -49,6 +49,9 @@ const DEFAULTS = {
   // Requests (server/requests.js): anyone can ask for a film that isn't on the server; finding films needs tmdbApiKey.
   requestsEnabled: true,
   requestsLimit: 0, // the most requests one person (not an admin) can have waiting at once; 0: no limit
+  // The Search button admins have on each request: the website (an id of REQUEST_SITES, 'custom' for the address in
+  // url, '' for no button), and whether the year is searched for with the title.
+  requestsSearch: { site: '', url: '', year: true },
 
   // Home's Coming soon row (server/coming-soon.js): films and shows out in the next months, from TMDB (needs tmdbApiKey).
   comingSoon: false,

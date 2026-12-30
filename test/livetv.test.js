@@ -21,6 +21,8 @@ const { recentLogs } = await import('../server/lib/log.js');
 const { canDrawSvg } = await import('../server/livetv/icons.js');
 const { seriesTitlePattern } = await import('../server/livetv/tvheadend.js');
 const { forgetGuide } = await import('../server/livetv/guide.js');
+const { withProgrammes } = await import('../server/livetv/on-now.js');
+const { updateSettings } = await import('../server/settings.js');
 
 const H = { 'x-requested-with': 'reelhouse', 'content-type': 'application/json' };
 const ONE = 'a'.repeat(32);
@@ -46,6 +48,7 @@ const tvh = {
   iconsDown: false,
   channelsDown: false,
   genresDown: false,
+  guideDown: false,
   radioIcon: null,
   dvr: new Map(), // eventId → { uuid, state: scheduled | recording | recorded | failed, event (its guide entry), autorec, enabled }
   autorecs: new Map(), // uuid → its settings, as dvr/autorec/create was given them
@@ -167,6 +170,7 @@ function fakeTvheadend(req, res) {
         tvh.lastFilter = JSON.parse(form.filter || 'null');
         const to = Number(tvh.lastFilter?.find((f) => f.field === 'start')?.value) || Infinity;
         const from = Number(tvh.lastFilter?.find((f) => f.field === 'stop')?.value) || 0;
+        if (tvh.guideDown) return res.writeHead(500).end();
         return json({ entries: events().filter((e) => e.start <= to && e.stop >= from) });
       }
       case '/comet/poll': // what Tvheadend's web interface is sent first: the recordings drive for accounts that may record
@@ -1271,4 +1275,80 @@ test('live qualities: Original and the presets below the channel, never above it
     await call('kid', 'POST', '/api/livetv/progress', { playId: r.data.playId, state: 'stopped' });
   }
   assert.ok(await waitFor(() => tvh.openStreams === 0), 'streams closed');
+});
+
+test('Activity: a channel comes with what is on it now, how far in it is and its cover', async () => {
+  clearStreams();
+  forgetGuide();
+  const realFetch = globalThis.fetch;
+  let asked = 0;
+  let tmdbDown = false;
+  globalThis.fetch = async (url, opts) => {
+    const u = new URL(url);
+    if (u.hostname !== 'api.themoviedb.org') return realFetch(url, opts);
+    asked += 1;
+    if (tmdbDown) return new Response('{}', { status: 500 });
+    const q = u.searchParams.get('query');
+    const results = u.pathname.endsWith('/tv') && q === 'Show 2' ? [{ id: 7, name: q, poster_path: '/two.jpg', popularity: 5, vote_count: 9 }] : [];
+    return new Response(JSON.stringify({ results }), { headers: { 'content-type': 'application/json' } });
+  };
+  updateSettings({ tmdbApiKey: '0123456789abcdef0123456789abcdef' });
+  // Paused streams stand still where they were, so each programme can be looked at whatever the clock says.
+  const at = (k, minutes, over = {}) => ({
+    playId: `p${k}`, mode: 'live', channelUuid: ONE, title: 'One', state: 'paused', pausedAt: (GUIDE_START + k * 1800 + minutes * 60) * 1000, ...over,
+  });
+  const onNow = async (...streams) => (await withProgrammes(streams)).map((s) => s.onNow);
+  try {
+    const film = { playId: 'f', mode: 'direct', title: 'My Movie', position: 60, duration: 600 };
+    const [unchanged] = await withProgrammes([film]);
+    assert.equal(unchanged, film, 'a film is left as it is');
+
+    const [two, three] = await onNow(at(2, 10), at(3, 0));
+    assert.deepEqual(two, {
+      title: 'Show 2', subtitle: 'Part 2', seasonNumber: 1, episodeNumber: 3, position: 600, duration: 1800, poster: '/api/tmdb-image/poster/two.jpg',
+    });
+    assert.equal(three.title, 'Show 3', 'the next programme from its first second');
+    assert.equal(three.position, 0);
+    assert.equal(three.poster, null, 'one TMDB does not know');
+
+    // A name is asked about once; radio never is.
+    const before = asked;
+    await onNow(at(2, 11), at(3, 1));
+    const [radio] = await onNow(at(4, 5, { radio: true }));
+    assert.equal(radio.title, 'Show 4');
+    assert.equal(radio.poster, null);
+    assert.equal(asked, before);
+
+    // TMDB out of reach: the programme shows without a cover, and isn't asked about again every few seconds.
+    tmdbDown = true;
+    assert.equal((await onNow(at(5, 5)))[0].poster, null);
+    const tried = asked;
+    assert.ok(tried > before);
+    assert.equal((await onNow(at(5, 6)))[0].title, 'Show 5');
+    assert.equal(asked, tried);
+
+    // The guide out of reach: what was on is still known until it ends; a channel not seen before has nothing to say.
+    tvh.guideDown = true;
+    forgetGuide();
+    assert.equal((await onNow(at(5, 20)))[0].position, 1200);
+    assert.equal((await onNow(at(5, 31)))[0], null);
+    assert.equal((await onNow(at(1, 5, { playId: 'new' })))[0], null);
+    tvh.guideDown = false;
+
+    // As the page gets it, of a channel really playing.
+    const { data } = await call('kid', 'POST', `/api/livetv/play/${ONE}`, {});
+    const { data: activity } = await call('admin', 'GET', '/api/activity');
+    const s = activity.sessions.find((x) => x.playId === data.playId);
+    const secs = Date.now() / 1000;
+    const on = events().find((e) => e.channelUuid === ONE && e.start <= secs && e.stop > secs);
+    assert.equal(s.onNow.title, on.title);
+    assert.ok(Math.abs(s.onNow.position - (secs - on.start)) < 3, `${s.onNow.position} s in`);
+    await call('kid', 'POST', '/api/livetv/progress', { playId: data.playId, state: 'stopped' });
+    assert.ok(await waitFor(() => tvh.openStreams === 0), 'stream closed');
+  } finally {
+    tvh.guideDown = false;
+    globalThis.fetch = realFetch;
+    updateSettings({ tmdbApiKey: '' });
+    forgetGuide();
+  }
 });

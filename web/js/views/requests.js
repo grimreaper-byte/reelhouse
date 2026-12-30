@@ -2,7 +2,8 @@
 // to ask for (one already on the server opens instead; one someone asked for says who); under it every request,
 // newest first, with its poster, who asked and when. You can remove your own; an admin any, or all of them. The list
 // follows other people's changes live (the "requests" event, see live.js), and a request goes by itself once its film
-// is in. It's off until a TMDB API key is set up, and an admin can turn it off (Settings → General): the page then
+// is in. Admins can have a Search button on each, which looks it up on a website of their choice (Settings → General).
+// It's off until a TMDB API key is set up, and an admin can turn it off (Settings → General): the page then
 // says which.
 import { h, icon, debounce, setChildren } from '../dom.js';
 import { api } from '../api.js';
@@ -10,6 +11,7 @@ import { lazyImg, emptyState, confirmDialog, toast, toastError } from '../compon
 import { avatarContent } from '../avatar.js';
 import { isAdmin, state } from '../state.js';
 import { refresh } from '../router.js';
+import { searchUrl } from '../request-search.js';
 
 const SEARCH_DELAY_MS = 400;
 
@@ -180,8 +182,12 @@ export async function requestsView(ctx) {
       ),
       h('div.card-title', req.title),
       h('div.card-sub', typeAndYear(req)),
-      // Who asked, then the day (on its own line, so a long name can't push it out of sight).
-      h('div.request-by', h('span.avatar.avatar-xs', avatarContent(req.user)), h('span', req.user.username)),
+      // Who asked (and an admin's Search button), then the day (on its own line, so a long name can't push it out of sight).
+      h('div.request-by', h('span.avatar.avatar-xs', avatarContent(req.user)), h('span.name', req.user.username),
+        data.search && h('a.btn.btn-primary.btn-icon.btn-sm', {
+          href: searchUrl(data.search, req), target: '_blank', rel: 'noopener noreferrer',
+          title: `Search ${data.search.name}`, 'aria-label': `Search ${data.search.name} for ${req.title}`,
+        }, icon('search', 16))),
       h('div.card-sub', { title: new Date(req.requestedAt).toLocaleString() }, dateOf(req.requestedAt)),
     );
   }

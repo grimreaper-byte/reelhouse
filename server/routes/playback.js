@@ -21,14 +21,15 @@ import {
   clientName, listStreams, logStreamLimit, reportStream, startStream, streamLimitMessage, streamLimitReached,
 } from '../activity.js';
 import { getSetting, settingsEvents } from '../settings.js';
+import { withProgrammes } from '../livetv/on-now.js';
 
 const router = Router();
 
 // ---------- now playing (admin dashboard, the top bar's count) ----------
 
-router.get('/activity', requireAdmin, (req, res) => {
+router.get('/activity', requireAdmin, async (req, res) => {
   res.json({
-    sessions: listStreams(),
+    sessions: await withProgrammes(listStreams()),
     transcodes: listSessions().map((s) => s.info()),
   });
 });

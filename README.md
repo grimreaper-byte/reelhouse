@@ -536,10 +536,11 @@ ffmpeg has it.
 playing right now on its screen, from browsers, the Reelhouse apps and Kodi alike. It updates by itself, and clicking
 it opens **Settings → Activity & logs**, which lists each stream in the order it started, with its cover (an episode's
 is its season's, else its show's; an episode with its show, series and episode number): who, on which device, played
-directly or converted (and why), and how far in. The log records every stream that starts and stops, with the user and
-device, e.g. `User "admin" started "My Movie" on Pixel 8 (192.168.0.20) (direct play)` and `User "admin" stopped "My
-Movie" … at 3:50 of 7:57`. A player that goes quiet (a closed tab, a lost connection) counts as stopped after 2
-minutes, or 15 while paused.
+directly or converted (and why), and how far in. A live TV channel shows the programme on now and how far in that is,
+as the guide says, with the programme's cover from TMDB (found by its name, with a TMDB key) or else the channel's
+logo. The log records every stream that starts and stops, with the user and device, e.g. `User "admin" started "My
+Movie" on Pixel 8 (192.168.0.20) (direct play)` and `User "admin" stopped "My Movie" … at 3:50 of 7:57`. A player that
+goes quiet (a closed tab, a lost connection) counts as stopped after 2 minutes, or 15 while paused.
 
 **Out of sync?** The same panel has **Sync** controls for the audio and the subtitles. Use the −/+ buttons (50 ms
 steps) or type any number of milliseconds: positive values play it **later**, negative values **earlier**.
@@ -727,6 +728,13 @@ comes back when it's turned on again. The Android app hides it the next time it'
 The same panel can limit how many requests each person has waiting at once (0 for no limit, which is where it starts).
 Admins aren't limited, and a request stops counting once it arrives or it's removed. Someone at their limit sees how
 many they have on the Requests page, with the Request buttons greyed out; the Android app says why if they try.
+
+**Search button on each request**, in the same panel, gives admins a yellow search button on every request in the web
+app: it looks the title up on a website in a new tab. Choose IMDb, TMDB, TheTVDB or Rotten Tomatoes, or **Another
+website…** and enter its search address, up to where the words you search for go, e.g.
+`https://www.example.com/search?q=`; the title is put on the end. **Search for** picks the title with its year or the
+title alone, and **Try it** opens an example before you save. There's no button until a website is chosen, and only
+admins ever see it.
 
 ### Coming soon
 

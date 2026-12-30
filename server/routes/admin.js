@@ -10,7 +10,7 @@ import { analyseNow, fingerprintsAvailable, markerStatus, stopAnalysis } from '.
 import { parseTime } from '../markers/scheduler.js';
 import { LANGUAGES } from '../media/languages.js';
 import { defaultsChanged, homeChanged, liveTvChanged } from '../events.js';
-import { announceRequests } from '../requests.js';
+import { REQUEST_SITES, announceRequests, searchAddress } from '../requests.js';
 import { appInfo, saveApk, removeApk, ApkError } from '../android.js';
 import { addonZip } from '../kodi.js';
 import { directAddresses } from '../pairing.js';
@@ -52,7 +52,7 @@ router.get('/settings', (req, res) => {
     untrustedProxySeen: untrustedProxySeenAt() > 0,
     options: {
       encoders: HW_ENCODERS, qualities: QUALITIES, ddnsProviders: DDNS_PROVIDERS, languages: LANGUAGES, subtitleModes: SUBTITLE_MODES,
-      introModes: INTRO_MODES, creditsModes: CREDITS_MODES,
+      introModes: INTRO_MODES, creditsModes: CREDITS_MODES, requestSites: REQUEST_SITES,
     },
   });
 });
@@ -105,6 +105,19 @@ function validate(update) {
   if ('comingSoon' in u) u.comingSoon = !!u.comingSoon;
   if ('comingSoonAllLanguages' in u) u.comingSoonAllLanguages = !!u.comingSoonAllLanguages;
   if ('requestsLimit' in u) u.requestsLimit = int(u.requestsLimit || 0, 0, 1000, 'Requests per person');
+  if ('requestsSearch' in u) {
+    const r = u.requestsSearch;
+    if (r == null || typeof r !== 'object' || Array.isArray(r)) throw new Error('Unknown settings for the Search button');
+    u.requestsSearch = {};
+    if ('site' in r) {
+      if (!['', 'custom', ...REQUEST_SITES.map((s) => s.id)].includes(r.site)) throw new Error('Unknown website');
+      u.requestsSearch.site = r.site;
+    }
+    if ('url' in r) u.requestsSearch.url = searchAddress(r.url);
+    if ('year' in r) u.requestsSearch.year = !!r.year;
+    const merged = { ...getSetting('requestsSearch'), ...u.requestsSearch };
+    if (merged.site === 'custom' && !merged.url) throw new Error('Enter the search address of the website');
+  }
   if ('x264Preset' in u && !['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].includes(u.x264Preset)) {
     throw new Error('Unknown x264 preset');
   }

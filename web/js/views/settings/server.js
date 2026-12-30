@@ -5,10 +5,51 @@ import { toast, statusPill } from '../../components.js';
 import { refreshLibraries } from '../../app.js';
 import { state } from '../../state.js';
 import { render } from '../../router.js';
+import { searchUrl } from '../../request-search.js';
 import { panel, textField, selectField, checkField, saveButton, actionButton, loadSettings } from './form.js';
 
+/** The Search button admins have on each request: the website it opens, its own address for another one, and what's searched for. */
+function requestSearchFields(saved, sites) {
+  const site = selectField('Search button on each request', [
+    { id: '', label: 'No button' }, ...sites, { id: 'custom', label: 'Another website…' },
+  ], saved.site, {
+    hint: 'Looks the movie or TV show up on a website, in a new tab. Only admins see it, on the Requests page of the web app.',
+    onChange: () => update(),
+  });
+  const url = textField('Search address', saved.url, {
+    placeholder: 'https://www.example.com/search?q=', mono: true,
+    hint: 'Search for anything on the website, then copy the address up to where your words start. The title goes on the end.',
+  });
+  const what = selectField('Search for', [{ id: 'year', label: 'Title and year' }, { id: 'title', label: 'Title only' }], saved.year ? 'year' : 'title', {
+    onChange: () => update(),
+  });
+  const example = h('a', { target: '_blank', rel: 'noopener noreferrer' });
+  const exampleLine = h('p.hint.search-example', 'Try it: ', example);
+  // What the button would open for a well-known film, as it's set now, saved or not.
+  function update() {
+    const custom = site.value === 'custom';
+    url.el.hidden = !custom;
+    what.el.hidden = !site.value;
+    const typed = url.value && !url.value.includes('://') ? `https://${url.value}` : url.value;
+    const address = custom ? typed : sites.find((x) => x.id === site.value)?.url;
+    const opens = address && searchUrl({ url: address, year: what.value === 'year' }, { title: 'Heat', year: 1995 });
+    exampleLine.hidden = !/^https?:/i.test(opens || '') || !URL.canParse(opens);
+    if (exampleLine.hidden) return;
+    example.href = opens;
+    example.textContent = opens;
+  }
+  url.input.addEventListener('input', update);
+  update();
+  return {
+    els: [site.el, url.el, what.el, exampleLine],
+    get value() {
+      return { site: site.value, year: what.value === 'year', ...(site.value === 'custom' ? { url: url.value } : {}) };
+    },
+  };
+}
+
 export async function generalTab(ctx) {
-  const { settings: s, untrustedProxySeen } = await loadSettings(ctx.signal);
+  const { settings: s, options, untrustedProxySeen } = await loadSettings(ctx.signal);
   const name = textField('Server name', s.serverName, { hint: 'Shown on the sign-in page.' });
   const port = textField('Port', s.port, { type: 'number', min: 1, max: 65535, hint: 'The web address will change to the new port right after saving.' });
   const downloads = checkField('Allow downloads', s.allowDownloads, { hint: 'Lets signed-in users download the original files.' });
@@ -29,6 +70,7 @@ export async function generalTab(ctx) {
     type: 'number', min: 0, max: 1000,
     hint: '0 for no limit. Admins aren’t limited. A request stops counting once it arrives or it’s removed.',
   });
+  const requestSearch = requestSearchFields(s.requestsSearch, options.requestSites);
   const comingSoon = checkField('Show Coming soon on Home', s.comingSoon && !noKey, {
     disabled: noKey,
     hint: 'A row at the end of everyone’s Home with movies and TV shows out in the next three months, from TMDB. Each opens its page, where it can be requested while Requests is on. Movie dates are for cinemas in the metadata language’s country. Accounts with a content rating limit don’t get it.',
@@ -63,9 +105,11 @@ export async function generalTab(ctx) {
         ' and add it in ', h('a', { href: '/settings/metadata' }, 'Settings → Metadata'), '.'),
       noKey && h('div.callout', h('strong', 'No TMDB API key yet,'), ' so Requests is off. ',
         s.requestsEnabled ? 'Once a key is added it turns on by itself, and you can turn it off here.' : 'Once a key is added you can turn it on here.'),
-      requests.el, requestsLimit.el,
+      requests.el, requestsLimit.el, ...requestSearch.els,
       // Without a key the box isn't a choice: what's saved stays for when one is added.
-      h('div.panel-actions', saveButton('Save', () => ({ ...(noKey ? {} : { requestsEnabled: requests.value }), requestsLimit: requestsLimit.value })))),
+      h('div.panel-actions', saveButton('Save', () => ({
+        ...(noKey ? {} : { requestsEnabled: requests.value }), requestsLimit: requestsLimit.value, requestsSearch: requestSearch.value,
+      })))),
     panel('Coming soon',
       noKey && h('span', 'This needs a TMDB API key too: add one in ', h('a', { href: '/settings/metadata' }, 'Settings → Metadata'), '.'),
       comingSoon.el, allLanguages.el,

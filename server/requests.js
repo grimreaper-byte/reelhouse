@@ -23,6 +23,36 @@ export const requestCount = () => get('SELECT COUNT(*) AS n FROM requests').n;
 /** Whether Requests is on: a TMDB API key is set up (it comes on by itself once one is), and an admin hasn't turned it off. */
 export const requestsOn = () => !!getSetting('requestsEnabled') && tmdbConfigured();
 
+/** Websites an admin can have the Search button on each request open (Settings → General); a title goes on the end. */
+export const REQUEST_SITES = [
+  { id: 'imdb', label: 'IMDb', url: 'https://www.imdb.com/find/?q=' },
+  { id: 'tmdb', label: 'TMDB', url: 'https://www.themoviedb.org/search?query=' },
+  { id: 'tvdb', label: 'TheTVDB', url: 'https://thetvdb.com/search?query=' },
+  { id: 'rottentomatoes', label: 'Rotten Tomatoes', url: 'https://www.rottentomatoes.com/search?search=' },
+];
+
+/**
+ * An admin's own search address, checked: http or https (https when it doesn't say), and going on after the site's
+ * name, as a title put straight onto "https://example.com" would make another site's.
+ */
+export function searchAddress(value) {
+  const typed = String(value ?? '').trim();
+  if (!typed) return '';
+  const address = typed.includes('://') ? typed : `https://${typed}`;
+  if (!URL.canParse(address) || !/^https?:\/\/[^/?#]+[/?#]/i.test(address) || address.length > 500) {
+    throw new Error('The search address must be a web address with its search part, like https://www.example.com/search?q=');
+  }
+  return address;
+}
+
+/** What the Search button opens, for the Requests page: { name, url, year }, or null when there's no button. */
+export function requestSearch() {
+  const { site, url, year } = getSetting('requestsSearch');
+  if (site === 'custom') return url ? { name: new URL(url).hostname.replace(/^www\./, ''), url, year } : null;
+  const preset = REQUEST_SITES.find((s) => s.id === site);
+  return preset ? { name: preset.label, url: preset.url, year } : null;
+}
+
 /**
  * How many requests this person may have waiting at once (Settings → General), and how many they have: { max, open },
  * or null when there's no limit for them (none set, or an admin). A request stops counting once its film arrives or

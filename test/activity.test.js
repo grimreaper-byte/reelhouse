@@ -161,3 +161,16 @@ test('copying the picture is logged, and the sound with it, and so is falling ba
   startStream('c3', film({ itemId: 9, title: 'Silent', mode: 'hls', reasons: ['mkv container'], videoCopy: true, audioCopy: false, audioIndex: null }));
   assert.match(lastLog(), /^User "admin" started "Silent" on Pixel 8 .* \(original picture: mkv container; Original\)$/);
 });
+
+test('a paused stream says since when, until it plays on', () => {
+  const at = () => listStreams()[0].pausedAt;
+  startStream('p', film(), 1_000);
+  assert.equal(at(), null);
+  reportStream('p', { ...film(), position: 5, state: 'paused' }, 6_000);
+  reportStream('p', { ...film(), position: 5, state: 'paused' }, 16_000);
+  assert.equal(at(), 6_000, 'when it paused, not its last report');
+  reportStream('p', { ...film(), position: 6, state: 'playing' }, 20_000);
+  assert.equal(at(), null);
+  reportStream('p', { ...film(), position: 9, state: 'paused' }, 30_000);
+  assert.equal(at(), 30_000);
+});

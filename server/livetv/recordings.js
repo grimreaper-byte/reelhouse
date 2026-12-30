@@ -148,12 +148,12 @@ export async function recordingArt(recordings, { waitMs = ART_WAIT_MS } = {}) {
 
 /**
  * TMDB poster paths for shows' names, Map show key → "/abc.jpg". Names not asked about yet (or not found for a week)
- * are looked up now, when TMDB is set up; the answer waits up to `waitMs` for them.
+ * are looked up now, when TMDB is set up (unless `look` is false); the answer waits up to `waitMs` for them.
  */
-export async function postersFor(titles, { waitMs = ART_WAIT_MS } = {}) {
+export async function postersFor(titles, { waitMs = ART_WAIT_MS, look = true } = {}) {
   const names = new Map(titles.map((t) => [showKey(t), t]));
   let kept = keptPosters([...names.keys()]);
-  if (tmdbConfigured()) {
+  if (look && tmdbConfigured()) {
     const missing = [...names].filter(([key]) => {
       const row = kept.get(key);
       return !row || (!row.poster && Date.now() - row.checked_at > RECHECK_MS);
@@ -203,7 +203,7 @@ const countsOf = (recs) => {
   for (const r of recs) if (r.state in counts) counts[r.state] += 1;
   return counts;
 };
-const tmdbImage = (kind, path) => (path && POSTER.test(path) ? `/api/tmdb-image/${kind}${path}` : null);
+export const tmdbImage = (kind, path) => (path && POSTER.test(path) ? `/api/tmdb-image/${kind}${path}` : null);
 
 /**
  * Series recordings (`rules`, as Tvheadend.seriesRecordings gives them, with `channel` and `owner` filled in) as the

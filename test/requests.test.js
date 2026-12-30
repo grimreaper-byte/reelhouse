@@ -12,7 +12,8 @@ const { openDb, closeDb, run } = await import('../server/db.js');
 const { hashPassword } = await import('../server/auth.js');
 const { updateSettings } = await import('../server/settings.js');
 const { createApp } = await import('../server/app.js');
-const { fulfilRequests } = await import('../server/requests.js');
+const { REQUEST_SITES, fulfilRequests, searchAddress } = await import('../server/requests.js');
+const { searchUrl } = await import('../web/js/request-search.js');
 
 const TMDB = {
   '/3/search/tv': { results: [
@@ -246,4 +247,50 @@ test('an admin can limit how many requests each person has waiting; admins are n
     await call('owner', 'PUT', '/api/settings', { requestsLimit: 0 });
   }
   assert.equal((await call('sam', 'GET', '/api/requests')).data.limit, null); // 0: no limit
+});
+
+test('the Search button on each request: a website an admin picks, for admins only', async () => {
+  const set = (requestsSearch) => call('owner', 'PUT', '/api/settings', { requestsSearch });
+  const button = async (who) => (await call(who, 'GET', '/api/requests')).data.search;
+  assert.equal(await button('owner'), null, 'no button until a website is set');
+  assert.equal((await call('sam', 'PUT', '/api/settings', { requestsSearch: { site: 'imdb' } })).status, 403);
+  try {
+    assert.equal((await set({ site: 'imdb' })).status, 200);
+    assert.deepEqual(await button('owner'), { name: 'IMDb', url: 'https://www.imdb.com/find/?q=', year: true });
+    assert.equal(await button('sam'), null, 'admins only');
+    assert.deepEqual((await call('owner', 'GET', '/api/settings')).data.options.requestSites, REQUEST_SITES);
+
+    // Another website: its search address, which has to be there.
+    assert.equal((await set({ site: 'custom' })).status, 400);
+    assert.equal((await set({ site: 'custom', url: ' www.example.com/search?search=', year: false })).status, 200);
+    assert.deepEqual(await button('owner'), { name: 'example.com', url: 'https://www.example.com/search?search=', year: false });
+    for (const bad of [{ site: 'nowhere' }, { url: 'javascript:alert(1)' }, { url: '' }, { url: 'https://example.com' }, null, 'imdb']) {
+      assert.equal((await set(bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await button('owner')).name, 'example.com', 'a refused one changes nothing');
+    // Its address is kept while another website is used.
+    await set({ site: 'tmdb' });
+    assert.equal((await set({ site: 'custom' })).status, 200);
+  } finally {
+    await set({ site: '' });
+  }
+  assert.equal(await button('owner'), null);
+});
+
+test('search addresses: http and https ones with something after the website\'s name', () => {
+  assert.equal(searchAddress(' '), '');
+  assert.equal(searchAddress('http://192.168.0.9:7878/add/new?term='), 'http://192.168.0.9:7878/add/new?term=');
+  assert.equal(searchAddress('nas:7878/add/new?term='), 'https://nas:7878/add/new?term=');
+  for (const bad of ['example.com', 'ftp://example.com/?q=', 'javascript:alert(1)//', 'https:///search?q=', `https://example.com/${'x'.repeat(500)}`]) {
+    assert.throws(() => searchAddress(bad), /search address/, bad);
+  }
+  for (const site of REQUEST_SITES) assert.equal(searchAddress(site.url), site.url);
+});
+
+test('what the Search button opens: the title on the end of the address, with the year when that is chosen', () => {
+  const url = 'https://example.com/search?q=';
+  const film = { title: 'Me & You: 100% #1?', year: 1995 };
+  assert.equal(searchUrl({ url, year: false }, film), `${url}Me%20%26%20You%3A%20100%25%20%231%3F`);
+  assert.equal(searchUrl({ url, year: true }, film), `${url}Me%20%26%20You%3A%20100%25%20%231%3F%201995`);
+  assert.equal(searchUrl({ url, year: true }, { title: 'No date yet', year: null }), `${url}No%20date%20yet`);
 });

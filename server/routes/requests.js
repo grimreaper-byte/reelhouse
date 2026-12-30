@@ -3,7 +3,8 @@ import { Router } from 'express';
 import { requireAdmin, requireUser } from '../auth.js';
 import { tmdbConfigured } from '../metadata/tmdb.js';
 import {
-  addRequest, fulfilRequests, listRequests, removeAllRequests, removeRequest, requestLimit, requestsFor, requestsOn, searchTitles,
+  addRequest, fulfilRequests, listRequests, removeAllRequests, removeRequest, requestLimit, requestSearch, requestsFor, requestsOn,
+  searchTitles,
 } from '../requests.js';
 
 const router = Router();
@@ -27,10 +28,12 @@ const answer = (res, err) => {
 };
 
 // { available: whether films can be asked for (TMDB is set up), requests: newest first, limit: { max, open } for
-// this person, or null with no limit }
+// this person, or null with no limit, search: { name, url, year } of the website admins' Search buttons open, or null }
 router.get('/requests', requireUser, (req, res) => {
   fulfilRequests(); // e.g. an admin matched a film to the right one by hand
-  res.json({ available: tmdbConfigured(), requests: listRequests(req.user), limit: requestLimit(req.user) });
+  res.json({
+    available: tmdbConfigured(), requests: listRequests(req.user), limit: requestLimit(req.user), search: req.user.isAdmin ? requestSearch() : null,
+  });
 });
 
 // Films to ask for: ?q=title (a trailing year narrows it down), and TV shows too with &shows=1.
