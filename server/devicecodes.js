@@ -13,7 +13,7 @@
 import crypto from 'node:crypto';
 import { get, run } from './db.js';
 import { getSetting } from './settings.js';
-import { createSession, loadUser, clientIp, isPrivateIp, ipInCidr, viaUntrustedProxy } from './auth.js';
+import { cleanDeviceName, createSession, loadUser, clientIp, isPrivateIp, ipInCidr, viaUntrustedProxy } from './auth.js';
 import { createPeer, syncPeers } from './remote/apptunnel.js';
 import { tunnelClientAddress } from './remote/tunnel-identity.js';
 import { currentTunnelSettings, isWireGuardKey } from './pairing.js';
@@ -84,7 +84,7 @@ export class TvCodeError extends Error {
  * secret. `expiresIn` (seconds) is what a TV should go by: its clock may not agree with this server's.
  */
 export function startTvCode(req, { device, publicKey = null } = {}) {
-  const name = String(device || '').trim().slice(0, 80);
+  const name = cleanDeviceName(device).slice(0, 80);
   if (!name) throw new TvCodeError('A device name is required');
   if (publicKey !== null && !isWireGuardKey(publicKey)) throw new TvCodeError('publicKey must be a WireGuard public key');
   const now = Date.now();

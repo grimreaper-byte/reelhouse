@@ -3,7 +3,7 @@
 // only ever suggests titles that are actually on the server.
 import { all, get, placeholders, parseJson } from './db.js';
 import { allowedLibraryIds } from './auth.js';
-import { serializeMany } from './items.js';
+import { cardRows, serializeMany } from './items.js';
 import { ratingSql } from './ratings.js';
 
 const ROW_LIMIT = 20;
@@ -65,11 +65,7 @@ function candidates(type, libIds, user) {
 }
 
 function loadInOrder(userId, ids) {
-  if (!ids.length) return [];
-  const rows = all(`SELECT * FROM items WHERE id IN (${placeholders(ids)})`, ...ids);
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
-  return serializeMany(userId, ordered);
+  return serializeMany(userId, cardRows(ids));
 }
 
 /**

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './lib/paths.js';
@@ -328,9 +329,41 @@ const MIGRATIONS = [
   `
   CREATE INDEX IF NOT EXISTS items_tmdb ON items(tmdb_id) WHERE tmdb_id IS NOT NULL;
   `,
+  // v26: big libraries. Removing a title looked through everyone's whole watch history for it (deleting a library of
+  // 47,000 episodes held the server up for a minute and a half); counting a show's episodes and searching the titles
+  // read each title's whole row. The one for the counts does all items_show did. The one for the search holds all it
+  // looks at; it starts with the title so that no other list takes it for its own (they get slower with it).
+  `
+  CREATE INDEX IF NOT EXISTS user_state_item ON user_state(item_id);
+  CREATE INDEX IF NOT EXISTS items_counts ON items(show_id, type, parent_id);
+  DROP INDEX IF EXISTS items_show;
+  CREATE INDEX IF NOT EXISTS items_titles ON items(title, original_title, library_id, type, version_of, sort_title, show_id);
+  `,
 ];
 
+/**
+ * The database holds the password hashes, the sign-ins and the keys for remote access: on Linux and macOS only
+ * Reelhouse's own user may read it (on Windows its folder's permissions decide). SQLite gives the two files it keeps
+ * next to it the same permissions. A drive that doesn't have permissions (an SMB share, say) is left as it is.
+ */
+function keepPrivate(file) {
+  if (process.platform === 'win32' || file === ':memory:') return;
+  try {
+    fs.closeSync(fs.openSync(file, 'a', 0o600));
+  } catch {
+    return; // opening it below says what's wrong
+  }
+  for (const f of [file, `${file}-wal`, `${file}-shm`]) {
+    try {
+      fs.chmodSync(f, 0o600);
+    } catch {
+      // not there, or not possible here
+    }
+  }
+}
+
 export function openDb(file = path.join(DATA_DIR, 'reelhouse.db')) {
+  keepPrivate(file);
   db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;');
   // rh_rated(rating, maxAge, allowUnrated): whether a limited account may see a title (ratingSql in server/ratings.js).

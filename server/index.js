@@ -10,6 +10,7 @@ import { queueAllScans, onScanComplete, watchLibraries } from './scanner/index.j
 import { refreshLibrary } from './metadata/tmdb.js';
 import { fulfilRequests } from './requests.js';
 import { metadataProgress } from './events.js';
+import { sweepPictures } from './media/images.js';
 import { startTranscodeManager, stopAllSessions } from './transcode/hls.js';
 import { startLiveManager, stopAllLiveSessions } from './transcode/live.js';
 import { startDdns } from './remote/ddns.js';
@@ -71,7 +72,7 @@ onScanComplete(async (libraryId, progress, newEpisodes) => {
   pokeMarkers(newEpisodes); // new episodes are listened to for intros now (when that's on) or in the next window
 });
 setTimeout(() => queueAllScans(), 3000);
-watchLibraries(getSetting('watchFolders'));
+void watchLibraries(getSetting('watchFolders'));
 
 let scanTimer = null;
 function scheduleScans() {
@@ -86,7 +87,7 @@ scheduleScans();
 
 settingsEvents.on('change', (changed) => {
   if ('scanIntervalMinutes' in changed) scheduleScans();
-  if ('watchFolders' in changed) watchLibraries(getSetting('watchFolders'));
+  if ('watchFolders' in changed) void watchLibraries(getSetting('watchFolders'));
   if ('tmdbApiKey' in changed && getSetting('tmdbApiKey')) {
     for (const lib of all('SELECT id FROM libraries')) void refreshLibrary(lib.id, metadataProgress(lib.id));
   }
@@ -102,6 +103,9 @@ startAppTunnel(getSetting('port'));
 void startDiscovery(); // TVs looking for Reelhouse on the home network (UDP 8484)
 
 setInterval(pruneSessions, 6 * 3600 * 1000).unref();
+// Resized pictures nobody looks at any more: a little after starting, then daily.
+setTimeout(() => void sweepPictures(), 10 * 60 * 1000).unref();
+setInterval(() => void sweepPictures(), 24 * 3600 * 1000).unref();
 
 const port = getSetting('port');
 log.info(`Reelhouse ${VERSION}${COMMIT ? ` (build ${COMMIT})` : ''} is running`);

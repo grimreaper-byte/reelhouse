@@ -4,6 +4,7 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { all, get, run, tx, parseJson } from '../db.js';
 import { probe } from '../media/ffmpeg.js';
+import { statSoon } from '../lib/drives.js';
 import { createLimiter } from '../lib/limit.js';
 import { logger } from '../lib/log.js';
 import { isPathInside } from '../lib/platform.js';
@@ -211,13 +212,10 @@ async function walk(root) {
   return { files, nfos, unreadable };
 }
 
-function rootAvailable(root) {
-  try {
-    return fsSync.statSync(root).isDirectory();
-  } catch {
-    return false;
-  }
-}
+// Nobody is waiting for a scan, so a drive gets longer to answer than when someone presses Play.
+const ROOT_WAIT_MS = 60 * 1000;
+
+const rootAvailable = async (root) => !!(await statSoon(root, { waitMs: ROOT_WAIT_MS }))?.isDirectory();
 
 // ---------- shared helpers ----------
 
@@ -388,7 +386,7 @@ async function scanLibrary(lib, force) {
   const offline = [];
   const found = [];
   for (const root of roots) {
-    if (!rootAvailable(root)) {
+    if (!(await rootAvailable(root))) {
       log.warn(`Library "${lib.name}": folder not available, skipping: ${root}`);
       offline.push(root);
       continue;
@@ -880,26 +878,35 @@ export function renameShows(libraryId) {
 const watchers = new Map();
 const watchTimers = new Map();
 
-export function watchLibraries(enabled) {
+let watchTurn = 0; // counts the calls, so an earlier one that's still asking about a drive leaves the rest to the latest
+
+export async function watchLibraries(enabled) {
+  const turn = ++watchTurn;
   for (const w of watchers.values()) w.close();
   watchers.clear();
   if (!enabled) return;
-  for (const lib of all('SELECT id, paths FROM libraries')) {
-    for (const root of parseJson(lib.paths, [])) {
-      try {
-        const w = fsSync.watch(root, { recursive: true }, (event, filename) => {
-          if (!filename) return;
-          const ext = path.extname(String(filename)).toLowerCase();
-          if (ext && !VIDEO_EXTENSIONS.has(ext) && !SUBTITLE_EXTENSIONS.has(ext) && !['.nfo', '.jpg', '.png'].includes(ext)) return;
-          // Debounce: copying a large file fires many events.
-          clearTimeout(watchTimers.get(lib.id));
-          watchTimers.set(lib.id, setTimeout(() => queueScan(lib.id), 30000));
-        });
-        w.on('error', () => w.close());
-        watchers.set(`${lib.id}:${root}`, w);
-      } catch (err) {
-        log.warn(`Cannot watch ${root}: ${err.message}`);
-      }
+  const folders = all('SELECT id, paths FROM libraries').flatMap((lib) => parseJson(lib.paths, []).map((root) => ({ lib, root })));
+  await Promise.all(folders.map(async ({ lib, root }) => {
+    // fs.watch holds everyone up, for minutes when the drive has gone away: only once it has answered.
+    const available = await rootAvailable(root);
+    if (turn !== watchTurn) return;
+    if (!available) {
+      log.warn(`Cannot watch ${root}: it's not available right now`);
+      return;
     }
-  }
+    try {
+      const w = fsSync.watch(root, { recursive: true }, (event, filename) => {
+        if (!filename) return;
+        const ext = path.extname(String(filename)).toLowerCase();
+        if (ext && !VIDEO_EXTENSIONS.has(ext) && !SUBTITLE_EXTENSIONS.has(ext) && !['.nfo', '.jpg', '.png'].includes(ext)) return;
+        // Debounce: copying a large file fires many events.
+        clearTimeout(watchTimers.get(lib.id));
+        watchTimers.set(lib.id, setTimeout(() => queueScan(lib.id), 30000));
+      });
+      w.on('error', () => w.close());
+      watchers.set(`${lib.id}:${root}`, w);
+    } catch (err) {
+      log.warn(`Cannot watch ${root}: ${err.message}`);
+    }
+  }));
 }

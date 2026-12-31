@@ -4,6 +4,25 @@ import { allowedLibraryIds } from './auth.js';
 import { stateItemId } from './versions.js';
 import { allows, limitOf } from './ratings.js';
 
+/**
+ * What serializeItem needs of a title for a card in a list, as columns of items ([alias]: its name in the query).
+ * Lists ask for these only: a whole row carries its cast and its file's details too, many times the size.
+ */
+const CARD_COLUMNS = [
+  'id', 'library_id', 'type', 'title', 'year', 'parent_id', 'show_id', 'season_number', 'episode_number', 'episode_end',
+  'air_date', 'rating', 'content_rating', 'duration', 'added_at', 'updated_at', 'backdrop', 'width', 'height', 'version_of',
+  'overview',
+];
+export const cardColumns = (alias) => CARD_COLUMNS.map((c) => `${alias}.${c}`).join(', ');
+
+/** The titles with [ids], in that order, with what a card needs. */
+export function cardRows(ids) {
+  if (!ids.length) return [];
+  const byId = new Map(all(`SELECT ${cardColumns('i')} FROM items i WHERE i.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids))
+    .map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
 const imageUrl = (row, kind) => `/api/images/${row.id}/${kind}?v=${row.updated_at}`;
 
 export function serializeItem(row, { state, counts, full = false } = {}) {
@@ -229,7 +248,7 @@ export function recordProgress(userId, item, position, duration, ended, madeAt =
 const EPISODE_ORDER = 'season_number, COALESCE(episode_number, 999999), sort_title, id';
 
 export function episodesOfShow(showId) {
-  return all(`SELECT * FROM items WHERE type = 'episode' AND show_id = ? ORDER BY ${EPISODE_ORDER}`, showId);
+  return all(`SELECT ${cardColumns('e')} FROM items e WHERE type = 'episode' AND show_id = ? ORDER BY ${EPISODE_ORDER}`, showId);
 }
 
 export function adjacentEpisodes(episode) {
@@ -243,7 +262,7 @@ export function adjacentEpisodes(episode) {
 /** The episode to play when pressing Play on a show/season: in-progress, else first unwatched after the last watched. */
 export function nextUpEpisode(userId, container) {
   let eps = container.type === 'show' ? episodesOfShow(container.id) : all(
-    `SELECT * FROM items WHERE type = 'episode' AND parent_id = ? ORDER BY ${EPISODE_ORDER}`,
+    `SELECT ${cardColumns('e')} FROM items e WHERE type = 'episode' AND parent_id = ? ORDER BY ${EPISODE_ORDER}`,
     container.id,
   );
   if (!eps.length) return null;

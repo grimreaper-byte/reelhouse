@@ -32,10 +32,16 @@ const CSP = [
   "form-action 'self'",
 ].join('; ');
 
+// Behind a reverse proxy: only what a proxy on this machine, the home network or a VPN (Tailscale's addresses are
+// 100.64.0.0/10) says about where a request came from is believed. Most proxies add the address they saw to the end of
+// whatever list the visitor sent, so believing the whole list would let anyone be from anywhere: at home, say, or
+// somewhere new for each wrong password.
+const HOME_PROXIES = ['loopback', 'linklocal', 'uniquelocal', '100.64.0.0/10'];
+
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', !!getSetting('trustProxy'));
+  app.set('trust proxy', getSetting('trustProxy') ? HOME_PROXIES : false);
   app.set('etag', 'weak');
 
   app.use((req, res, next) => {
@@ -79,8 +85,8 @@ export function createApp() {
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
     const status = err.status || err.statusCode || 500;
-    // Media URLs from apps carry their sign-in token; it stays out of the log.
-    if (status >= 500) log.error(`${req.method} ${req.originalUrl.replace(/([?&]X-Reelhouse-Token=)[^&]*/gi, '$1…')}:`, err);
+    // Media URLs carry the app's sign-in token, or a key to play one title; they stay out of the log.
+    if (status >= 500) log.error(`${req.method} ${req.originalUrl.replace(/([?&](?:X-Reelhouse-Token|token)=)[^&]*/gi, '$1…')}:`, err);
     if (res.headersSent) return;
     // A file that isn't there any more (sendFile): its error names the folder it was in, which is no one's business.
     const message = err.syscall ? (status === 404 ? 'Not found' : 'Server error') : err.message;

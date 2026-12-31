@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getSetting } from '../settings.js';
 import { dirs } from '../lib/paths.js';
+import { statSoon } from '../lib/drives.js';
 import { ffmpegBin, cachedCapabilities, noteVaapiConstantQuality, vaapiRateControlFrom } from '../media/ffmpeg.js';
 import { logger } from '../lib/log.js';
 import { liveConversionCount } from './live.js';
@@ -344,15 +345,18 @@ class HlsSession {
         this.procError = err.code === 'ENOENT' ? 'ffmpeg not found' : err.message;
       }
     });
-    proc.on('exit', (code) => {
+    proc.on('exit', async (code) => {
+      // A copy run that failed because its drive or share has gone away says nothing about copying the file. While
+      // that's being asked, the run counts as still going on (so nothing starts it again).
+      const failed = this.proc === proc && !proc.stoppedByUs && code !== 0;
+      const unavailable = failed && this.copy && !(await statSoon(this.item.file_path));
       // A copy run that ended by itself (the film's end, or its share of segments) finished all it was to write.
       if (this.copy && !this.destroyed) this.endRun(run, n, end, code === 0 && !proc.stoppedByUs);
       if (this.proc !== proc) return;
       this.proc = null;
       if (proc.stoppedByUs || code === 0) return;
       const msg = stderr.trim().split('\n').slice(-3).join(' | ') || `ffmpeg exited with code ${code}`;
-      if (this.copy && !fs.existsSync(this.item.file_path)) {
-        // Its drive or share has gone away: that says nothing about copying it.
+      if (unavailable) {
         this.procError = 'The file is not available right now (is the drive connected?)';
         log.warn(`"${this.item.title}" is not available right now: ${this.item.file_path}`);
         return;

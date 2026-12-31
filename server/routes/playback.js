@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { parseJson, get, run } from '../db.js';
 import { requireUser, requireAdmin, signPlayToken, verifyPlayToken, clientIp } from '../auth.js';
@@ -21,6 +20,7 @@ import {
   clientName, listStreams, logStreamLimit, reportStream, startStream, streamLimitMessage, streamLimitReached,
 } from '../activity.js';
 import { getSetting, settingsEvents } from '../settings.js';
+import { statSoon } from '../lib/drives.js';
 import { withProgrammes } from '../livetv/on-now.js';
 
 const router = Router();
@@ -126,7 +126,7 @@ router.post('/playback/:id', requireUser, async (req, res) => {
   }
   const media = parseJson(row.media_json, null);
   if (!media) return res.status(409).json({ error: 'Media info is missing for this file. Rescan the library.' });
-  if (!fs.existsSync(row.file_path)) {
+  if (!(await statSoon(row.file_path))) {
     return res.status(410).json({ error: 'The file is not available right now (is the drive connected?)' });
   }
   // MKVs scanned before Reelhouse checked their track encoding: check once now (reads the first few MB).
@@ -261,15 +261,16 @@ function streamUser(req, itemId) {
   return verifyPlayToken(req.query.token, itemId);
 }
 
-router.get('/stream/:id', (req, res) => {
+router.get('/stream/:id', async (req, res) => {
   const id = Number(req.params.id);
   const user = streamUser(req, id);
   if (!user) return res.status(401).end();
   // As for any item: their libraries and content rating limit (as they are now, not when the token was made).
   const row = getAccessibleItem(user, id);
   if (!row?.file_path) return res.status(404).end();
+  if (req.query.download && !getSetting('allowDownloads')) return res.status(403).end();
+  if (!(await statSoon(row.file_path))) return res.status(404).end();
   if (req.query.download) {
-    if (!getSetting('allowDownloads')) return res.status(403).end();
     res.attachment(path.basename(row.file_path));
     openDownloads.add(res);
     res.on('close', () => openDownloads.delete(res));

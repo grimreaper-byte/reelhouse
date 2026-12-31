@@ -5,7 +5,12 @@ const lines = [];
 function write(level, scope, args) {
   const msg = args
     .map((a) => (a instanceof Error ? a.stack || a.message : typeof a === 'string' ? a : JSON.stringify(a)))
-    .join(' ');
+    .join(' ')
+    // Names and addresses in a message come from outside. Its further lines are indented, so none can pass for a line
+    // of the log, and control characters (which could change what a terminal shows) go.
+    .replace(/\r\n?|[\u2028\u2029]/g, '\n')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, ' ')
+    .replace(/\n/g, '\n    ');
   const entry = { t: Date.now(), level, scope, msg };
   lines.push(entry);
   if (lines.length > MAX_LINES) lines.shift();

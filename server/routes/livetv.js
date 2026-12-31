@@ -20,6 +20,7 @@ import { guideRecordingState, recordingTitle } from '../livetv/tvheadend.js';
 import {
   clientName, endStream, logStreamLimit, reportStream, startStream, streamLimitMessage, streamLimitReached,
 } from '../activity.js';
+import { createOnce } from '../lib/limit.js';
 import { logger } from '../lib/log.js';
 
 const log = logger('livetv');
@@ -347,6 +348,22 @@ const recordingOrder = (a, b) => {
 // (server/livetv/recordings.js), as the apps' Recordings pages show them; `series` the series recordings (seriesList), the
 // same person's or everyone's; `drive` is how full Tvheadend's recordings drive is, as Settings → Live TV shows it (null
 // when it won't say, which doesn't stop the list). An episode that's been skipped isn't among them: the guide offers it again.
+// Where each recording's picture is on Tvheadend, from the last list of them: a page shows many at once, and asking
+// Tvheadend for all the recordings again for each one took longer than the pictures.
+let pictures = { from: '', at: 0, images: new Map() };
+const PICTURES_FRESH_MS = 10 * 60 * 1000;
+const oncePictures = createOnce();
+
+function notePictures(list) {
+  pictures = { from: getSetting('liveTv').url, at: Date.now(), images: new Map(list.map((r) => [r.uuid, r.image])) };
+}
+
+async function pictureOf(tvh, uuid) {
+  const known = () => pictures.from === getSetting('liveTv').url && Date.now() - pictures.at < PICTURES_FRESH_MS && pictures.images.has(uuid);
+  if (!known()) await oncePictures(getSetting('liveTv').url, async () => notePictures(await tvh.recordings()));
+  return pictures.images.get(uuid) ?? null;
+}
+
 router.get('/livetv/recordings', requireUser, requireLiveTv, requireRecording, async (req, res) => {
   const everyone = req.user.isAdmin && ['1', 'true'].includes(String(req.query.all));
   try {
@@ -354,6 +371,7 @@ router.get('/livetv/recordings', requireUser, requireLiveTv, requireRecording, a
       tvheadend().recordings(), channels().catch(() => []), tvheadend().diskSpace().catch(() => null), tvheadend().seriesRecordings().catch(() => []),
     ]);
     adoptSeriesRecordings(list);
+    notePictures(list);
     const owners = ownersOf(list.map((r) => r.uuid));
     const people = new Map();
     const person = (id) => {
@@ -407,8 +425,8 @@ router.get('/livetv/recordings/:uuid/image', requireUser, requireLiveTv, require
   if (!mayChange(req.user, ownersOf([uuid]).get(uuid) ?? null)) return res.status(404).end();
   try {
     const tvh = tvheadend();
-    const rec = (await tvh.recordings()).find((r) => r.uuid === uuid);
-    const picture = rec?.image ? await tvh.icon(rec.image) : null;
+    const image = await pictureOf(tvh, uuid);
+    const picture = image ? await tvh.icon(image) : null;
     if (!picture || picture.kind === 'svg') return res.status(404).end();
     res.setHeader('Cache-Control', 'private, max-age=86400');
     res.type(picture.type).send(picture.body);

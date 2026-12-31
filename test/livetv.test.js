@@ -978,6 +978,11 @@ test('Recordings as a library: shows with their series, the guide\'s picture, a 
   assert.ok(picture.data.equals(PNG));
   assert.equal((await call('kid', 'GET', `/api/livetv/recordings/${kids[1]}/image`)).status, 404, 'no picture');
   assert.equal((await call('kid', 'GET', `/api/livetv/recordings/${admins}/image`)).status, 404, 'not theirs');
+  // A page of them doesn't ask Tvheadend for the recordings again for each picture: the list said where they are.
+  tvh.calls.length = 0;
+  const statuses = await Promise.all([0, 0, 0, 1, 1, 1].map(async (n) => (await call('kid', 'GET', `/api/livetv/recordings/${kids[n]}/image`)).status));
+  assert.deepEqual(statuses, [200, 200, 200, 404, 404, 404]);
+  assert.deepEqual(tvh.calls.map(([p]) => p).filter((p) => p.includes('/grid')), []);
 
   // Deleting the series: its recorded episodes go; the one still to come stays, as does what isn't theirs.
   tvh.calls.length = 0;

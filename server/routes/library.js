@@ -1,13 +1,13 @@
 import { Router } from 'express';
-import fs from 'node:fs';
 import path from 'node:path';
 import { all, get, run, placeholders, parseJson } from '../db.js';
 import { requireUser, requireAdmin, allowedLibraryIds, userForSession } from '../auth.js';
 import { openEventStream, libraryChanged, stateChanged } from '../events.js';
 import { joinStream, leaveStream } from '../remote.js';
 import {
-  serializeItem, serializeMany, getAccessibleItem, setWatched, adjacentEpisodes, nextUpEpisode, statesFor, playableIdsUnder,
+  serializeItem, serializeMany, getAccessibleItem, setWatched, adjacentEpisodes, nextUpEpisode, statesFor, playableIdsUnder, cardColumns, cardRows,
 } from '../items.js';
+import { statSoon } from '../lib/drives.js';
 import { queueScan, scanStatus, watchLibraries } from '../scanner/index.js';
 import { LIBRARY_ORDER, orderLibraries, libraryIcon, pickedIcon } from '../libraries.js';
 import { getSetting } from '../settings.js';
@@ -60,29 +60,28 @@ router.put('/libraries/order', requireAdmin, (req, res) => {
   res.json({ libraries: librariesFor(req.user).map((l) => libraryOut(l, true)) });
 });
 
-function validatePaths(paths) {
+async function validatePaths(paths) {
   if (!Array.isArray(paths) || !paths.length) throw new Error('Add at least one folder');
-  return paths.map((p) => {
+  const clean = [];
+  for (const p of paths) {
     const resolved = path.resolve(String(p).trim());
-    let st;
-    try {
-      st = fs.statSync(resolved);
-    } catch {
-      throw new Error(`Folder not found: ${resolved}`);
-    }
+    const st = await statSoon(resolved);
+    if (!st) throw new Error(`Folder not found: ${resolved}`);
     if (!st.isDirectory()) throw new Error(`Not a folder: ${resolved}`);
-    return resolved;
-  });
+    clean.push(resolved);
+  }
+  return clean;
 }
 
-router.post('/libraries', requireAdmin, (req, res) => {
-  const { name, type, paths } = req.body || {};
-  if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
+router.post('/libraries', requireAdmin, async (req, res) => {
+  const { type, paths } = req.body || {};
+  const name = String(req.body?.name ?? '').trim();
+  if (!name) return res.status(400).json({ error: 'Name is required' });
   if (!['movie', 'show'].includes(type)) return res.status(400).json({ error: 'Type must be movie or show' });
   let clean, icon;
   try {
     icon = pickedIcon(req.body.icon, type);
-    clean = validatePaths(paths);
+    clean = await validatePaths(paths);
   } catch (e) {
     return res.status(400).json({ error: e.message });
   }
@@ -93,21 +92,21 @@ router.post('/libraries', requireAdmin, (req, res) => {
     // Its own icon stays unless another was picked (the dialog starts on the type's).
     if (icon) run('UPDATE libraries SET icon = ? WHERE id = ?', icon, same.id);
     queueScan(same.id);
-    watchLibraries(getSetting('watchFolders'));
+    void watchLibraries(getSetting('watchFolders'));
     libraryChanged(same.id, { paths: true });
     return res.json({ library: libraryOut(get('SELECT * FROM libraries WHERE id = ?', same.id), true), joined: true });
   }
   // A new library goes last; it can be moved in Settings → Libraries.
   const r = run(`INSERT INTO libraries (name, type, icon, paths, created_at, position)
                  VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM libraries))`,
-  name.trim(), type, icon, JSON.stringify(clean), Date.now());
+  name, type, icon, JSON.stringify(clean), Date.now());
   const id = Number(r.lastInsertRowid);
   queueScan(id);
-  watchLibraries(getSetting('watchFolders'));
+  void watchLibraries(getSetting('watchFolders'));
   res.json({ library: libraryOut(get('SELECT * FROM libraries WHERE id = ?', id), true) });
 });
 
-router.patch('/libraries/:id', requireAdmin, (req, res) => {
+router.patch('/libraries/:id', requireAdmin, async (req, res) => {
   const lib = get('SELECT * FROM libraries WHERE id = ?', Number(req.params.id));
   if (!lib) return res.status(404).json({ error: 'No such library' });
   const { name, icon, paths } = req.body || {};
@@ -128,12 +127,12 @@ router.patch('/libraries/:id', requireAdmin, (req, res) => {
   }
   if (paths !== undefined) {
     try {
-      run('UPDATE libraries SET paths = ? WHERE id = ?', JSON.stringify(validatePaths(paths)), lib.id);
+      run('UPDATE libraries SET paths = ? WHERE id = ?', JSON.stringify(await validatePaths(paths)), lib.id);
     } catch (e) {
       return res.status(400).json({ error: e.message });
     }
     queueScan(lib.id);
-    watchLibraries(getSetting('watchFolders'));
+    void watchLibraries(getSetting('watchFolders'));
   }
   res.json({ library: libraryOut(get('SELECT * FROM libraries WHERE id = ?', lib.id), true) });
 });
@@ -151,13 +150,13 @@ router.post('/libraries/:id/merge', requireAdmin, (req, res) => {
   libraryChanged(result.target.id, { paths: true });
   // A scan brings same-named shows from the two together and picks up anything new.
   queueScan(result.target.id);
-  watchLibraries(getSetting('watchFolders'));
+  void watchLibraries(getSetting('watchFolders'));
   res.json({ library: libraryOut(result.target, true), moved: result.moved });
 });
 
 router.delete('/libraries/:id', requireAdmin, (req, res) => {
   run('DELETE FROM libraries WHERE id = ?', Number(req.params.id));
-  watchLibraries(getSetting('watchFolders'));
+  void watchLibraries(getSetting('watchFolders'));
   libraryChanged(Number(req.params.id), { deleted: true });
   res.json({ ok: true });
 });
@@ -232,7 +231,7 @@ router.get('/libraries/:id/items', requireUser, (req, res) => {
       WHERE e.show_id = i.id AND (es.position > 0 OR es.watched = 1))`);
   }
   const rows = all(
-    `SELECT i.* FROM items i LEFT JOIN user_state us ON us.item_id = i.id AND us.user_id = ?1
+    `SELECT ${cardColumns('i')} FROM items i LEFT JOIN user_state us ON us.item_id = i.id AND us.user_id = ?1
       WHERE ${where.join(' AND ')}
       ORDER BY ${sortCol} IS NULL, ${sortCol} ${dir}, i.sort_title ASC`,
     ...params,
@@ -258,7 +257,7 @@ router.get('/libraries/:id/genres', requireUser, (req, res) => {
 function continueWatching(user, libIds) {
   if (!libIds.length) return [];
   const inProgress = all(
-    `SELECT i.*, us.updated_at AS _ts FROM user_state us JOIN items i ON i.id = us.item_id
+    `SELECT ${cardColumns('i')}, us.updated_at AS _ts FROM user_state us JOIN items i ON i.id = us.item_id
       WHERE us.user_id = ? AND us.position >= 30 AND i.type IN ('movie', 'episode')
         AND i.library_id IN (${placeholders(libIds)}) AND ${ratingSql(user)}
       ORDER BY us.updated_at DESC LIMIT 30`,
@@ -309,12 +308,13 @@ function withShowInfo(serialized, rows) {
 
 function recentlyAdded(user, lib) {
   if (lib.type === 'movie') {
-    const rows = all(`SELECT * FROM items i WHERE i.library_id = ? AND i.type = 'movie' AND i.version_of IS NULL AND ${ratingSql(user)}
+    const rows = all(`SELECT ${cardColumns('i')} FROM items i WHERE i.library_id = ? AND i.type = 'movie' AND i.version_of IS NULL AND ${ratingSql(user)}
       ORDER BY i.added_at DESC LIMIT 24`, lib.id);
     return serializeMany(user.id, rows);
   }
   // Group recent episodes by season: one card per season, or the episode itself if it's alone.
-  const eps = all(`SELECT * FROM items i WHERE i.library_id = ? AND i.type = 'episode' AND ${ratingSql(user)} ORDER BY i.added_at DESC LIMIT 300`, lib.id);
+  const eps = all(`SELECT ${cardColumns('i')} FROM items i WHERE i.library_id = ? AND i.type = 'episode' AND ${ratingSql(user)}
+    ORDER BY i.added_at DESC LIMIT 300`, lib.id);
   const groups = new Map();
   for (const e of eps) {
     let g = groups.get(e.parent_id);
@@ -504,24 +504,26 @@ router.get('/search', requireUser, (req, res) => {
   if (q.length < 1 || !libIds.length) return res.json({ movies: [], shows: [], episodes: [], people: [] });
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const prefix = `${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const rows = all(
-    `SELECT * FROM items i
-      WHERE library_id IN (${placeholders(libIds)}) AND type IN ('movie', 'show', 'episode') AND version_of IS NULL
-        AND ${ratingSql(req.user)}
+  // Which titles match first, then what their cards show. The index items_titles answers the first by itself; the
+  // pluses keep SQLite from using another one, which would have it read every title's whole row.
+  const rows = cardRows(all(
+    `SELECT id FROM items i
+      WHERE +library_id IN (${placeholders(libIds)}) AND +type IN ('movie', 'show', 'episode') AND +version_of IS NULL
         AND (title LIKE ? ESCAPE '\\' OR original_title LIKE ? ESCAPE '\\')
+        AND ${ratingSql(req.user)}
       ORDER BY CASE WHEN title LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, sort_title
       LIMIT 150`,
     ...libIds,
     like,
     like,
     prefix,
-  );
+  ).map((r) => r.id));
   const people = all(
-    `SELECT * FROM items i
-      WHERE library_id IN (${placeholders(libIds)}) AND type IN ('movie', 'show') AND version_of IS NULL
+    `SELECT ${cardColumns('i')} FROM items i
+      WHERE library_id IN (${placeholders(libIds)}) AND type IN ('movie', 'show') AND +version_of IS NULL
         AND ${ratingSql(req.user)}
         AND (cast_json LIKE ? ESCAPE '\\' OR directors LIKE ? ESCAPE '\\')
-      ORDER BY year DESC LIMIT 40`,
+      ORDER BY year DESC, id LIMIT 40`,
     ...libIds,
     like,
     like,

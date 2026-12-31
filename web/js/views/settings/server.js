@@ -55,7 +55,7 @@ export async function generalTab(ctx) {
   const downloads = checkField('Allow downloads', s.allowDownloads, { hint: 'Lets signed-in users download the original files.' });
   const interval = textField('Scan libraries every (minutes)', s.scanIntervalMinutes, { type: 'number', min: 0, hint: '0 turns periodic scanning off.' });
   const watch = checkField('Watch library folders for changes', s.watchFolders, { hint: 'New files appear within a minute without waiting for the next scan.' });
-  const trustProxy = checkField('Behind a reverse proxy', s.trustProxy, { hint: 'Only enable if you run Caddy/nginx in front of Reelhouse. Takes effect after a restart.' });
+  const trustProxy = checkField('Behind a reverse proxy', s.trustProxy, { hint: 'Only enable if you run Caddy, nginx or the like in front of Reelhouse, on this computer, your home network or a VPN. Takes effect after a restart.' });
   // Until it's on, everyone coming through the proxy counts as away from home (Reelhouse sees only the proxy's address).
   const proxySeen = untrustedProxySeen && !s.trustProxy
     ? h('p.hint.proxy-seen', 'Reelhouse has seen requests come through a reverse proxy since it started. If that proxy is yours, turn this on, so Reelhouse can tell who is at home: until then everyone coming through it counts as away from home.')

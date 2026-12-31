@@ -13,6 +13,21 @@ export const ffmpegBin = () => getSetting('ffmpegPath') || 'ffmpeg';
 export const ffprobeBin = () => getSetting('ffprobePath') || 'ffprobe';
 
 /**
+ * Checks a path an admin gave for ffmpeg or ffprobe ([name]) before it's kept: the server runs that program again and
+ * again, so someone who got hold of an admin's sign-in could otherwise have it run anything. Throws saying what's
+ * wrong with it.
+ */
+export async function checkProgram(name, file) {
+  if (process.platform === 'win32' && /^[\\/]{2}/.test(file)) throw new Error(`${name} must be on this computer, not on a network share`);
+  if (!path.basename(file).toLowerCase().includes(name)) {
+    throw new Error(`The ${name} path must end in the program itself, like ${process.platform === 'win32' ? `C:\\ffmpeg\\bin\\${name}.exe` : `/usr/bin/${name}`}`);
+  }
+  const out = await runProcess(file, ['-version'], { timeoutMs: 15000, maxBuffer: 1024 * 1024 }).catch(() => null);
+  if (!out) throw new Error(`${file} couldn't be run. Is that where ${name} is?`);
+  if (out.code !== 0 || !out.stdout.startsWith(`${name} version `)) throw new Error(`${file} isn't ${name}`);
+}
+
+/**
  * Runs a binary to completion. Resolves { code, stdout, stderr } (stdout as Buffer when binary=true). [signal]: an
  * AbortSignal that stops it (rejecting with an AbortError); [lowPriority]: below other work on the machine.
  */

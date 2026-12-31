@@ -14,7 +14,7 @@ import { REQUEST_SITES, announceRequests, searchAddress } from '../requests.js';
 import { appInfo, saveApk, removeApk, ApkError } from '../android.js';
 import { addonZip } from '../kodi.js';
 import { directAddresses } from '../pairing.js';
-import { detectCapabilities, cachedCapabilities, HW_ENCODERS } from '../media/ffmpeg.js';
+import { checkProgram, detectCapabilities, cachedCapabilities, HW_ENCODERS } from '../media/ffmpeg.js';
 import { scanStatus } from '../scanner/index.js';
 import { listSessions } from '../transcode/hls.js';
 import { listLiveSessions } from '../transcode/live.js';
@@ -37,6 +37,7 @@ import {
 } from '../remote/apptunnel.js';
 import { get as dbGet, all } from '../db.js';
 import { listenerStatus } from '../listeners.js';
+import { statSoon } from '../lib/drives.js';
 import { inContainer, hostNetwork } from '../lib/platform.js';
 import { COMMIT, VERSION } from '../version.js';
 
@@ -194,10 +195,15 @@ function validate(update) {
   return u;
 }
 
-router.put('/settings', (req, res) => {
+router.put('/settings', async (req, res) => {
   let update;
   try {
     update = validate(req.body || {});
+    for (const [key, name] of [['ffmpegPath', 'ffmpeg'], ['ffprobePath', 'ffprobe']]) {
+      if (!(key in update)) continue;
+      update[key] = String(update[key] ?? '').trim();
+      if (update[key] && update[key] !== getSetting(key)) await checkProgram(name, update[key]);
+    }
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
@@ -352,25 +358,24 @@ router.get('/admin/logs', (req, res) => {
 
 // ---------- folder browser ----------
 
-router.get('/fs', (req, res) => {
+// How long the list of drives waits for one that doesn't answer (a disconnected network drive).
+const DRIVE_LIST_WAIT_MS = 5000;
+
+router.get('/fs', async (req, res) => {
   const p = String(req.query.path || '');
   if (!p) {
     const roots = [];
     if (process.platform === 'win32') {
-      for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
-        const drive = `${letter}:\\`;
-        try {
-          fs.accessSync(drive);
-          roots.push({ name: drive, path: drive });
-        } catch {
-          // no such drive
-        }
-      }
+      const drives = [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => `${letter}:\\`);
+      const there = await Promise.all(drives.map((drive) => statSoon(drive, { waitMs: DRIVE_LIST_WAIT_MS })));
+      drives.forEach((drive, i) => {
+        if (there[i]) roots.push({ name: drive, path: drive });
+      });
     } else {
       roots.push({ name: '/', path: '/' });
       // Usual mount points, plus the folders Docker setups typically map media into.
       for (const m of ['/media', '/mnt', '/data', '/movies', '/tv', '/srv', '/Volumes']) {
-        if (fs.existsSync(m)) roots.push({ name: m, path: m });
+        if (await statSoon(m, { waitMs: DRIVE_LIST_WAIT_MS })) roots.push({ name: m, path: m });
       }
     }
     if (!inContainer()) roots.push({ name: 'Home', path: os.homedir() });
@@ -378,8 +383,9 @@ router.get('/fs', (req, res) => {
   }
   const dir = path.resolve(p);
   let entries;
+  if (!(await statSoon(dir))) return res.status(400).json({ error: `Cannot open ${dir}: it isn't there, or its drive isn't answering` });
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
   } catch (err) {
     return res.status(400).json({ error: `Cannot open ${dir}: ${err.code || err.message}` });
   }

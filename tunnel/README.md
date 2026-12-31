@@ -24,7 +24,7 @@ in with a code at home, or pair through a phone away from home.
 ## Building
 
 The Docker image builds the endpoint itself (a Go stage in the `Dockerfile`), so a Docker install needs nothing
-extra. For a Windows or Linux install, build it with Go 1.23 or newer:
+extra. For a Windows or Linux install, build it with Go 1.26 or newer:
 
 ```bash
 cd tunnel
@@ -36,7 +36,7 @@ go build -trimpath -ldflags="-s -w" -o bin/tunnel-check ./cmd/tunnel-check
 Without Go, the same works in a throwaway container (from the repository root):
 
 ```bash
-docker run --rm -v "$PWD/tunnel:/src" -w /src golang:1.25 sh -c 'CGO_ENABLED=0 GOOS=windows go build -o bin/reelhouse-tunnel.exe . && CGO_ENABLED=0 go build -o bin/tunnel-check ./cmd/tunnel-check'
+docker run --rm -v "$PWD/tunnel:/src" -w /src golang:1.27 sh -c 'CGO_ENABLED=0 GOOS=windows go build -o bin/reelhouse-tunnel.exe . && CGO_ENABLED=0 go build -o bin/tunnel-check ./cmd/tunnel-check'
 ```
 
 Reelhouse looks for the endpoint at `tunnel/bin/reelhouse-tunnel` (`.exe` on Windows), or wherever

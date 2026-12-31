@@ -1,7 +1,7 @@
 // Home's "Watched by Others" row: what other people on the server have been watching.
 import { listStreams } from './activity.js';
 import { all, placeholders } from './db.js';
-import { serializeMany } from './items.js';
+import { cardRows, serializeMany } from './items.js';
 import { ratingSql } from './ratings.js';
 import { stateItemId } from './versions.js';
 
@@ -31,9 +31,10 @@ function playingSince() {
  */
 export function watchedByOthers(user, libIds) {
   if (!libIds.length) return [];
+  // CROSS JOIN: from what was watched lately to its titles. SQLite would rather go through every title.
   const rows = all(
     `SELECT us.item_id, us.updated_at, u.id AS user_id, u.username, u.avatar_at, i.type, i.show_id
-       FROM user_state us JOIN users u ON u.id = us.user_id JOIN items i ON i.id = us.item_id
+       FROM user_state us JOIN users u ON u.id = us.user_id CROSS JOIN items i ON i.id = us.item_id
       WHERE us.user_id != ? AND u.share_watching = 1 AND (us.watched = 1 OR us.position >= 30)
         AND i.type IN ('movie', 'episode') AND i.library_id IN (${placeholders(libIds)}) AND us.updated_at > ?
         AND ${ratingSql(user)}
@@ -64,9 +65,7 @@ export function watchedByOthers(user, libIds) {
     }
   }
   if (!cards.size) return [];
-  const ids = [...cards.keys()];
-  const byId = new Map(all(`SELECT * FROM items WHERE id IN (${placeholders(ids)})`, ...ids).map((r) => [r.id, r]));
-  const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+  const ordered = cardRows([...cards.keys()]);
   const out = serializeMany(user.id, ordered);
   ordered.forEach((r, i) => {
     const { people, at } = cards.get(r.id);

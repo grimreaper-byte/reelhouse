@@ -127,12 +127,17 @@ export class RenameError extends Error {
 }
 
 /**
+ * A device's name as an app gives it, on one line: a line break in it could fake a line in the log, and control
+ * characters would show as boxes on a TV.
+ */
+export const cleanDeviceName = (name) => String(name ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
  * Renames one of a person's app sign-ins (and its app tunnel key, which carries the same name). The name is theirs
  * to choose, but no two of their apps may share one. Returns the name as kept; throws RenameError.
  */
 export function renameDevice(userId, id, name) {
-  // Control characters (a pasted line break, say) would show as boxes on a TV.
-  const clean = String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = cleanDeviceName(name);
   if (!clean) throw new RenameError(400, 'A name is required');
   if (clean.length > DEVICE_NAME_MAX) throw new RenameError(400, `A name can be up to ${DEVICE_NAME_MAX} characters`);
   const row = /^[0-9a-f]{16}$/.test(String(id))
@@ -431,12 +436,18 @@ let untrustedProxySeen = 0;
  * reverse proxy): it then sees the proxy's address, not the device's, so where the device is isn't known. A proxy on
  * the same machine (or the home network) would otherwise make everyone coming from the internet look as if they were
  * at home. The app tunnel's own proxy sends none of these headers.
+ * With the setting on, the same goes for a proxy that isn't at home (HOME_PROXIES in server/app.js), for one that
+ * doesn't give the address in X-Forwarded-For, and for a list with more in front of the address that's believed:
+ * another proxy on the way, or a visitor making them up.
  */
 export function viaUntrustedProxy(req) {
+  if (!req?.headers || !FORWARDED_HEADERS.some((name) => req.headers[name])) return false;
   // Trusted only once the running server does (the setting takes effect at a restart): until then the address is
   // still the proxy's.
-  if ((getSetting('trustProxy') && req?.app?.get('trust proxy')) || !req?.headers) return false;
-  if (!FORWARDED_HEADERS.some((name) => req.headers[name])) return false;
+  if (getSetting('trustProxy') && req.app?.get('trust proxy') && req.app.get('trust proxy fn')(req.socket?.remoteAddress, 0)) {
+    const listed = String(req.headers['x-forwarded-for'] ?? '').split(',').filter((a) => a.trim()).length;
+    if (listed > 0 && listed <= req.ips.length) return false;
+  }
   untrustedProxySeen = Date.now();
   return true;
 }

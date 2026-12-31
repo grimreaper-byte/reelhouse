@@ -19,6 +19,7 @@ test('the upgrade keeps the order libraries had (by name), and the order is kept
   const file = path.join(dir, 'reelhouse.db');
   // A database from before the order existed (v10): the column isn't there yet.
   openDb(file);
+  for (const index of ['items_titles', 'items_counts', 'user_state_item']) run(`DROP INDEX ${index}`); // v26
   run('ALTER TABLE libraries DROP COLUMN position');
   run('DROP INDEX items_version_of');
   run('ALTER TABLE items DROP COLUMN version_of'); // v12, after this one
@@ -43,7 +44,7 @@ test('the upgrade keeps the order libraries had (by name), and the order is kept
   closeDb();
 
   openDb(file);
-  assert.equal(get('PRAGMA user_version').user_version, 25);
+  assert.equal(get('PRAGMA user_version').user_version, 26);
   assert.deepEqual(names(), ['Anime', 'movies', 'Recorded TV', 'TV Shows']);
 
   // Recorded TV under TV Shows, as someone would set it; still so after the server starts again.

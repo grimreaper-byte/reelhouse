@@ -1,11 +1,11 @@
 // Listening to episodes for Skip intro: which episodes are to be done, fingerprinting one (its first quarter, at most
 // 10 minutes, and its last 30 %, at most 6 minutes, of its default sound track), and working out a show's intros and
 // credits from the fingerprints of its episodes (server/markers/match.js). The scheduler (scheduler.js) decides when.
-import fs from 'node:fs';
 import path from 'node:path';
 import { all, get, parseJson } from '../db.js';
 import { audioFingerprint } from '../media/ffmpeg.js';
 import { selectAudio } from '../transcode/profile.js';
+import { statSoon } from '../lib/drives.js';
 import { logger } from '../lib/log.js';
 import {
   FINGERPRINT_VERSION, MAX_ATTEMPTS, isCurrent, loadFingerprints, recordFailure, saveFingerprints, saveShowMarkers,
@@ -74,7 +74,7 @@ export function stillToDo(ids) {
  * reached now: a drive or share offline); rejects with an AbortError when stopped.
  */
 export async function analyseEpisode(item, { signal = null } = {}) {
-  if (!fs.existsSync(item.file_path)) return 'missing';
+  if (!(await statSoon(item.file_path))) return 'missing';
   const media = parseJson(item.media_json, null);
   const audio = media && selectAudio(media, null);
   const duration = media?.duration || item.duration;
@@ -91,7 +91,7 @@ export async function analyseEpisode(item, { signal = null } = {}) {
     return 'done';
   } catch (err) {
     if (err.name === 'AbortError') throw err;
-    if (!fs.existsSync(item.file_path)) return 'missing';
+    if (!(await statSoon(item.file_path))) return 'missing';
     log.warn(`Couldn't listen to ${label(item)}: ${err.message}`);
     recordFailure(item, err.message);
     return 'failed';
@@ -265,7 +265,7 @@ export async function analyseNext({ signal = null, onCurrent = () => {}, newOnly
   const result = await analyseEpisode(row, { signal });
   if (result !== 'done') passed.add(row.id);
   // Its folder gone too (an unplugged drive; an unmounted share is an empty folder): the rest of the show waits.
-  if (result === 'missing' && !fs.existsSync(path.dirname(row.file_path))) unreachableShows.add(row.show_id);
+  if (result === 'missing' && !(await statSoon(path.dirname(row.file_path)))) unreachableShows.add(row.show_id);
   return result;
 }
 

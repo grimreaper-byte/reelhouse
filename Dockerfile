@@ -9,7 +9,7 @@ ARG NODE_IMAGE=node:24-slim
 
 # The app tunnel helper (tunnel/, Go), built without needing Go on the machine. A plain stage (no
 # --platform=$BUILDPLATFORM) so older Docker installs without BuildKit can build the image too.
-FROM golang:1.25 AS tunnel
+FROM golang:1.27 AS tunnel
 WORKDIR /src
 COPY tunnel/go.mod tunnel/go.sum ./
 RUN go mod download

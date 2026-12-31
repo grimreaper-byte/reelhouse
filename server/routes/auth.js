@@ -5,7 +5,7 @@ import {
   hashPassword, verifyPassword, validatePassword, validateUsername, createSession, destroySession,
   destroyOtherSessions, setSessionCookie, clearSessionCookie, requireUser, requireAdmin, userCount, loadUser, clientIp,
   isPrivateIp, ipInCidr, viaUntrustedProxy, loginBlocked, tryLogin, recordLoginFailure, clearLoginFailures,
-  listDevices, removeDevice, renameDevice, RenameError,
+  listDevices, removeDevice, renameDevice, cleanDeviceName, RenameError,
 } from '../auth.js';
 import { renamedSession } from '../remote.js';
 import { appDefaults, getSetting, serverId } from '../settings.js';
@@ -117,7 +117,7 @@ router.post('/auth/login', async (req, res) => {
 // Apps such as the Kodi add-on sign in once and keep a token (sent as "Authorization: Bearer …", an
 // "X-Reelhouse-Token" header, or ?X-Reelhouse-Token= on media URLs). Each shows up under Account → Devices.
 router.post('/auth/device', async (req, res) => {
-  const device = String(req.body?.device || '').trim().slice(0, 80);
+  const device = cleanDeviceName(req.body?.device).slice(0, 80);
   if (!device) return res.status(400).json({ error: 'A device name is required' });
   const row = await checkCredentials(req, res);
   if (!row) return;
@@ -215,7 +215,7 @@ router.post('/auth/pair', (req, res) => {
   const ip = clientIp(req);
   const wait = loginBlocked(ip);
   if (wait) return res.status(429).json({ error: `Too many failed attempts. Try again in ${Math.ceil(wait / 60)} minute(s).` });
-  const device = String(req.body?.device || '').trim().slice(0, 80);
+  const device = cleanDeviceName(req.body?.device).slice(0, 80);
   if (!device) return res.status(400).json({ error: 'A device name is required' });
   const publicKey = req.body?.publicKey ?? null;
   if (publicKey !== null && !isWireGuardKey(publicKey)) return res.status(400).json({ error: 'publicKey must be a WireGuard public key' });
@@ -406,7 +406,7 @@ router.patch('/users/:id', requireAdmin, async (req, res) => {
   // What they can see changes (a content rating limit, library access, becoming or no longer an admin): their pages and
   // apps look again, and Kodi syncs its library again (titles they can no longer see go from it).
   let accessMoved = false;
-  if (username !== undefined && username.trim() !== user.username) {
+  if (username !== undefined && (typeof username !== 'string' || username.trim() !== user.username)) {
     const err = validateUsername(username);
     if (err) return res.status(400).json({ error: err });
     if (get('SELECT 1 FROM users WHERE username = ? AND id != ?', username.trim(), user.id)) {

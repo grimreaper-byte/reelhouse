@@ -381,11 +381,15 @@ Your server is then at `https://yourname.duckdns.org:8443`. Use strong passwords
 After 8 wrong tries, nobody can sign in from that address for 15 minutes.
 
 **Your own reverse proxy** (Caddy, nginx, Cloudflare Tunnel and the like) in front of Reelhouse: turn on **Settings →
-Server → Behind a reverse proxy** and restart Reelhouse, so it sees each device's own address. Until then it sees only
-the proxy's, so everyone coming through the proxy counts as away from home: a phone there isn't on the same network as
-a TV for [Signing in a TV](#signing-in-a-tv) or the phone remote, the web player picks its away from home quality, and
-the first account must be made at Reelhouse's home address. Settings → Server says when it has seen requests come
-through a proxy.
+General → Behind a reverse proxy** and restart Reelhouse, so it sees each device's own address. Until then it sees
+only the proxy's, so everyone coming through the proxy counts as away from home: a phone there isn't on the same
+network as a TV for [Signing in a TV](#signing-in-a-tv) or the phone remote, the web player picks its away from home
+quality, and the first account must be made at Reelhouse's home address. Settings → General says when it has seen
+requests come through a proxy. The proxy has to be on the same computer, your home network or a VPN such as Tailscale:
+what one at a public address says isn't believed, as anyone could say it. If yours is behind another one
+(Cloudflare's, say), have it send on the visitor's own address and nothing else in `X-Forwarded-For`. Otherwise
+Reelhouse sees the other proxy's address: everyone counts as away from home, and wrong passwords count for all of them
+together.
 
 **CGNAT**: some internet providers don't give you a public IP. Reelhouse warns you when it detects this. None of
 the ways in work then. Ask your ISP for a public IPv4 address, or use a relay such as Tailscale or Cloudflare Tunnel.
@@ -441,7 +445,7 @@ often use "header compression", which Firefox can't read, so Firefox gets those 
 them directly.
 
 In the player, the gear menu has Quality (useful away from home; it lists only the original and the qualities below
-it) and Speed. Away from home, playing starts at **Settings → Server → Conversion → Default quality outside your home
+it) and Speed. Away from home, playing starts at **Settings → Transcoder → Default quality outside your home
 network**: Original unless you change it, so nothing is converted that a device can play as it is. If your upload
 can't keep up with your files, pick something lower there. The **Audio & subtitles** button lists every audio track
 and subtitle. Image-based subtitles (PGS/VobSub) are burned into the picture.
